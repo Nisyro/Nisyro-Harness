@@ -309,6 +309,10 @@
   background-color: transparent;
   backdrop-filter: blur(var(--toolbar-scroll-blur));
 }
+.chat-surface .chat-greeting {
+  font-size: calc(var(--text-ui-large-title) + var(--spacing) / 2);
+}
+
 .chat-surface .max-w-reading {
   max-width: calc(var(--container-reading) + (100% - var(--container-reading)) * var(--chat-width));
 }

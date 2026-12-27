@@ -63,6 +63,7 @@ import { formatDuration } from '../thread/ToolTimeline';
 import { openSubagent } from '../thread/ToolViews';
 import { ChatEnvironment } from './ChatEnvironment';
 import { ChatSessionMenu } from './ChatSessionMenu';
+import sidebarLogo from '../../../../../assets/Nisyro-sidebar.png';
 import { pickChatGreeting } from './greetings';
 
 function parseChatTabId(tabId: string): string | null {
@@ -680,9 +681,19 @@ function ChatSessionView({
       {!conversation && !floating && (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-app py-app">
           <div className="mx-auto my-auto grid w-full max-w-reading shrink-0 gap-6">
-            <h1 className="wrap-anywhere text-center text-ui-large-title text-ink">
-              {projectId === null ? i18nT(greeting) : project?.name}
-            </h1>
+            <div className="flex min-w-0 flex-col items-center gap-4 pb-2">
+              <img
+                alt=""
+                className="h-auto w-20 select-none"
+                draggable={false}
+                height={587}
+                src={sidebarLogo}
+                width={800}
+              />
+              <h1 className="chat-greeting w-full wrap-anywhere text-center text-ui-large-title text-ink">
+                {projectId === null ? i18nT(greeting) : project?.name}
+              </h1>
+            </div>
             {composer(true)}
             {modelSetup}
             {showProjectSetup && (
