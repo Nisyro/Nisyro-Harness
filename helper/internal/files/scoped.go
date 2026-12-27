@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Inexplicable-YL/nisyro/helper/internal/api"
-	"github.com/Inexplicable-YL/nisyro/helper/scope"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/api"
+	"github.com/Nisyro/Nisyro-Harness/helper/scope"
 )
 
 func coversPath(parent, child string) bool {

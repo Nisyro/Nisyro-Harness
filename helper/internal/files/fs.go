@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/Inexplicable-YL/nisyro/helper/internal/api"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/api"
 )
 
 const (

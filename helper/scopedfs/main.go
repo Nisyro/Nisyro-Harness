@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/Inexplicable-YL/nisyro/helper/scope"
+	"github.com/Nisyro/Nisyro-Harness/helper/scope"
 )
 
 func main() {

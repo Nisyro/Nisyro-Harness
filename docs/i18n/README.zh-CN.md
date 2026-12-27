@@ -7,7 +7,7 @@
   本地优先的桌面 Agent 工作台，在一个窗口里对话、编辑文件、审查代码和安排定时任务。
 </p>
 <p align="center">
-  <a href="https://github.com/Inexplicable-YL/nisyro/releases"><img src="../assets/download.svg" alt="下载 Nisyro：Windows / macOS"></a>
+  <a href="https://github.com/Nisyro/Nisyro-Harness/releases/latest"><img src="../assets/download.svg" alt="下载 Nisyro：Windows x64"></a>
   <a href="https://github.com/earendil-works/pi"><img src="../assets/pi.svg" alt="基于 Pi 构建"></a>
   <a href="../../LICENSE"><img src="../assets/license.svg" alt="GPL-3.0-or-later"></a>
 </p>
@@ -28,12 +28,11 @@ _示例：新同事照着 README 启动项目，第一条命令就报错。把�
 
 ## 快速开始
 
-从 [GitHub Releases](https://github.com/Inexplicable-YL/nisyro/releases) 下载对应的安装包。如果还没有安装包，可以[从源码运行](#从源码运行)。安装前请阅读[使用条款](../terms.md)和[隐私条款](../privacy.md)。
+从 [Nisyro 1.0.0 发布页](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.0) 下载 Windows x64 安装包，支持 Windows 10 及以上版本。安装前请阅读[使用条款](../terms.md)和[隐私条款](../privacy.md)。
 
-| 桌面平台          | 安装包                     |
-| ----------------- | -------------------------- |
-| Windows x64       | `.exe` 安装程序（未签名）  |
-| Apple Silicon Mac | `.dmg` 或 `.zip`（预览版） |
+安装包未签名，Windows 可能显示安全提示。请从同一发布页下载 `Nisyro-1.0.0-win-x64.exe` 和 `SHA256SUMS-win-x64`。在下载目录用 PowerShell 运行 `Get-FileHash .\Nisyro-1.0.0-win-x64.exe -Algorithm SHA256`，与校验文件中的值比对，一致后再安装。
+
+Apple Silicon Mac 用户可以[从源码运行预览版](#从源码运行)。1.0.0 不提供 macOS 安装包。
 
 首版使用独立的应用数据目录和工作目录，不导入 Dela 或旧版数据。更新需要从 GitHub Releases 手动下载安装。暂不提供 Intel Mac 和 Linux 桌面版。
 
@@ -221,8 +220,8 @@ Agent 会为每个任务选择子 Agent 类型。worker 可以修改文件、运
 准备 [Node.js 24.22.1](../../.node-version)、[pnpm 12.10.0](../../package.json) 和 Go 1.25.2 或更高版本。在 Windows 上开发时，Agent 执行 Bash 命令需要 Git for Windows。
 
 ```sh
-git clone https://github.com/Inexplicable-YL/nisyro.git
-cd nisyro
+git clone https://github.com/Nisyro/Nisyro-Harness.git
+cd Nisyro-Harness
 pnpm install --frozen-lockfile
 pnpm dev
 ```
@@ -231,7 +230,7 @@ pnpm dev
 
 ## 项目文档
 
-[问题反馈](https://github.com/Inexplicable-YL/nisyro/issues) · [社区讨论](https://github.com/Inexplicable-YL/nisyro/discussions) · [第三方声明](../../THIRD_PARTY_NOTICES.md)
+[问题反馈](https://github.com/Nisyro/Nisyro-Harness/issues) · [社区讨论](https://github.com/Nisyro/Nisyro-Harness/discussions) · [第三方声明](../../THIRD_PARTY_NOTICES.md)
 
 - [贡献指南](../../CONTRIBUTING.md) · [开发指南](../DEVELOPMENT.md) · [架构决策](../adr/README.md)
 - [功能边界](../what-we-not-do.md) · [更新记录](../../CHANGELOG.md) · [发布指南](../RELEASE.md)

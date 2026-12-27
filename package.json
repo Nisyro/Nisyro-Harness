@@ -6,10 +6,10 @@
   "author": "Nisyro contributors",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Inexplicable-YL/nisyro.git"
+    "url": "git+https://github.com/Nisyro/Nisyro-Harness.git"
   },
-  "homepage": "https://github.com/Inexplicable-YL/nisyro#readme",
-  "bugs": "https://github.com/Inexplicable-YL/nisyro/issues",
+  "homepage": "https://github.com/Nisyro/Nisyro-Harness#readme",
+  "bugs": "https://github.com/Nisyro/Nisyro-Harness/issues",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "main": "out/main/index.cjs",

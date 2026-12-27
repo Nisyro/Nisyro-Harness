@@ -21,6 +21,7 @@ concurrency:
 jobs:
   macos:
     needs: [prepare, helper]
+    if: needs.prepare.outputs.macos == 'true'
     name: Sign and notarize mac-arm64
     runs-on: macos-15
     environment: macos-release
@@ -133,6 +134,7 @@ jobs:
       contents: read
       actions: read
     outputs:
+      macos: ${{ vars.RELEASE_MACOS == 'true' && 'true' || 'false' }}
       tag: ${{ steps.version.outputs.tag }}
       sha: ${{ steps.version.outputs.sha }}
     steps:
@@ -153,6 +155,11 @@ jobs:
           const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
           if (tag !== `v${version}` || !/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
             throw new Error('Tag must be v<package.json version>, optionally with a prerelease suffix');
+          }
+          const changelog = readFileSync('CHANGELOG.md', 'utf8');
+          const notes = readFileSync(`docs/releases/${version}.md`, 'utf8');
+          if (!changelog.includes(`\n## ${version} - `) || !notes.trim()) {
+            throw new Error('Missing dated changelog entry or release notes');
           }
           const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
           appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\nsha=${sha}\n`);
@@ -249,6 +256,20 @@ jobs:
         env:
           PACKAGED_EXECUTABLE: 'dist/win-unpacked/Nisyro.exe'
         run: '"$PACKAGED_EXECUTABLE" --smoke-test'
+      - name: Install, smoke test and uninstall on a clean runner
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'Nisyro'
+          $version = $env:RELEASE_TAG.Substring(1)
+          $installer = Start-Process -FilePath "dist/Nisyro-$version-win-x64.exe" -ArgumentList '/S', '/currentuser', "/D=$installDir" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installation failed: $($installer.ExitCode)" }
+          $app = Join-Path $installDir 'Nisyro.exe'
+          node scripts/smoke/ci-smoke.ts 'Installed Windows app' $app --smoke-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $uninstaller = Start-Process -FilePath (Join-Path $installDir 'Uninstall Nisyro.exe') -ArgumentList '/S', '/currentuser' -Wait -PassThru
+          if ($uninstaller.ExitCode -ne 0 -or (Test-Path -LiteralPath $app)) { throw 'Uninstall failed' }
       - name: Record artifact checksum and source
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
@@ -269,6 +290,10 @@ jobs:
 
   release:
     needs: [prepare, build, macos]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' &&
+      ((needs.prepare.outputs.macos == 'true' && needs.macos.result == 'success') ||
+       (needs.prepare.outputs.macos == 'false' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -286,19 +311,22 @@ jobs:
           name: installer-win-x64
           path: installers
       - uses: actions/download-artifact@v8
+        if: needs.prepare.outputs.macos == 'true'
         with:
           name: installer-mac-arm64
-          path: installers-macos
-      - name: Collect Mac release files
-        run: find installers-macos -type f -exec cp -t installers -- {} +
+          path: installers
       - name: Verify staged checksums and source commits
         env:
           SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+          MACOS: ${{ needs.prepare.outputs.macos }}
         run: |
           cd installers
-          sha256sum --check SHA256SUMS-win-x64 SHA256SUMS-mac-arm64
+          sha256sum --check SHA256SUMS-win-x64
           test "$(cat source-commit-win-x64.txt)" = "$SOURCE_SHA"
-          test "$(cat source-commit-mac-arm64.txt)" = "$SOURCE_SHA"
+          if [ "$MACOS" = true ]; then
+            sha256sum --check SHA256SUMS-mac-arm64
+            test "$(cat source-commit-mac-arm64.txt)" = "$SOURCE_SHA"
+          fi
       - name: Create draft release
         shell: bash
         run: |
@@ -306,19 +334,9 @@ jobs:
             echo "::error::$RELEASE_TAG already has a release; existing assets were left unchanged"
             exit 1
           fi
-          node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from 'node:fs';
-          const tag = process.env.RELEASE_TAG;
-          const version = tag.slice(1);
-          const sections = readFileSync('CHANGELOG.md', 'utf8').split(/^## /m).slice(1);
-          const section = sections.find((text) => text.startsWith(`${version} - `));
-          const notes = section?.split(/\r?\n/).slice(1).join('\n').trim();
-          const changelogUrl = `https://github.com/${process.env.GH_REPO}/blob/${tag}/CHANGELOG.md`;
-          writeFileSync('release-notes.md', `${notes || `此版本的变更见[更新记录](${changelogUrl})。`}\n`);
-          NODE
           prerelease=()
           if [[ "$RELEASE_TAG" == *-* ]]; then
             prerelease=(--prerelease)
           fi
           gh release create "$RELEASE_TAG" installers/* \
-            --verify-tag --draft --notes-file release-notes.md --title "$RELEASE_TAG" "${prerelease[@]}"
+            --verify-tag --draft --notes-file "docs/releases/${RELEASE_TAG#v}.md" --title "$RELEASE_TAG" "${prerelease[@]}"

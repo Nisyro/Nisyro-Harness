@@ -10,13 +10,13 @@ Nisyro 在本机保存应用数据。不同凭据的存放方式见[隐私条款
 | 更早的版本           | 否                             |
 | macOS 预览或开发产物 | 否（仍接受共用代码的问题报告） |
 
-安全修复随最新正式版发布。Apple Silicon macOS 产物为预览，具体发布范围见[项目发布页](https://github.com/Inexplicable-YL/nisyro/releases)。
+安全修复随最新正式版发布。Apple Silicon macOS 产物为预览，具体发布范围见[项目发布页](https://github.com/Nisyro/Nisyro-Harness/releases)。
 
 ## 报告漏洞
 
 **请勿通过公开 issue、Discussions 或 Pull Request 报告安全漏洞。**
 
-请通过 [GitHub 私密漏洞报告](https://github.com/Inexplicable-YL/nisyro/security/advisories/new) 联系维护者。报告中请尽量包含：
+请通过 [GitHub 私密漏洞报告](https://github.com/Nisyro/Nisyro-Harness/security/advisories/new) 联系维护者。报告中请尽量包含：
 
 - 受影响的 Nisyro 版本与操作系统；
 - 问题的具体位置或触发路径；

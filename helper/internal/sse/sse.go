@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/Inexplicable-YL/nisyro/helper/internal/api"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/api"
 )
 
 type Writer struct {

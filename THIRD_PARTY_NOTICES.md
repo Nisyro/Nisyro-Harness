@@ -19,4 +19,4 @@ Installers include the project license and checked-in notices in `resources/noti
 
 The repository history contains [Italianno](LICENSES/italianno.txt), a font under the SIL Open Font License 1.1 that current installers do not use.
 
-See [`pnpm-lock.yaml`](pnpm-lock.yaml) for exact JavaScript dependency versions. The tagged source and build instructions are available from [GitHub Releases](https://github.com/Inexplicable-YL/nisyro/releases).
+See [`pnpm-lock.yaml`](pnpm-lock.yaml) for exact JavaScript dependency versions. The tagged source and build instructions are available from [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases).

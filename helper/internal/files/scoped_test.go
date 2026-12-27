@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Inexplicable-YL/nisyro/helper/scope"
+	"github.com/Nisyro/Nisyro-Harness/helper/scope"
 )
 
 func TestRemoteScopedFiles(t *testing.T) {

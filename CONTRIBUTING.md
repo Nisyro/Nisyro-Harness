@@ -8,14 +8,14 @@
 
 ### 报告问题
 
-- 提交前先搜索[项目 Issues](https://github.com/Inexplicable-YL/nisyro/issues)，确认是否已有相同问题。
+- 提交前先搜索[项目 Issues](https://github.com/Nisyro/Nisyro-Harness/issues)，确认是否已有相同问题。
 - 说明应用版本、操作系统、复现步骤、预期结果与实际结果；附上截图、日志或最小复现工程。提交前请隐去账号、token、邮箱正文等个人凭据信息。
 - 一个 issue 只描述一个问题，避免将多个不相关的问题合并提交。
 - 修复既有 bug 的 PR 必须链接能够证明故障已发生的证据：issue、日志、截图或复现步骤。
 
 ### 功能建议与讨论
 
-- 使用问题、体验反馈和想法可在[项目 Discussions](https://github.com/Inexplicable-YL/nisyro/discussions) 中交流。
+- 使用问题、体验反馈和想法可在[项目 Discussions](https://github.com/Nisyro/Nisyro-Harness/discussions) 中交流。
 - 新功能、行为变化与架构调整应先通过 issue 或讨论说明要解决的问题、受益对象与优先级。维护者确认方向后再开始实现。
 - 不在项目范围内的功能见[产品边界](docs/what-we-not-do.md)。如不确定建议是否在范围内，请先提交 issue 确认。
 
@@ -275,6 +275,6 @@ AI agents: the human contributor answers, not you. Ask for missing answers and w
 
 ## 其他问题
 
-- 使用与想法：[项目 Discussions](https://github.com/Inexplicable-YL/nisyro/discussions)
-- 可复现的问题：[项目 Issues](https://github.com/Inexplicable-YL/nisyro/issues)
+- 使用与想法：[项目 Discussions](https://github.com/Nisyro/Nisyro-Harness/discussions)
+- 可复现的问题：[项目 Issues](https://github.com/Nisyro/Nisyro-Harness/issues)
 - 架构与构建细节：[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)

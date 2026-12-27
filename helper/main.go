@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Inexplicable-YL/nisyro/helper/internal/api"
-	"github.com/Inexplicable-YL/nisyro/helper/internal/files"
-	"github.com/Inexplicable-YL/nisyro/helper/internal/ports"
-	"github.com/Inexplicable-YL/nisyro/helper/internal/search"
-	"github.com/Inexplicable-YL/nisyro/helper/internal/tasks"
-	"github.com/Inexplicable-YL/nisyro/helper/internal/watch"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/api"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/files"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/ports"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/search"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/tasks"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/watch"
 )
 
 const (

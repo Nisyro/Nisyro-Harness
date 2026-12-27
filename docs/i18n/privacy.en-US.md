@@ -166,7 +166,7 @@ The Developer may revise these terms with software updates, publish them in the 
 
 ## 13. Contact
 
-For questions about these terms or to exercise the rights described in Section 8, raise an issue in the [project Issues](https://github.com/Inexplicable-YL/nisyro/issues). **Do not disclose credentials, sensitive personal information or any private content other than an installation identifier in a public Issue.** Report security issues privately according to the security policy (SECURITY.md) in the code repository. The Developer will try to respond but has no obligation to reply.
+For questions about these terms or to exercise the rights described in Section 8, raise an issue in the [project Issues](https://github.com/Nisyro/Nisyro-Harness/issues). **Do not disclose credentials, sensitive personal information or any private content other than an installation identifier in a public Issue.** Report security issues privately according to the security policy (SECURITY.md) in the code repository. The Developer will try to respond but has no obligation to reply.
 
 ## Translation
 

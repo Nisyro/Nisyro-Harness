@@ -127,7 +127,7 @@ export function AboutSection() {
           {window.nisyro?.version ?? i18nT('settings.browser_preview')}
         </p>
         <Button asChild size="sm" variant="ghost">
-          <a href="https://github.com/Inexplicable-YL/nisyro" rel="noreferrer" target="_blank">
+          <a href="https://github.com/Nisyro/Nisyro-Harness" rel="noreferrer" target="_blank">
             <GithubMark />
             {i18nT('settings.github_repository')}
           </a>

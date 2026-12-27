@@ -94,7 +94,7 @@
 
 开发者不保证本软件能满足你的需求，不保证本软件的运行不会中断或不会出现错误，也不保证任何缺陷会被修复。**本软件的各项功能可能随时增减，也可能在将来的版本中不再提供。**
 
-**Windows 安装包当前未做代码签名**，安装与运行时可能触发操作系统的安全提示。请从[项目发布页](https://github.com/Inexplicable-YL/nisyro/releases)获取官方安装包。从其他渠道获取的安装包，其完整性与安全性开发者无法保证。
+**Windows 安装包当前未做代码签名**，安装与运行时可能触发操作系统的安全提示。请从[项目发布页](https://github.com/Nisyro/Nisyro-Harness/releases)获取官方安装包。从其他渠道获取的安装包，其完整性与安全性开发者无法保证。
 
 ## 10. 责任限制
 
@@ -140,7 +140,7 @@
 
 ## 16. 联系方式
 
-对本条款有疑问，可在[项目 Issues](https://github.com/Inexplicable-YL/nisyro/issues) 中提出。开发者会尽力回应，但没有必须答复的义务。
+对本条款有疑问，可在[项目 Issues](https://github.com/Nisyro/Nisyro-Harness/issues) 中提出。开发者会尽力回应，但没有必须答复的义务。
 
 ## 附录：本软件会访问的联网位置
 

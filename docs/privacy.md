@@ -166,4 +166,4 @@ Agent 执行对话、定时任务等操作时，会向你配置的模型服务�
 
 ## 13. 联系方式
 
-对本条款有疑问，或需行使第 8 节所述权利，可在[项目 Issues](https://github.com/Inexplicable-YL/nisyro/issues) 中提出。**请勿在公开 Issue 中披露凭据、个人敏感信息或安装标识以外的隐私内容。** 安全问题请按代码仓库中的安全策略（SECURITY.md）私下报告。开发者会尽力回应，但没有必须答复的义务。
+对本条款有疑问，或需行使第 8 节所述权利，可在[项目 Issues](https://github.com/Nisyro/Nisyro-Harness/issues) 中提出。**请勿在公开 Issue 中披露凭据、个人敏感信息或安装标识以外的隐私内容。** 安全问题请按代码仓库中的安全策略（SECURITY.md）私下报告。开发者会尽力回应，但没有必须答复的义务。

@@ -94,7 +94,7 @@ For how data is stored, how credentials are protected, and what content leaves y
 
 The Developer does not warrant that the Software will meet your needs, that it will run without interruption or errors, or that any defect will be fixed. **Functions of the Software may be added or removed at any time, and may cease to be provided in future versions.**
 
-**The Windows installer is currently not code-signed**, so installing and running it may trigger operating system security prompts. Obtain the official installer from the [project releases page](https://github.com/Inexplicable-YL/nisyro/releases). The Developer cannot guarantee the integrity or security of an installer obtained from any other source.
+**The Windows installer is currently not code-signed**, so installing and running it may trigger operating system security prompts. Obtain the official installer from the [project releases page](https://github.com/Nisyro/Nisyro-Harness/releases). The Developer cannot guarantee the integrity or security of an installer obtained from any other source.
 
 ## 10. Limitation of liability
 
@@ -140,7 +140,7 @@ Headings in these terms are for convenience only and are not used to interpret t
 
 ## 16. Contact
 
-For questions about these terms, raise an issue in the [project Issues](https://github.com/Inexplicable-YL/nisyro/issues). The Developer will try to respond but has no obligation to reply.
+For questions about these terms, raise an issue in the [project Issues](https://github.com/Nisyro/Nisyro-Harness/issues). The Developer will try to respond but has no obligation to reply.
 
 ## Appendix: Network locations the Software accesses
 

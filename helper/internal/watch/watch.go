@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Inexplicable-YL/nisyro/helper/internal/sse"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/sse"
 
-	"github.com/Inexplicable-YL/nisyro/helper/internal/api"
+	"github.com/Nisyro/Nisyro-Harness/helper/internal/api"
 )
 
 const (
