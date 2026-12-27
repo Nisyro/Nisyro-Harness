@@ -243,6 +243,10 @@ jobs:
         run: pnpm exec electron-builder --win --x64 --publish never
       - name: Verify installer artifacts
         run: |
+          grep -Fq 'https://openlist.frameneo.com/d/nisyro/' dist/win-unpacked/resources/app-update.yml
+          if [[ "$RELEASE_TAG" != *-* ]]; then
+            grep -Fq "Nisyro-${RELEASE_TAG#v}-win-x64.exe" dist/latest.yml
+          fi
           test -f "dist/Nisyro-${RELEASE_TAG#v}-win-x64.exe"
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
@@ -276,12 +280,16 @@ jobs:
         run: |
           cd dist
           sha256sum "Nisyro-${RELEASE_TAG#v}-win-x64.exe" > SHA256SUMS-win-x64
+          if [[ "$RELEASE_TAG" != *-* ]]; then
+            sha256sum latest.yml >> SHA256SUMS-win-x64
+          fi
           git rev-parse HEAD > source-commit-win-x64.txt
       - uses: actions/upload-artifact@v7
         with:
           name: installer-win-x64
           path: |
             dist/Nisyro-*-win-x64.exe
+            dist/latest.yml
             dist/SHA256SUMS-win-x64
             dist/source-commit-win-x64.txt
           if-no-files-found: error

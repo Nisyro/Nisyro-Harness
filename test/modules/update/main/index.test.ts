@@ -22,6 +22,7 @@ vi.mock('electron', () => ({
 }));
 vi.mock('electron-updater', () => ({
   autoUpdater: {
+    netSession: { webRequest: { onBeforeRequest: vi.fn() } },
     checkForUpdates: mocks.checkForUpdates,
     downloadUpdate: mocks.downloadUpdate,
     quitAndInstall: mocks.quitAndInstall,

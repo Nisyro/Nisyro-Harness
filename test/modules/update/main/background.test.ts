@@ -31,6 +31,7 @@ vi.mock('../../../../src/modules/update/main/pending-install', () => ({
 }));
 vi.mock('electron-updater', () => ({
   autoUpdater: {
+    netSession: { webRequest: { onBeforeRequest: vi.fn() } },
     checkForUpdates: mocks.check,
     downloadUpdate: mocks.download,
     quitAndInstall: mocks.install,

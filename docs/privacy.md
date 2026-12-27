@@ -33,17 +33,18 @@
 
 同一目录下的加密凭据文件：
 
-| 凭据文件                  | 保存的内容                                                      |
-| ------------------------- | --------------------------------------------------------------- |
-| llm-providers.bin         | 模型服务地址与 API Key                                          |
-| composio.bin              | Composio 项目密钥与会话配置                                     |
-| pipedream.bin             | Pipedream 客户端凭据、项目 ID 与已连接应用列表                  |
-| connector-provider.bin    | 当前启用的连接器服务商                                          |
-| mcp-servers.bin           | MCP 服务器的命令、参数、环境变量、地址与请求头                  |
-| mcp-oauth-<服务器 ID>.bin | MCP 浏览器授权及令牌                                            |
-| mineru-token.bin          | MinerU API Token                                                |
-| site-deploy.bin           | 网站发布平台的 API Token、账号 ID 与可选的 EdgeOne 证书申请密钥 |
-| site-deploy-default.bin   | 默认的网站发布平台                                              |
+| 凭据文件                                                        | 保存的内容                                     |
+| --------------------------------------------------------------- | ---------------------------------------------- |
+| llm-providers.bin                                               | 模型服务地址与 API Key                         |
+| composio.bin                                                    | Composio 项目密钥与会话配置                    |
+| pipedream.bin                                                   | Pipedream 客户端凭据、项目 ID 与已连接应用列表 |
+| connector-provider.bin                                          | 当前启用的连接器服务商                         |
+| mcp-servers.bin                                                 | MCP 服务器的命令、参数、环境变量、地址与请求头 |
+| mcp-oauth-<服务器 ID>.bin                                       | MCP 浏览器授权及令牌                           |
+| mineru-token.bin                                                | MinerU API Token                               |
+| site-deploy.bin                                                 | Windows 更新                                   | 启用更新的 Windows 安装版在启动后及窗口打开期间每两小时向 OpenList（openlist.frameneo.com）检查更新。无法定位文件时改用 GitHub Releases。这些服务会收到 IP 地址和请求的文件名。由你选择下载和安装时间。检查更新不会发送对话或工作区文件。 |
+| 网站发布平台的 API Token、账号 ID 与可选的 EdgeOne 证书申请密钥 |
+| site-deploy-default.bin                                         | 默认的网站发布平台                             |
 
 工作目录（默认「文档/Nisyro」，可在 设置 › 工作区 更改）中的文件：笔记的 Markdown 正文与其中的图片、导入的文件，以及导出到「预览导出」文件夹的 PDF。
 
