@@ -50,6 +50,8 @@ jobs:
               - 'scripts/**'
               - 'docs/terms.md'
               - 'docs/privacy.md'
+              - 'docs/i18n/terms.en-US.md'
+              - 'docs/i18n/privacy.en-US.md'
               - 'vendor/bin/**'
               - '.github/workflows/quality.yml'
               - '.github/workflows/test.yml'

@@ -147,7 +147,7 @@ Agent 通过 `nisyro` 工具调用领域能力。传入 `command: "help"` 可查
 几条跨分区的约定：
 
 - 状态用颜色点表达（绿＝连接 / 使用中，灰＝未连接）；页面主操作用主色按钮。常驻能力整组说明一次，行内用锁徽标替代禁用开关。
-- 设置中的使用条款与隐私条款共用 `LegalMarkdown.tsx`，构建时从 `docs/terms.md` 与 `docs/privacy.md` 内联正文。
+- 设置中的使用条款与隐私条款共用 `LegalMarkdown.tsx`，构建时从 `docs/terms.md` 与 `docs/privacy.md` 内联中文正文，从 `docs/i18n/terms.en-US.md` 与 `docs/i18n/privacy.en-US.md` 内联英文正文，随界面语言切换。
 - 写条款要避开 `。**你` 这类「加粗以中文标点收尾、紧跟汉字」的写法：CommonMark 不把该 `**` 当作闭合，只会渲染出字面星号（GitHub 同样如此）。把收尾标点移到加粗之外即可。
 - 搜索服务选择器使用脱敏列表；配置保存在本机 SQLite，其中包括 API Key 和自定义请求头。若从 DeepSeek 模型服务导入 Key，搜索配置保存当时的副本，不会随模型供应商的 Key 更新。
 
