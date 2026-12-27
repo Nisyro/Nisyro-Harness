@@ -10,6 +10,10 @@
 - 确认 [GitHub 私密漏洞报告](https://github.com/Nisyro/Nisyro-Harness/security/advisories/new) 已启用。仅在发布签名的 macOS 预览包时，将 GitHub Actions 仓库变量 `RELEASE_MACOS` 设为 `true`，并核对 `macos-release` 环境中的 Developer ID 证书及 Apple 公证凭据；所需 secret 名见 [发布工作流](../.github/workflows/release.yml)。
 - 合并发布提交到 `main`。在该提交的 `CI required` 检查通过后，由维护者创建并推送与包版本一致的标签（例如 `v1.0.0`）。
 
+## Windows 更新源
+
+Windows 正式版由 electron-builder 生成 `latest.yml`，与安装包一起上传到 GitHub Release。[OpenList](https://openlist.frameneo.com/nisyro) 自动映射最新正式版，不需要复制附件。发布后确认匿名访问能列出清单和对应的安装包。客户端按文件获取临时签名，定位失败时回退至 GitHub 最新正式版。不要把临时链接写入配置。预发布不应成为最新正式版。
+
 ## 验收草稿与安装包
 
 [发布工作流](../.github/workflows/release.yml) 从标签指定的提交重建远程 helper 和 Windows 安装包，按配置构建 macOS 预览包。所有选定平台都通过构建和打包冒烟后，工作流才上传到 GitHub Release 草稿。工作流不会公开草稿。启用 macOS 后，签名、公证或验收失败会阻止草稿生成。缺少版本说明或对应的更新记录也会阻止发布。
@@ -18,7 +22,7 @@
 - Windows：用干净的 Windows x64 环境安装 `.exe`。确认首次启动、退出和卸载，记录 SmartScreen 的实际提示。常规发布未配置 Authenticode 签名；单独的 SignPath 测试签名不适用于发布包。
 - 发布 macOS 包时：用 Apple Silicon 实机从下载的 `.dmg` 安装并启动应用，也检查 `.zip` 解包后的应用。确认签名、公证和 Gatekeeper 首次启动，不要用跳过系统检查的方法代替验收。
 - 在各发布平台用测试数据完成引导、配置模型并发出一次请求。检查受限命令、文件预览、终端以及关闭和重新打开应用。使用授权的 Linux 测试主机验收 SSH 项目，不用真实用户数据。
-- 检查全新安装不会读取 Dela 的数据，应用内不会提供自动更新。在验收记录中区分实际安装测试、打包冒烟与未测试的系统或服务。
+- 检查全新安装不会读取 Dela 的数据。用已配置更新源的旧版检查新版本，验证用户确认下载、校验和退出安装流程。1.0.0 需手动升级。在验收记录中区分实际安装测试、打包冒烟与未测试的系统或服务。
 
 ## 公开发布
 

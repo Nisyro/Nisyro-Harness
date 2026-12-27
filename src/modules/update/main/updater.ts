@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { autoUpdater } from 'electron-updater';
 import { emit } from '../../../core/ports';
+import { routeUpdateRequest } from './source';
 import { savedPendingInstall, setPendingInstall } from './pending-install';
 import {
   updateContract,
@@ -70,6 +71,15 @@ function fail(step: UpdateStep, error: unknown): UpdateSnapshot {
 
 function configureUpdater(): void {
   if (configured) return;
+  if (process.platform === 'win32') {
+    autoUpdater.disableDifferentialDownload = true;
+    autoUpdater.netSession.webRequest.onBeforeRequest(
+      { urls: ['https://openlist.frameneo.com/d/nisyro/*'] },
+      ({ url }, respond) => {
+        void routeUpdateRequest(url).then(respond);
+      },
+    );
+  }
   configured = true;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;

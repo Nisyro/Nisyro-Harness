@@ -59,6 +59,10 @@ extraResources:
       - 'README.md'
 npmRebuild: false
 win:
+  publish:
+    provider: generic
+    url: https://openlist.frameneo.com/d/nisyro/
+    useMultipleRangeRequest: false
   extraResources:
     - from: vendor/openssh
       to: openssh
