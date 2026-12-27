@@ -2,6 +2,10 @@
 
 ## 未发布
 
+## 1.0.1 - 2026-12-27
+
+[版本说明 / Release notes](docs/releases/1.0.1.md) · [Windows x64 下载](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.1)
+
 - Windows 正式版通过 OpenList 检查更新，由你选择下载和安装时间。1.0.0 用户需要先手动安装一次新版。
 
 ## 1.0.0 - 2026-12-27
