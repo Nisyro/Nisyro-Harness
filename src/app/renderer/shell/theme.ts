@@ -6,6 +6,7 @@ import {
   type WallpaperMode,
   fontSizeMax,
   fontSizeMin,
+  themeDefault,
   type ThemePreference,
   type ZoomPreference,
 } from '../../../modules/settings/contract';
@@ -20,7 +21,7 @@ function clampFontSize(value: number): number {
 function initialTheme(): ThemePreference {
   if (window.nisyro) return 'system';
   const theme = localStorage.getItem(themeStorageKey);
-  return theme === 'light' || theme === 'dark' ? theme : 'system';
+  return theme === 'system' || theme === 'dark' ? theme : themeDefault;
 }
 
 function applyResolvedTheme(theme: ThemePreference, systemDark: boolean) {

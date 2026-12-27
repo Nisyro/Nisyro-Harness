@@ -10,6 +10,7 @@ import {
   fontSizeMin,
   localeSchema,
   taskNotificationsSchema,
+  themeDefault,
   themeSchema,
   zoomSchema,
   wallpaperModeSchema,
@@ -49,7 +50,7 @@ export function writeSetting(key: string, value: string): void {
 }
 
 export function savedTheme(): ThemePreference {
-  return themeSchema.catch('system').parse(readSetting('theme'));
+  return themeSchema.catch(themeDefault).parse(readSetting('theme'));
 }
 
 export function desktopPreferences() {

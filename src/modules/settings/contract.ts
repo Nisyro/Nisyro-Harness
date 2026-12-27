@@ -14,6 +14,7 @@ import { isAccelerator, isShortcutActionId, type KeybindingOverrides } from './k
 export * from './keybindings';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export const themeDefault: ThemePreference = 'light';
 
 export const localeSchema = z.enum(['zh-CN', 'en-US']);
 export type LocalePreference = z.output<typeof localeSchema>;

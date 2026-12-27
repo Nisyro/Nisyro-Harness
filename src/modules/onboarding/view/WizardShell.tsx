@@ -32,7 +32,10 @@ export function WizardShell({
   const { direction } = motionStep;
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_1fr_auto] bg-page text-ink" data-density="product">
+    <div
+      className="app-wallpaper grid h-dvh grid-rows-[auto_1fr_auto] bg-page text-ink"
+      data-density="product"
+    >
       <OnboardingWindowBar>
         {stepCount > 0 && (
           <div
@@ -59,7 +62,7 @@ export function WizardShell({
       <div className="grid min-h-0 content-start justify-items-center overflow-y-auto p-6 [@media(max-height:560px)]:p-4">
         <div
           className={cn(
-            'w-full max-w-reading rounded-card bg-surface p-card-ui shadow-card motion-reduce:animate-none',
+            'w-full max-w-reading rounded-card bg-surface p-card-ui shadow-card in-data-wallpaper:wallpaper-panel motion-reduce:animate-none',
             direction > 0 && 'animate-step-in-next',
             direction < 0 && 'animate-step-in-prev',
           )}

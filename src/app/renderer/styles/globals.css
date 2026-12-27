@@ -95,11 +95,11 @@
 :root[data-default-wallpaper] {
   --wallpaper-tint: color-mix(in srgb, var(--page) 18%, transparent);
 }
-:root[data-wallpaper] .app-shell {
+:root[data-wallpaper] .app-wallpaper {
   isolation: isolate;
   overflow: clip;
 }
-:root[data-wallpaper] .app-shell::before {
+:root[data-wallpaper] .app-wallpaper::before {
   content: '';
   position: fixed;
   inset: 0;

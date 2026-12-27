@@ -376,7 +376,7 @@ export function AppShell({
       }
     >
       <div
-        className="app-shell"
+        className="app-shell app-wallpaper"
         data-density="product"
         data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}
       >
