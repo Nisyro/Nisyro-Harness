@@ -4,12 +4,11 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { telemetryContract } from '../../../../src/modules/telemetry/contract';
-import { eventSchema, destination } from '../../../../src/modules/telemetry/main/events';
+import { eventSchema } from '../../../../src/modules/telemetry/main/events';
 import { maxBatchAgeMs, UploadQueue } from '../../../../src/modules/telemetry/main/queue';
 
-const url = 'https://test.invalid/v1/usage';
+const url = 'https://ab.nisyro.com/v1/usage';
 const event = { name: 'app_open', value: 'launch' } as const;
-const env = { NISYRO_TELEMETRY_URL: url };
 let directory: string;
 let path: string;
 let queue: UploadQueue;
@@ -27,7 +26,7 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'nisyro-telemetry-'));
   path = join(directory, 'telemetry.db');
   send.mockReset().mockImplementation(async () => new Response(null, { status: 202 }));
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
 });
 afterEach(() => {
   queue.close();
@@ -52,7 +51,7 @@ it('默认发送全部枚举，关闭后只发送基础事件，再次开启沿�
   queue.track(session);
   queue.change({ full: false });
   queue.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   expect(queue.status().full).toBe(false);
   const startup = { name: 'startup', value: 'over_5s' } as const;
   const crash = { name: 'renderer_exit', value: 'oom' } as const;
@@ -68,21 +67,33 @@ it('默认发送全部枚举，关闭后只发送基础事件，再次开启沿�
   expect(body(3)).toMatchObject({ events: [session], install_id: id });
 });
 
-it('无地址时可保存开关且不生成标识，更换接收端时不转发旧批次', async () => {
-  queue.close();
-  queue = new UploadQueue(path, {}, send);
-  queue.change({ full: false });
-  queue.track(event);
-  expect(queue.status().initialized).toBe(false);
-  queue.close();
-  queue = new UploadQueue(path, env, send);
-  queue.track(event);
+it('忽略环境变量指定的接收端，基础事件和会话结果都发往固定地址', async () => {
   queue.close();
   queue = new UploadQueue(path, { NISYRO_TELEMETRY_URL: 'https://other.invalid/v1/usage' }, send);
+  queue.track(event);
+  queue.track(session);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(send.mock.calls.map(([endpoint]) => endpoint)).toEqual([url, url]);
+});
+
+it('升级后保留开关和安装标识，不向固定地址转发旧接收端的批次', async () => {
+  queue.change({ full: false });
+  queue.track(event);
+  queue.close();
+  const db = new DatabaseSync(path);
+  db.exec(
+    `UPDATE telemetry SET state=json_set(state,'$.destination','https://other.invalid/v1/usage')`,
+  );
+  const saved = db.prepare(`SELECT json_extract(state,'$.install') AS id FROM telemetry`).get();
+  db.close();
+  queue = new UploadQueue(path, {}, send);
   expect(queue.status().full).toBe(false);
   queue.track(session);
   await vi.advanceTimersByTimeAsync(2000);
   expect(send).not.toHaveBeenCalled();
+  queue.track(event);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(body().install_id).toBe(saved!.id);
 });
 
 it.each(['NISYRO_DISABLE_TELEMETRY', 'DO_NOT_TRACK'])(
@@ -91,20 +102,20 @@ it.each(['NISYRO_DISABLE_TELEMETRY', 'DO_NOT_TRACK'])(
     queue.track(event);
     queue.track(session);
     queue.close();
-    queue = new UploadQueue(path, { ...env, [key]: 'true' }, send);
+    queue = new UploadQueue(path, { [key]: 'true' }, send);
     expect(queue.change({ full: false }).full).toBe(true);
     queue.track(session);
     expect(queue.status().blocked).toBe(true);
     queue.track(event);
     await vi.advanceTimersByTimeAsync(5000);
     queue.close();
-    queue = new UploadQueue(path, env, send);
+    queue = new UploadQueue(path, {}, send);
     await vi.advanceTimersByTimeAsync(5000);
     expect(send).not.toHaveBeenCalled();
   },
 );
 
-it('拒绝未列出的字段、错误枚举、凭据、明文公网地址和重定向', async () => {
+it('拒绝未列出的字段和错误枚举，固定使用 HTTPS 且不携带凭据或跟随重定向', async () => {
   for (const key of [
     'path',
     'prompt',
@@ -120,13 +131,6 @@ it('拒绝未列出的字段、错误枚举、凭据、明文公网地址和重�
     expect(eventSchema.safeParse({ ...session, [key]: 'private' }).success).toBe(false);
   }
   expect(eventSchema.safeParse({ ...event, value: 'oom' }).success).toBe(false);
-  for (const endpoint of [
-    undefined,
-    'http://example.org/v1/usage',
-    url + '?token=x',
-    'https://a:b@test.invalid/v1/usage',
-  ])
-    expect(destination(endpoint)).toBeNull();
   const bad = { ...event, path: 'do not send' };
   queue.track(bad);
   queue.track(event);
@@ -155,7 +159,7 @@ it('崩溃窗口保留原批次，新记录另发，重置清除旧队列并更�
   await vi.advanceTimersByTimeAsync(1000);
   const first = body();
   queue.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   queue.track(event);
   await vi.advanceTimersByTimeAsync(1100);
   expect(body(1)).toEqual(first);
@@ -194,7 +198,7 @@ it('每次尝试的网络超时为三秒，退避次数跨重启保留，达到�
   expect(timeout).toHaveBeenCalledWith(3000);
   for (const [index, seconds] of [1, 2, 4, 8, 16].entries()) {
     queue.close();
-    queue = new UploadQueue(path, env, send);
+    queue = new UploadQueue(path, {}, send);
     await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
     expect(send).toHaveBeenCalledTimes(index + 1);
     await vi.advanceTimersByTimeAsync(1);
@@ -207,7 +211,7 @@ it('每次尝试的网络超时为三秒，退避次数跨重启保留，达到�
 it('限量和分批边界在重启后保持，磁盘内容再次校验', async () => {
   for (let i = 0; i < 260; i++) queue.track(event);
   queue.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   await vi.advanceTimersByTimeAsync(3000);
   expect(send).toHaveBeenCalledTimes(8);
   for (let i = 0; i < 8; i++) expect(body(i).events).toHaveLength(32);
@@ -216,7 +220,7 @@ it('限量和分批边界在重启后保持，磁盘内容再次校验', async (
   const db = new DatabaseSync(path);
   db.exec(`UPDATE telemetry SET state=json_set(state,'$.batches[0].events[0].text','private')`);
   db.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   await vi.advanceTimersByTimeAsync(3000);
   expect(send).toHaveBeenCalledTimes(8);
   expect(queue.status().full).toBe(true);
@@ -251,7 +255,7 @@ it('损坏的本地状态自动恢复为空队列，过期批次会被清理', a
   const db = new DatabaseSync(path);
   db.exec(`UPDATE telemetry SET state='{not-valid-json'`);
   db.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   expect(queue.status()).toMatchObject({ full: true, initialized: false });
 
   queue.track(event);
@@ -260,7 +264,7 @@ it('损坏的本地状态自动恢复为空队列，过期批次会被清理', a
   const db2 = new DatabaseSync(path);
   db2.exec(`UPDATE telemetry SET state=json_set(state,'$.batches[0].createdAt',${oldCreatedAt})`);
   db2.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   await vi.advanceTimersByTimeAsync(5000);
   expect(send).not.toHaveBeenCalled();
 });
@@ -391,7 +395,7 @@ it('轮次报告发送到 /v1/turns，关闭开关时一并中断并清理', asy
   queue.trackTurn(sampleTurn);
   await vi.advanceTimersByTimeAsync(1000);
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send.mock.calls[0]![0]).toBe('https://test.invalid/v1/turns');
+  expect(send.mock.calls[0]![0]).toBe('https://ab.nisyro.com/v1/turns');
   const sentBody = JSON.parse(String(send.mock.calls[0]![1]!.body)) as { turns: unknown[] };
   expect(sentBody.turns).toHaveLength(1);
 
@@ -441,7 +445,7 @@ it('合并尚未尝试的小批次，同时保留已失败批次的 batch_id 幂
   };
   db.prepare('INSERT OR REPLACE INTO telemetry VALUES(1,?)').run(JSON.stringify(seeded));
   db.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   await vi.advanceTimersByTimeAsync(2000);
   expect(send).toHaveBeenCalledTimes(2);
   expect(body(0).batch_id).toBe('11111111-0000-4000-a000-000000000001');
@@ -595,7 +599,7 @@ it('Turn 批次支持最多 8 条合并并在超出字节预算时自动切分',
 it('高频写入防抖落盘并在 close 时立即刷盘不丢失', async () => {
   for (let i = 0; i < 200; i++) queue.track(event);
   queue.close();
-  queue = new UploadQueue(path, env, send);
+  queue = new UploadQueue(path, {}, send);
   await vi.advanceTimersByTimeAsync(2000);
   const total = send.mock.calls.reduce(
     (sum, call) => sum + (JSON.parse(String(call[1]!.body)) as { events: unknown[] }).events.length,

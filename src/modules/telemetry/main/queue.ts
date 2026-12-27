@@ -6,20 +6,20 @@ import {
   capacity,
   channelFor,
   disabled,
-  destination,
   eventSchema,
   maxSingleTurnBytes,
   maxTurnBatchBytes,
   turnBatchSize,
   turnCapacity,
   turnSchema,
-  turnsDestination,
   type TurnTelemetry,
   type UsageEvent,
 } from './events';
 import { upload, type UploadOutcome } from './upload';
 import { schema } from '../data/schema';
 
+const usageUrl = 'https://ab.nisyro.com/v1/usage';
+const turnsUrl = new URL('/v1/turns', usageUrl).href;
 const batchSize = 32;
 const maxFailures = 6;
 const flushDelayMs = 200;
@@ -109,16 +109,12 @@ export class UploadQueue {
   private stopped = false;
   private cooldownUntil = 0;
   private powDifficulty?: number;
-  private readonly url: string | null;
-  private readonly turnsUrl: string | null;
 
   constructor(
     path: string,
     private readonly env: NodeJS.ProcessEnv,
     private readonly send: typeof fetch = fetch,
   ) {
-    this.url = destination(env.NISYRO_TELEMETRY_URL);
-    this.turnsUrl = turnsDestination(env.NISYRO_TELEMETRY_URL);
     this.db = new DatabaseSync(path);
     try {
       this.restore();
@@ -138,8 +134,8 @@ export class UploadQueue {
       this.commit(initial());
       return;
     }
-    if (!saved.install || (this.url && this.url !== saved.destination)) {
-      this.commit({ ...saved, destination: this.url, batches: [] });
+    if (!saved.install || usageUrl !== saved.destination) {
+      this.commit({ ...saved, destination: usageUrl, batches: [] });
       return;
     }
     const now = Date.now();
@@ -240,7 +236,7 @@ export class UploadQueue {
   }
 
   track(input: UsageEvent) {
-    if (this.stopped || !this.url || disabled(this.env)) return;
+    if (this.stopped || disabled(this.env)) return;
     const result = eventSchema.safeParse(input);
     if (!result.success) return;
     const event = result.data;
@@ -286,7 +282,7 @@ export class UploadQueue {
       {
         ...this.state,
         install: this.state.install ?? randomUUID(),
-        destination: this.url,
+        destination: usageUrl,
         batches: next,
       },
       sealedNow,
@@ -295,7 +291,7 @@ export class UploadQueue {
   }
 
   trackTurn(input: TurnTelemetry) {
-    if (this.stopped || !this.turnsUrl || !this.url || disabled(this.env)) return;
+    if (this.stopped || disabled(this.env)) return;
     const { full, batches } = this.state;
     if (!full) return;
     const result = turnSchema.safeParse(input);
@@ -364,7 +360,7 @@ export class UploadQueue {
       {
         ...this.state,
         install: this.state.install ?? randomUUID(),
-        destination: this.url,
+        destination: usageUrl,
         batches: next,
       },
       sealedNow,
@@ -470,7 +466,7 @@ export class UploadQueue {
 
   private schedule(delayOverride?: number) {
     clearTimeout(this.timer);
-    if (this.stopped || this.active || !this.url || disabled(this.env)) return;
+    if (this.stopped || this.active || disabled(this.env)) return;
     const batch = this.state.batches.reduce<Batch | undefined>(
       (a, b) => (!a || b.due < a.due ? b : a),
       undefined,
@@ -489,9 +485,8 @@ export class UploadQueue {
   }
 
   private async deliver(initialBatch: Batch) {
-    const endpoint = initialBatch.channel === 'turn' ? this.turnsUrl : this.url;
+    const endpoint = initialBatch.channel === 'turn' ? turnsUrl : usageUrl;
     if (
-      !endpoint ||
       this.stopped ||
       disabled(this.env) ||
       (isOptionalChannel(initialBatch.channel) && !this.state.full)

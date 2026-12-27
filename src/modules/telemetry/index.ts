@@ -7,13 +7,7 @@ import { hostPorts } from '../../core/ports';
 import { implement } from '../../core/protocol/contract';
 import { t } from '../../core/protocol/i18n';
 import { telemetryContract, type Change, type Status } from './contract';
-import {
-  capacity,
-  destination,
-  disabled,
-  type TurnTelemetry,
-  type UsageEvent,
-} from './main/events';
+import { capacity, disabled, type TurnTelemetry, type UsageEvent } from './main/events';
 import { TurnTelemetryCollector } from './main/turn-collector';
 
 const requestTimeoutMs = 5000;
@@ -79,7 +73,6 @@ function start() {
     return;
   }
   const current = worker;
-  const url = destination(process.env.NISYRO_TELEMETRY_URL);
   const collector = new TurnTelemetryCollector();
   let pending = 0;
   let waiting: NodeJS.Timeout | undefined;
@@ -115,7 +108,7 @@ function start() {
     resumeQuit();
   }
   const record = (event: UsageEvent) => {
-    if (!worker || !url || disabled(process.env) || pending >= capacity) return;
+    if (!worker || disabled(process.env) || pending >= capacity) return;
     try {
       worker.postMessage({ event });
       pending++;
@@ -125,7 +118,7 @@ function start() {
     }
   };
   const sendTurn = (turn: TurnTelemetry) => {
-    if (!worker || !url || disabled(process.env) || pending >= capacity) return;
+    if (!worker || disabled(process.env) || pending >= capacity) return;
     try {
       worker.postMessage({ turn });
       pending++;

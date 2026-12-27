@@ -180,25 +180,6 @@ export const channelFor: Record<UsageEvent['name'], 'basic' | 'session'> = {
   turn_result: 'session',
 };
 
-export function destination(value: string | undefined) {
-  if (!value || !URL.canParse(value)) return null;
-  const url = new URL(value);
-  if (url.username || url.password || url.search || url.hash || url.pathname !== '/v1/usage')
-    return null;
-  if (
-    url.protocol !== 'https:' &&
-    !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
-  )
-    return null;
-  return url.origin + '/v1/usage';
-}
-
-export function turnsDestination(value: string | undefined) {
-  const base = destination(value);
-  if (!base) return null;
-  return new URL(base).origin + '/v1/turns';
-}
-
 export function disabled(env: NodeJS.ProcessEnv) {
   return [env.NISYRO_DISABLE_TELEMETRY, env.DO_NOT_TRACK].some(
     (value) => value !== undefined && !/^(0|false|off|no)?$/i.test(value.trim()),

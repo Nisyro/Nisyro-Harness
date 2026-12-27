@@ -12,18 +12,11 @@
 
 ## 配置和验证
 
-通过启动环境变量 `NISYRO_TELEMETRY_URL` 指定完整 HTTPS 地址，路径固定为 `/v1/usage`。禁止凭据、查询参数、片段和重定向。仅 localhost、127.0.0.1 和 [::1] 可用 HTTP。没有有效地址时暂停采集和上传。更换接收地址会清空队列，保留开关和安装标识。
+基础事件和会话结果固定发送到 `https://ab.nisyro.com/v1/usage`，轮次报告发送到同一站点的 `/v1/turns`。遥测不再读取 `NISYRO_TELEMETRY_URL`，请求不携带凭据，也不跟随重定向。升级时若原接收地址不同，会清空旧批次，保留开关和安装标识。
 
 任一环境变量 `NISYRO_DISABLE_TELEMETRY` 或 `DO_NOT_TRACK` 设为 1 都会停用全部统计。空值、0、false、off、no 视为未禁用，其余值禁用，忽略大小写与两端空白。禁用状态下启动会清空待发队列，保留开关选择。更新检查、模型请求和本机诊断独立运行。
 
-启动 Debian 13 上的 nisyro-telemetry 服务。以下 PowerShell 示例使用转发到本机的测试端口。
-
-```powershell
-$env:NISYRO_TELEMETRY_URL='http://127.0.0.1:8080/v1/usage'
-pnpm start
-```
-
-先运行 `pnpm build`。启动应用后查看服务端 `GET /health` 中的 `accepted_events`。关闭开关后再次启动仍可观察到启动事件。设置任一禁用变量后重启，计数应停止增加。运行 `pnpm test test/modules/telemetry` 验证隐私边界和队列。
+运行 `pnpm test test/modules/telemetry` 验证上传地址、隐私边界和队列行为。测试使用模拟请求，不向线上服务发送数据。
 
 ## 请求与保存
 
