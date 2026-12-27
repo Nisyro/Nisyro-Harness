@@ -92,38 +92,6 @@ export function sha256Hex(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
-function isAllowedFeedbackUrl(value: string): URL | null {
-  if (!URL.canParse(value)) return null;
-  const url = new URL(value);
-  if (url.username || url.password || url.search || url.hash) return null;
-  const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback)) return null;
-  return url;
-}
-
-export function feedbackDestination(env: NodeJS.ProcessEnv): string | null {
-  const direct = env.NISYRO_FEEDBACK_URL?.trim();
-  if (direct) {
-    const url = isAllowedFeedbackUrl(direct);
-    if (!url) return null;
-    if (
-      url.pathname === '/' ||
-      url.pathname === '/v1/feedback' ||
-      url.pathname === '/v1/feedback/'
-    ) {
-      return `${url.origin}/v1/feedback`;
-    }
-    return null;
-  }
-  const telemetry = env.NISYRO_TELEMETRY_URL?.trim();
-  if (telemetry) {
-    const url = isAllowedFeedbackUrl(telemetry);
-    if (!url) return null;
-    return `${url.origin}/v1/feedback`;
-  }
-  return null;
-}
-
 export function validateImageMagic(mimeType: string, bytes: Buffer): boolean {
   if (bytes.length === 0 || bytes.length > maxFeedbackImageBytes) return false;
   if (mimeType === 'image/png') {

@@ -65,7 +65,9 @@ describe('FeedbackQueue', () => {
 
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = String(input);
-      if (url.endsWith('/init')) {
+      if (!url.startsWith('https://ab.nisyro.com/v1/feedback/'))
+        return new Response(null, { status: 404 });
+      if (url === 'https://ab.nisyro.com/v1/feedback/init') {
         const body = JSON.parse(String(init?.body)) as {
           payload_sha256: string;
           raw_sha256: string;
@@ -115,7 +117,7 @@ describe('FeedbackQueue', () => {
           { status: 200 },
         );
       }
-      if (url.endsWith('/complete')) {
+      if (url === `https://ab.nisyro.com/v1/feedback/${id}/complete`) {
         const missing = Array.from({ length: totalChunks }, (_, i) => i).filter(
           (i) => !received.has(i),
         );
@@ -144,11 +146,7 @@ describe('FeedbackQueue', () => {
       return new Response('', { status: 404 });
     };
 
-    const queue = new FeedbackQueue(
-      dbPath,
-      { NISYRO_FEEDBACK_URL: 'http://127.0.0.1:8080/v1/feedback' },
-      { send: fakeFetch, chunkSize: 1024 },
-    );
+    const queue = new FeedbackQueue(dbPath, { send: fakeFetch, chunkSize: 1024 });
     queue.enqueue(makePayload(id));
     await queue.flush();
 
@@ -189,11 +187,7 @@ describe('FeedbackQueue', () => {
       }
       return new Response('', { status: 500 });
     };
-    const queue = new FeedbackQueue(
-      dbPath,
-      { NISYRO_FEEDBACK_URL: 'http://127.0.0.1:8080/v1/feedback' },
-      { send: fakeFetch },
-    );
+    const queue = new FeedbackQueue(dbPath, { send: fakeFetch });
     queue.enqueue(makePayload(id));
     await queue.flush();
     expect(queue.getItem(id)?.status).toBe('uploading');

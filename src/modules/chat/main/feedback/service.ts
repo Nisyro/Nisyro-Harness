@@ -57,7 +57,7 @@ function emitUpdate(item: FeedbackItem): void {
 
 function ensureFallbackQueue(): FeedbackQueue {
   if (!fallbackQueue) {
-    fallbackQueue = new FeedbackQueue(feedbackDbPath(), process.env, { onUpdate: emitUpdate });
+    fallbackQueue = new FeedbackQueue(feedbackDbPath(), { onUpdate: emitUpdate });
   }
   return fallbackQueue;
 }

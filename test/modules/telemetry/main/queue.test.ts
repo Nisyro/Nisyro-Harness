@@ -44,6 +44,7 @@ it('默认发送全部枚举，关闭后只发送基础事件，再次开启沿�
   queue.track(event);
   queue.track(session);
   await vi.advanceTimersByTimeAsync(2000);
+  expect(send.mock.calls.map(([endpoint]) => endpoint)).toEqual([url, url]);
   expect(body().events).toEqual([event]);
   expect(body(1).events).toEqual([session]);
   const id = body().install_id;
@@ -65,15 +66,6 @@ it('默认发送全部枚举，关闭后只发送基础事件，再次开启沿�
   queue.track(session);
   await vi.advanceTimersByTimeAsync(2000);
   expect(body(3)).toMatchObject({ events: [session], install_id: id });
-});
-
-it('忽略环境变量指定的接收端，基础事件和会话结果都发往固定地址', async () => {
-  queue.close();
-  queue = new UploadQueue(path, { NISYRO_TELEMETRY_URL: 'https://other.invalid/v1/usage' }, send);
-  queue.track(event);
-  queue.track(session);
-  await vi.advanceTimersByTimeAsync(2000);
-  expect(send.mock.calls.map(([endpoint]) => endpoint)).toEqual([url, url]);
 });
 
 it('升级后保留开关和安装标识，不向固定地址转发旧接收端的批次', async () => {

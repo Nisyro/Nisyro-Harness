@@ -1,7 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { feedbackSchema } from '../../data/schema';
 import {
-  feedbackDestination,
   feedbackSchemaVersion,
   packFeedbackPayload,
   verifyFeedbackReceipt,
@@ -129,7 +128,6 @@ function toSummary(row: StoredRow): FeedbackQueueItem {
 
 export class FeedbackQueue {
   private readonly db: DatabaseSync;
-  private readonly env: NodeJS.ProcessEnv;
   private readonly send: typeof fetch;
   private readonly onUpdate?: (item: FeedbackQueueItem) => void;
   private readonly now: () => number;
@@ -141,7 +139,6 @@ export class FeedbackQueue {
 
   constructor(
     dbPath: string,
-    env: NodeJS.ProcessEnv = process.env,
     options: {
       send?: typeof fetch;
       onUpdate?: (item: FeedbackQueueItem) => void;
@@ -151,7 +148,6 @@ export class FeedbackQueue {
   ) {
     this.db = new DatabaseSync(dbPath);
     this.db.exec(feedbackSchema);
-    this.env = env;
     this.send = options.send ?? fetch;
     this.onUpdate = options.onUpdate;
     this.now = options.now ?? Date.now;
@@ -365,7 +361,7 @@ export class FeedbackQueue {
     }
   }
 
-  private async deliverOne(row: StoredRow, baseUrl: string): Promise<void> {
+  private async deliverOne(row: StoredRow): Promise<void> {
     const controller = new AbortController();
     this.controller = controller;
     try {
@@ -376,7 +372,6 @@ export class FeedbackQueue {
         totalChunks: row.total_chunks,
       };
       const init = await initFeedbackUpload(
-        baseUrl,
         {
           schema_version: feedbackSchemaVersion,
           feedback_id: row.id,
@@ -428,7 +423,6 @@ export class FeedbackQueue {
           let attempts = 0;
           while (true) {
             const res = await putFeedbackChunk(
-              baseUrl,
               row.id,
               chunk.chunk_index,
               row.payload_sha256,
@@ -476,7 +470,6 @@ export class FeedbackQueue {
         }
 
         const done = await completeFeedbackUpload(
-          baseUrl,
           {
             feedback_id: row.id,
             payload_sha256: row.payload_sha256,
@@ -522,7 +515,6 @@ export class FeedbackQueue {
 
   private async pump(): Promise<void> {
     if (this.closed) return;
-    const baseUrl = feedbackDestination(this.env);
     while (!this.closed) {
       const next = this.db
         .prepare(
@@ -530,11 +522,7 @@ export class FeedbackQueue {
         )
         .get(this.now()) as StoredRow | undefined;
       if (!next) break;
-      if (!baseUrl) {
-        this.markFailed(next.id, 'endpoint_not_configured');
-        continue;
-      }
-      await this.deliverOne(next, baseUrl);
+      await this.deliverOne(next);
     }
     if (this.closed) return;
     const soonest = this.db

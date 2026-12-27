@@ -39,12 +39,12 @@ function openQueue(dbPath: string): FeedbackQueue | undefined {
     }
   };
   try {
-    return new FeedbackQueue(dbPath, process.env, { onUpdate });
+    return new FeedbackQueue(dbPath, { onUpdate });
   } catch (error) {
     void error;
     cleanupSqliteFiles(dbPath);
     try {
-      return new FeedbackQueue(dbPath, process.env, { onUpdate });
+      return new FeedbackQueue(dbPath, { onUpdate });
     } catch (retryError) {
       void retryError;
       return undefined;

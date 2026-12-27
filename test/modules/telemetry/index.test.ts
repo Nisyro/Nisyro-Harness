@@ -33,7 +33,6 @@ vi.mock('electron', async () => {
 let stop: (() => void) | void;
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubEnv('NISYRO_TELEMETRY_URL', undefined);
   vi.stubEnv('NISYRO_DISABLE_TELEMETRY', '0');
   vi.stubEnv('DO_NOT_TRACK', '0');
 });

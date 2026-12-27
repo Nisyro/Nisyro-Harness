@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { FeedbackReceipt } from './protocol';
 
+const feedbackUrl = 'https://ab.nisyro.com/v1/feedback';
+
 export type InitResult =
   | { kind: 'completed'; receipt: FeedbackReceipt }
   | { kind: 'uploading'; receivedChunks: number[]; missingChunks: number[] }
@@ -77,7 +79,6 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 }
 
 export async function initFeedbackUpload(
-  baseUrl: string,
   payload: {
     schema_version: 1;
     feedback_id: string;
@@ -98,7 +99,7 @@ export async function initFeedbackUpload(
     'Content-Type': 'application/json',
     'User-Agent': 'Nisyro',
   };
-  let response = await send(`${baseUrl}/init`, {
+  let response = await send(`${feedbackUrl}/init`, {
     method: 'POST',
     headers,
     credentials: 'omit',
@@ -116,7 +117,7 @@ export async function initFeedbackUpload(
       void error;
       return { kind: 'retry', error: 'pow_failed' };
     }
-    response = await send(`${baseUrl}/init`, {
+    response = await send(`${feedbackUrl}/init`, {
       method: 'POST',
       headers,
       credentials: 'omit',
@@ -152,7 +153,6 @@ export async function initFeedbackUpload(
 }
 
 export async function putFeedbackChunk(
-  baseUrl: string,
   feedbackId: string,
   seq: number,
   payloadSha256: string,
@@ -162,7 +162,7 @@ export async function putFeedbackChunk(
   send: typeof fetch,
 ): Promise<ChunkResult> {
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-  const response = await send(`${baseUrl}/${feedbackId}/chunks/${seq}`, {
+  const response = await send(`${feedbackUrl}/${feedbackId}/chunks/${seq}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/octet-stream',
@@ -202,7 +202,6 @@ export async function putFeedbackChunk(
 }
 
 export async function completeFeedbackUpload(
-  baseUrl: string,
   payload: {
     feedback_id: string;
     payload_sha256: string;
@@ -213,7 +212,7 @@ export async function completeFeedbackUpload(
   send: typeof fetch,
 ): Promise<CompleteResult> {
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
-  const response = await send(`${baseUrl}/${payload.feedback_id}/complete`, {
+  const response = await send(`${feedbackUrl}/${payload.feedback_id}/complete`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
