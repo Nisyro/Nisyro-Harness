@@ -28,13 +28,13 @@ _示例：新同事照着 README 启动项目，第一条命令就报错。把�
 
 ## 快速开始
 
-从 [Nisyro 1.0.0 发布页](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.0) 下载 Windows x64 安装包，支持 Windows 10 及以上版本。安装前请阅读[使用条款](../terms.md)和[隐私条款](../privacy.md)。
+从 [Nisyro 1.0.1 发布页](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.1) 下载 Windows x64 安装包，支持 Windows 10 及以上版本。安装前请阅读[使用条款](../terms.md)和[隐私条款](../privacy.md)。
 
-安装包未签名，Windows 可能显示安全提示。请从同一发布页下载 `Nisyro-1.0.0-win-x64.exe` 和 `SHA256SUMS-win-x64`。在下载目录用 PowerShell 运行 `Get-FileHash .\Nisyro-1.0.0-win-x64.exe -Algorithm SHA256`，与校验文件中的值比对，一致后再安装。
+安装包未签名，Windows 可能显示安全提示。请从同一发布页下载 `Nisyro-1.0.1-win-x64.exe` 和 `SHA256SUMS-win-x64`。在下载目录用 PowerShell 运行 `Get-FileHash .\Nisyro-1.0.1-win-x64.exe -Algorithm SHA256`，与校验文件中的值比对，一致后再安装。
 
-Apple Silicon Mac 用户可以[从源码运行预览版](#从源码运行)。1.0.0 不提供 macOS 安装包。
+Apple Silicon Mac 用户可以[从源码运行预览版](#从源码运行)。1.0.1 不提供 macOS 安装包。
 
-首版使用独立的应用数据目录和工作目录，不导入 Dela 或旧版数据。从 1.0.0 升级时，请先从 [OpenList](https://openlist.frameneo.com/nisyro) 或 [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest) 手动安装一次新版。后续 Windows 正式版会检查更新，由你选择何时下载和安装。暂不提供 Intel Mac 和 Linux 桌面版。
+首版使用独立的应用数据目录和工作目录，不导入 Dela 或旧版数据。从 1.0.0 升级时，请先从 [OpenList](https://openlist.frameneo.com/nisyro) 或 [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest) 手动安装 1.0.1。从 1.0.1 开始，Windows 正式版会检查更新，由你选择何时下载和安装。暂不提供 Intel Mac 和 Linux 桌面版。
 
 ### 连接模型
 
