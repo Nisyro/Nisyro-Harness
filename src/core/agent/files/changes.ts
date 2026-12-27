@@ -577,6 +577,7 @@ async function uncommitted(
   } catch {
     await command(cwd, 'git', ['symbolic-ref', 'HEAD']);
   }
+  const stats = new Map<string, FileChangeSummary['stat']>();
   const paths = summary.head
     ? [
         ...(
@@ -586,7 +587,7 @@ async function uncommitted(
             '--no-ext-diff',
             '--no-textconv',
             '--no-renames',
-            '--name-only',
+            '--numstat',
             '-z',
             summary.head,
             '--',
@@ -594,7 +595,19 @@ async function uncommitted(
           ])
         )
           .toString('utf8')
-          .split('\0'),
+          .split('\0')
+          .map((record) => {
+            const match = /^(\d+|-)\t(\d+|-)\t/.exec(record);
+            if (!match) return '';
+            const path = slash(record.slice(match[0].length));
+            stats.set(
+              path,
+              match[1] === '-' || match[2] === '-'
+                ? null
+                : { added: Number(match[1]), deleted: Number(match[2]) },
+            );
+            return path;
+          }),
         ...(
           await command(cwd, 'git', [
             'ls-files',
@@ -686,7 +699,17 @@ async function uncommitted(
     ]),
   ];
 
-  summary.files = files.map(fileSummary);
+  summary.files = files.map((file) => {
+    const text = file.after?.text;
+    const stat =
+      !file.before && text != null
+        ? {
+            added: (text.match(/\n/g)?.length ?? 0) + Number(!!text && !text.endsWith('\n')),
+            deleted: 0,
+          }
+        : (stats.get(file.path) ?? null);
+    return { ...fileSummary(file), stat };
+  });
   return { summary, files };
 }
 

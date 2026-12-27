@@ -23,6 +23,7 @@ vi.mock('../../../../../src/modules/chat/view/composer/ChatComposer', () => ({
   ChatComposer: () => <textarea aria-label="发送给助手" />,
 }));
 
+import { useWorkspaceStore } from '../../../../../src/modules/workspace/view';
 import { ChatTab } from '../../../../../src/modules/chat/view/tab/ChatTab';
 import { useSessions } from '../../../../../src/modules/chat/view/session/sessions';
 
@@ -138,4 +139,87 @@ it('命令审批在选择授权范围前显示工作目录，展开后可逐项�
     host.querySelector<HTMLButtonElement>(`button[aria-controls="${details.id}"]`)!.click(),
   );
   expect(details.querySelector('dl')?.textContent).toContain(directory);
+});
+
+it('无任务时仍能打开环境，按项目读取分支和本地变更', async ({ onTestFinished }) => {
+  const projectId = '00000000-0000-4000-8000-000000000008';
+  const cwd = 'D:\\WjjFiles\\code\\nisyro-harness';
+  const previous = useWorkspaceStore.getState().workspace;
+  onTestFinished(() => useWorkspaceStore.setState({ workspace: previous }));
+  useWorkspaceStore.setState({
+    workspace: {
+      directory: 'D:\\Workspace',
+      entries: [
+        {
+          kind: 'project',
+          name: 'nisyro-harness',
+          id: projectId,
+          parentId: null,
+          path: cwd,
+          updatedAt: '',
+        },
+      ],
+    },
+  });
+  useSessions.setState({ chats: { [sessionId]: { ...chat, projectId, cwd, running: false } } });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const changes = vi
+    .spyOn(
+      (await import('../../../../../src/modules/review/view')).reviewClient,
+      'readUncommittedChanges',
+    )
+    .mockResolvedValue({
+      available: true,
+      reason: null,
+      head: '12345678',
+      cwd,
+      repositoryRoot: cwd,
+      warnings: [],
+      files: [1, 2].map((n) => ({
+        path: String(n),
+        status: 'modified',
+        beforeBytes: 1,
+        afterBytes: 2,
+        textDiff: true,
+        stat: { added: n, deleted: 1 },
+      })),
+    });
+  const branch = vi
+    .spyOn(
+      (await import('../../../../../src/modules/workspace/view')).workspaceClient,
+      'projectBranch',
+    )
+    .mockResolvedValue('main');
+  onTestFinished(() => {
+    changes.mockRestore();
+    branch.mockRestore();
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <ChatTab tabId={`chat:${sessionId}`} groupId="test-group" />
+      </QueryClientProvider>,
+    ),
+  );
+  const trigger = host.querySelector<HTMLButtonElement>('button[title="环境、后台任务与子代理"]');
+  expect(trigger).not.toBeNull();
+  expect(changes).not.toHaveBeenCalled();
+  await act(async () => trigger!.click());
+  const environment = document.querySelector('section[aria-label="环境"]');
+  expect(environment?.textContent).toContain('nisyro-harness· D:\\WjjFiles\\code');
+  await vi.waitFor(() => expect(environment?.textContent).toContain('main'));
+  expect(changes).toHaveBeenCalledWith(projectId);
+  expect(environment?.textContent).toContain('本地变更+3-2');
+  expect(
+    Array.from(environment!.querySelectorAll('button'), (button) =>
+      button.getAttribute('aria-label'),
+    ),
+  ).toEqual(['项目目录', '分支', '本地变更']);
 });

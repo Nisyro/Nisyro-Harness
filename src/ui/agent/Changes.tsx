@@ -17,7 +17,7 @@ import { t } from '../i18n';
 
 export type DiffCounts = { added: number; deleted: number };
 
-function DiffCountsLabel({ counts, className }: { counts: DiffCounts; className?: string }) {
+export function DiffCountsLabel({ counts, className }: { counts: DiffCounts; className?: string }) {
   return (
     <span className={cn('flex gap-1.5 text-ui-subhead tabular-nums', className)}>
       <span className="text-success">+{counts.added}</span>

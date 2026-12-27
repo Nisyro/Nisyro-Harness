@@ -192,7 +192,7 @@ it('Git 当前变更合并已暂存、未暂存、删除与未跟踪文件，不
   writeFileSync(join(cwd, 'staged.txt'), 'WORKTREE\n');
   writeFileSync(join(cwd, 'working.txt'), 'working\n');
   rmSync(join(cwd, 'deleted.txt'));
-  writeFileSync(join(cwd, '新文件.txt'), 'new\n');
+  writeFileSync(join(cwd, '新文件.txt'), 'new\nlast');
   writeFileSync(join(cwd, 'ignored.txt'), 'ignored\n');
   const statusBefore = git('status', '--porcelain=v1');
   const changes = await readUncommittedChanges(cwd);
@@ -202,6 +202,12 @@ it('Git 当前变更合并已暂存、未暂存、删除与未跟踪文件，不
     'staged.txt',
     'working.txt',
     '新文件.txt',
+  ]);
+  expect(changes.files.map((file) => file.stat)).toEqual([
+    { added: 0, deleted: 1 },
+    { added: 1, deleted: 1 },
+    { added: 1, deleted: 1 },
+    { added: 2, deleted: 0 },
   ]);
   expect(await readUncommittedFileChange(cwd, 'staged.txt')).toMatchObject({
     before: 'HEAD\n',

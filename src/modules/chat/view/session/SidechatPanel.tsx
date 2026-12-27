@@ -177,7 +177,7 @@ export function SidechatPanel({
       aria-hidden={!collapsed || undefined}
       aria-label={i18nT('chat.expand_side_questions')}
       className={cn(
-        'absolute right-3 top-12 z-drawer popup-surface flex h-8 origin-top-right items-center gap-1.5 rounded-full border border-dashed border-line-strong bg-surface px-3 shadow-raised transition-colors hover:bg-hover-strong',
+        'absolute right-3 top-12 z-drawer glass-thick flex h-8 origin-top-right items-center gap-1.5 rounded-full border border-dashed border-line-strong px-3 shadow-raised transition-colors hover:text-ink',
         motion === 'collapse' && 'animate-pill-in',
         motion === 'expand' && 'pointer-events-none animate-pill-out',
       )}
@@ -212,7 +212,7 @@ export function SidechatPanel({
         aria-label={i18nT('chat.ask_a_question')}
         data-prompt-menu-scope=""
         className={cn(
-          'absolute right-3 top-12 z-drawer popup-surface flex sidechat-height sidechat-width origin-top-right flex-col rounded-window border border-dashed border-line-strong bg-surface shadow-raised',
+          'absolute right-3 top-12 z-drawer glass-thick flex sidechat-height sidechat-width origin-top-right flex-col rounded-window border border-dashed border-line-strong shadow-raised',
           motion === 'enter' && 'animate-slide-in-right',
           motion === 'close' && 'animate-slide-out-right',
           motion === 'collapse' && 'pointer-events-none',

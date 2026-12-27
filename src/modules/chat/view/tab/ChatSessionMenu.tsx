@@ -60,13 +60,6 @@ export function ChatSessionMenu({
     void navigator.clipboard
       .writeText(text)
       .catch((error: unknown) => fail(i18nT('chat.copy_failed'), error));
-  const openProject = (target: ProjectOpenTarget) => {
-    if (!project) return;
-    void workspaceClient
-      .openProjectDirectory({ id: project.id, target })
-      .catch((error: unknown) => fail(i18nT('chat.failed_to_open_project'), error));
-  };
-  const platform = window.nisyro?.platform;
   return (
     <>
       <DropdownMenu>
@@ -118,28 +111,7 @@ export function ChatSessionMenu({
                 {i18nT('chat.open_in_app')}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-44 min-w-0 max-w-(--radix-dropdown-menu-content-available-width)">
-                {!project.remoteId && (
-                  <DropdownMenuItem onSelect={() => openProject('explorer')}>
-                    <FolderOpenIcon />
-                    {platform === 'darwin' ? 'Finder' : i18nT('chat.file_explorer')}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onSelect={() => openProject('vscode')}>
-                  <CodeBracketIcon />
-                  {project.remoteId ? 'VS Code（SSH）' : 'VS Code'}
-                </DropdownMenuItem>
-                {!project.remoteId && (platform === 'win32' || platform === 'darwin') && (
-                  <DropdownMenuItem onSelect={() => openProject('github-desktop')}>
-                    <CodeBracketSquareIcon />
-                    GitHub Desktop
-                  </DropdownMenuItem>
-                )}
-                {!project.remoteId && platform === 'win32' && (
-                  <DropdownMenuItem onSelect={() => openProject('git-bash')}>
-                    <CommandLineIcon />
-                    Git Bash
-                  </DropdownMenuItem>
-                )}
+                <OpenProjectItems project={project} />
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
@@ -153,6 +125,45 @@ export function ChatSessionMenu({
       </DropdownMenu>
       {canFeedback && (
         <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} sessionId={sessionId} />
+      )}
+    </>
+  );
+}
+
+export function OpenProjectItems({ project }: { project: WorkspaceEntry }) {
+  const openProject = (target: ProjectOpenTarget) => {
+    void workspaceClient.openProjectDirectory({ id: project.id, target }).catch((error: unknown) =>
+      showToast({
+        variant: 'error',
+        title: i18nT('chat.failed_to_open_project'),
+        description: errorMessage(error),
+      }),
+    );
+  };
+  const platform = window.nisyro?.platform;
+  return (
+    <>
+      {!project.remoteId && (
+        <DropdownMenuItem onSelect={() => openProject('explorer')}>
+          <FolderOpenIcon />
+          {platform === 'darwin' ? 'Finder' : i18nT('chat.file_explorer')}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onSelect={() => openProject('vscode')}>
+        <CodeBracketIcon />
+        {project.remoteId ? 'VS Code（SSH）' : 'VS Code'}
+      </DropdownMenuItem>
+      {!project.remoteId && (platform === 'win32' || platform === 'darwin') && (
+        <DropdownMenuItem onSelect={() => openProject('github-desktop')}>
+          <CodeBracketSquareIcon />
+          GitHub Desktop
+        </DropdownMenuItem>
+      )}
+      {!project.remoteId && platform === 'win32' && (
+        <DropdownMenuItem onSelect={() => openProject('git-bash')}>
+          <CommandLineIcon />
+          Git Bash
+        </DropdownMenuItem>
       )}
     </>
   );

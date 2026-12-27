@@ -34,6 +34,21 @@ function ChangeStatus({ status }: { status: keyof typeof STATUS_MARK }) {
   );
 }
 
+export function useProjectChanges(projectId: string) {
+  const changes = useQuery(projectChangesQuery(projectId));
+  const summary = changes.data;
+  const branch = useQuery({
+    queryKey: ['workspace', 'branch', projectId],
+    queryFn: () => workspaceClient.projectBranch(projectId),
+    enabled: Boolean(summary?.available && window.nisyro),
+    refetchInterval: 10_000,
+  });
+  const branchName =
+    branch.data ??
+    (branch.data === null && summary?.head ? `HEAD · ${summary.head.slice(0, 7)}` : null);
+  return { changes, summary, branch, branchName };
+}
+
 export function ProjectChanges({
   projectId,
   activeTab,
@@ -49,17 +64,7 @@ export function ProjectChanges({
 }) {
   const [filter, setFilter] = useState('');
   const queryClient = useQueryClient();
-  const changes = useQuery(projectChangesQuery(projectId));
-  const summary = changes.data;
-  const branch = useQuery({
-    queryKey: ['workspace', 'branch', projectId],
-    queryFn: () => workspaceClient.projectBranch(projectId),
-    enabled: Boolean(summary?.available && window.nisyro),
-    refetchInterval: 10_000,
-  });
-  const branchName =
-    branch.data ??
-    (branch.data === null && summary?.head ? `HEAD · ${summary.head.slice(0, 7)}` : null);
+  const { changes, summary, branch, branchName } = useProjectChanges(projectId);
   const refreshGraph = () => {
     void branch.refetch();
     void queryClient.invalidateQueries({ queryKey: ['review', 'projectGraph', projectId] });

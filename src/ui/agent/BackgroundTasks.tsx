@@ -36,16 +36,40 @@ type BackgroundTaskActions = {
   formatElapsed: (ms: number) => string;
 };
 
+export function TaskPanelSection({
+  title,
+  status,
+  children,
+}: {
+  title: string;
+  status?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="min-w-0 not-first:border-t not-first:border-line not-first:pt-2"
+    >
+      <div className="flex min-h-control-xs items-center justify-between gap-3 px-2 py-1 text-ui-subhead text-ink-2">
+        <h2>{title}</h2>
+        {status}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function BackgroundTasks({
   tasks,
+  environment,
   onClearFinished,
   ...actions
 }: {
   tasks: BackgroundTaskItem[];
+  environment: React.ReactNode;
   onClearFinished: (kind: BackgroundTaskItem['kind']) => void;
 } & BackgroundTaskActions) {
   const shimmerId = useId();
-  if (tasks.length === 0) return null;
   const running = tasks.filter((task) => task.status === 'running');
   return (
     <Popover>
@@ -116,10 +140,11 @@ export function BackgroundTasks({
           data-slot="background-tasks-scroll-content"
           className="grid min-h-0 grid-cols-1 gap-2 overflow-x-hidden overflow-y-auto overscroll-contain"
         >
+          {environment}
           {(
             [
-              { kind: 'subagent', title: i18nT('ui.subagents') },
-              { kind: 'bash', title: i18nT('ui.background_tasks') },
+              { kind: 'subagent', title: 'ui.subagents' },
+              { kind: 'bash', title: 'ui.background_tasks' },
             ] as const
           ).map(({ kind, title }) => {
             const titleText = t(title);
@@ -129,13 +154,13 @@ export function BackgroundTasks({
             );
             if (items.length === 0 && finished.length === 0) return null;
             return (
-              <section aria-label={titleText} className="min-w-0" key={kind}>
-                <div className="flex min-h-control-xs items-center justify-between gap-3 px-2 py-1">
-                  <h2 className="text-ui-subhead text-ink-2">{titleText}</h2>
-                  <span className="shrink-0 text-ui-subhead text-ink-2">
-                    {t('ui.running', { count: items.length })}
-                  </span>
-                </div>
+              <TaskPanelSection
+                key={kind}
+                title={titleText}
+                status={
+                  <span className="shrink-0">{t('ui.running', { count: items.length })}</span>
+                }
+              >
                 {items.length > 0 && <BackgroundTaskList tasks={items} {...actions} />}
                 {finished.length > 0 && (
                   <Collapsible.Root>
@@ -165,7 +190,7 @@ export function BackgroundTasks({
                     </Collapsible.Content>
                   </Collapsible.Root>
                 )}
-              </section>
+              </TaskPanelSection>
             );
           })}
         </div>

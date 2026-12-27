@@ -6,7 +6,7 @@ export { ReviewHostProvider } from './ReviewHost';
 export { reviewedProjectPath, reviewTabId, reviewTabTitle } from './tab/tab-id';
 export { ReviewTabLabel, reviewTabWide } from './tab/ReviewTabLabel';
 export { FileTimeline } from './timeline/FileTimeline';
-export { ProjectChanges } from './timeline/ProjectChanges';
+export { ProjectChanges, useProjectChanges } from './timeline/ProjectChanges';
 export { ProjectTimeline } from './timeline/ProjectTimeline';
 
 export const ReviewTab = lazy(() =>

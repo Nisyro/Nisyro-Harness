@@ -61,6 +61,7 @@ import { messageTasks, sessionTasks } from './session-tasks';
 import { useTaskHistory } from './task-history';
 import { formatDuration } from '../thread/ToolTimeline';
 import { openSubagent } from '../thread/ToolViews';
+import { ChatEnvironment } from './ChatEnvironment';
 import { ChatSessionMenu } from './ChatSessionMenu';
 import { pickChatGreeting } from './greetings';
 
@@ -625,15 +626,14 @@ function ChatSessionView({
             <ChatBubbleLeftIcon />
           </IconButton>
           <div className="flex-1" />
-          {tasks.length > 0 && (
-            <BackgroundTasks
-              tasks={tasks}
-              onClearFinished={(kind) => useTaskHistory.getState().clearFinished(active, kind)}
-              formatElapsed={formatDuration}
-              onOpenSubagent={(taskId) => void openSubagent(taskId, navigate)}
-              onStop={chatState.stopTask}
-            />
-          )}
+          <BackgroundTasks
+            environment={<ChatEnvironment project={project} cwd={chat?.cwd ?? null} />}
+            tasks={tasks}
+            onClearFinished={(kind) => useTaskHistory.getState().clearFinished(active, kind)}
+            formatElapsed={formatDuration}
+            onOpenSubagent={(taskId) => void openSubagent(taskId, navigate)}
+            onStop={chatState.stopTask}
+          />
           <ChatSessionMenu
             sessionId={active}
             history={history}
