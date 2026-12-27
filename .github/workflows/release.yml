@@ -243,7 +243,7 @@ jobs:
         run: pnpm exec electron-builder --win --x64 --publish never
       - name: Verify installer artifacts
         run: |
-          grep -Fq 'https://openlist.frameneo.com/d/nisyro/' dist/win-unpacked/resources/app-update.yml
+          grep -Fq 'https://openlist.frameneo.com/sd/nisyro/' dist/win-unpacked/resources/app-update.yml
           if [[ "$RELEASE_TAG" != *-* ]]; then
             grep -Fq "Nisyro-${RELEASE_TAG#v}-win-x64.exe" dist/latest.yml
           fi

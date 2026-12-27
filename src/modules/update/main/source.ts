@@ -9,7 +9,7 @@ export async function routeUpdateRequest(url: string): Promise<Electron.Callback
   const target = new URL(url);
   if (target.origin !== 'https://openlist.frameneo.com' || target.searchParams.has('sign'))
     return {};
-  const filename = /^\/d\/nisyro\/(latest\.yml|Nisyro-\d+\.\d+\.\d+-win-x64\.exe)$/.exec(
+  const filename = /^\/sd\/nisyro\/(latest\.yml|Nisyro-\d+\.\d+\.\d+-win-x64\.exe)$/.exec(
     target.pathname,
   )?.[1];
   if (!filename) return { cancel: true };
@@ -20,7 +20,7 @@ export async function routeUpdateRequest(url: string): Promise<Electron.Callback
     const response = await fetch(`${target.origin}/api/fs/get`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: `/nisyro/${filename}` }),
+      body: JSON.stringify({ path: `/@s/nisyro/${filename}` }),
       signal: AbortSignal.timeout(8000),
       redirect: 'error',
     });

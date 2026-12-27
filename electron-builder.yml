@@ -61,7 +61,7 @@ npmRebuild: false
 win:
   publish:
     provider: generic
-    url: https://openlist.frameneo.com/d/nisyro/
+    url: https://openlist.frameneo.com/sd/nisyro/
     useMultipleRangeRequest: false
   extraResources:
     - from: vendor/openssh

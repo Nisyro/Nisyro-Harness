@@ -74,7 +74,7 @@ function configureUpdater(): void {
   if (process.platform === 'win32') {
     autoUpdater.disableDifferentialDownload = true;
     autoUpdater.netSession.webRequest.onBeforeRequest(
-      { urls: ['https://openlist.frameneo.com/d/nisyro/*'] },
+      { urls: ['https://openlist.frameneo.com/sd/nisyro/*'] },
       ({ url }, respond) => {
         void routeUpdateRequest(url).then(respond);
       },

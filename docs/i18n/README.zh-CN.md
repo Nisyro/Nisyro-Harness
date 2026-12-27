@@ -34,7 +34,7 @@ _示例：新同事照着 README 启动项目，第一条命令就报错。把�
 
 Apple Silicon Mac 用户可以[从源码运行预览版](#从源码运行)。1.0.1 不提供 macOS 安装包。
 
-首版使用独立的应用数据目录和工作目录，不导入 Dela 或旧版数据。从 1.0.0 升级时，请先从 [OpenList](https://openlist.frameneo.com/nisyro) 或 [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest) 手动安装 1.0.1。从 1.0.1 开始，Windows 正式版会检查更新，由你选择何时下载和安装。暂不提供 Intel Mac 和 Linux 桌面版。
+首版使用独立的应用数据目录和工作目录，不导入 Dela 或旧版数据。从 1.0.0 升级时，请先从 [OpenList](https://openlist.frameneo.com/@s/nisyro) 或 [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest) 手动安装 1.0.1。从 1.0.1 开始，Windows 正式版会检查更新，由你选择何时下载和安装。暂不提供 Intel Mac 和 Linux 桌面版。
 
 ### 连接模型
 

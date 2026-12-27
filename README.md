@@ -34,7 +34,7 @@ The installer is unsigned. Download `Nisyro-1.0.1-win-x64.exe` and `SHA256SUMS-w
 
 Apple Silicon users can [run the preview from source](#build-from-source). There is no macOS installer for 1.0.1.
 
-The first release uses its own data and workspace directories. It does not import data from Dela or earlier versions. To upgrade from 1.0.0, manually install 1.0.1 from [OpenList](https://openlist.frameneo.com/nisyro) or [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest). Starting with 1.0.1, Windows builds check for updates and ask before downloading and installing. There is no desktop build for Intel Macs or Linux.
+The first release uses its own data and workspace directories. It does not import data from Dela or earlier versions. To upgrade from 1.0.0, manually install 1.0.1 from [OpenList](https://openlist.frameneo.com/@s/nisyro) or [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest). Starting with 1.0.1, Windows builds check for updates and ask before downloading and installing. There is no desktop build for Intel Macs or Linux.
 
 ### Connect a model
 

@@ -12,7 +12,7 @@
 
 ## Windows 更新源
 
-Windows 正式版由 electron-builder 生成 `latest.yml`，与安装包一起上传到 GitHub Release。[OpenList](https://openlist.frameneo.com/nisyro) 自动映射最新正式版，不需要复制附件。发布后确认匿名访问能列出清单和对应的安装包。客户端按文件获取临时签名，定位失败时回退至 GitHub 最新正式版。不要把临时链接写入配置。预发布不应成为最新正式版。
+Windows 正式版由 electron-builder 生成 `latest.yml`，与安装包一起上传到 GitHub Release。[OpenList](https://openlist.frameneo.com/@s/nisyro) 自动映射最新正式版，不需要复制附件。发布后确认匿名访问能列出清单和对应的安装包。客户端按文件获取临时签名，定位失败时回退至 GitHub 最新正式版。不要把临时链接写入配置。预发布不应成为最新正式版。
 
 ## 验收草稿与安装包
 
