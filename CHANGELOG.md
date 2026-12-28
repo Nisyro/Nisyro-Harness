@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新对话输入框下方的三条推荐改为按连接器、技能、能力的顺序各随机显示一条，不足三条时用通用建议补足。
+
 ## 1.0.1 - 2026-12-27
 
 [版本说明 / Release notes](docs/releases/1.0.1.md) · [Windows x64 下载](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.1)

@@ -22,56 +22,67 @@ const availability = (
 it('推荐顺序随机且保留全部候选', () => {
   expect(order.map(({ id }) => id)).toHaveLength(29);
   expect(new Set(order.map(({ id }) => id)).size).toBe(29);
-  const reversed = randomSuggestionOrder(() => 0);
-  expect(reversed.map(({ id }) => id)).toEqual(order.map(({ id }) => id));
+  let value = 1;
+  const reversed = randomSuggestionOrder(() => (value -= 0.01));
+  expect(reversed.map(({ id }) => id)).toEqual(order.map(({ id }) => id).toReversed());
 });
 
-it('优先列出已连接连接器、可用技能，再列能力和通用建议', () => {
-  expect(
-    pickChatSuggestions(order, availability(['gmail', 'slack'], { webFetch: true })).map(
-      ({ id }) => id,
-    ),
-  ).toEqual(['gmail', 'slack', 'web-fetch']);
-  expect(
-    pickChatSuggestions(order, availability(['gmail'], { webFetch: true, webSearch: true })).map(
-      ({ id }) => id,
-    ),
-  ).toEqual(['gmail', 'web-fetch', 'web-search']);
-  expect(
-    pickChatSuggestions(order, availability(['gmail', 'slack', 'notion', 'github'])).map(
-      ({ id }) => id,
-    ),
-  ).toEqual(['gmail', 'slack', 'notion']);
-  expect(
-    pickChatSuggestions(order, availability([], { skills: ['deploy-site', 'schedule'] })).map(
-      ({ id }) => id,
-    ),
-  ).toEqual(['skill-website', 'skill-personal-site', 'skill-schedule']);
-  expect(pickChatSuggestions(order, availability([])).map(({ id }) => id)).toEqual([
-    'starter-plan-project',
-    'starter-review-changes',
-    'starter-write-docs',
+const everything = availability(['gmail', 'slack', 'notion', 'github'], {
+  skills: ['deploy-site', 'schedule', 'docx'],
+  webFetch: true,
+  webSearch: true,
+});
+
+it('连接器、技能和能力都可用时各列一条，顺序固定', () => {
+  expect(pickChatSuggestions(order, everything).map(({ id }) => id)).toEqual([
+    'gmail',
+    'skill-website',
+    'web-fetch',
+  ]);
+  expect(pickChatSuggestions(order.toReversed(), everything).map(({ id }) => id)).toEqual([
+    'github',
+    'skill-docx',
+    'web-search',
   ]);
 });
 
-it('组间权重微弱递减，连接器不会独占推荐位', () => {
-  expect(randomSuggestionOrder(() => 0.5).map(({ group }) => group)).toEqual([
-    ...Array(13).fill('connector'),
-    ...Array(7).fill('skill'),
-    ...Array(2).fill('capability'),
-    ...Array(7).fill('starter'),
+it.each([
+  ['缺连接器', availability([], { skills: ['docx'], webSearch: true }), ['skill', 'capability']],
+  ['缺技能', availability(['gmail', 'slack'], { webFetch: true }), ['connector', 'capability']],
+  ['缺能力', availability(['gmail', 'slack'], { skills: ['docx'] }), ['connector', 'skill']],
+  ['只有连接器', availability(['gmail', 'slack', 'notion']), ['connector']],
+  ['都不可用', availability([]), []],
+])('%s时用通用建议补足三条', (_scenario, available, groups) => {
+  const picked = pickChatSuggestions(order, available);
+  expect(picked.map(({ group }) => group)).toEqual([
+    ...groups,
+    ...Array(3 - groups.length).fill('starter'),
   ]);
-  let index = 0;
-  const boosted = randomSuggestionOrder(() => {
-    const current = index++;
-    return current === 20 ? 0.999 : 0.001;
-  });
-  expect(boosted[0]?.id).toBe('web-fetch');
-  const picked = pickChatSuggestions(
-    boosted,
-    availability(['gmail', 'slack', 'notion', 'github'], { webFetch: true }),
+  expect(new Set(picked.map(({ id }) => id)).size).toBe(3);
+});
+
+it('同一类别中的每条可用建议都可能被选中', () => {
+  const picked = new Set(
+    order.flatMap((first) =>
+      pickChatSuggestions([first, ...order.filter((item) => item !== first)], everything).map(
+        ({ id }) => id,
+      ),
+    ),
   );
-  expect(picked.some(({ group }) => group !== 'connector')).toBe(true);
+  expect([...picked].toSorted()).toEqual(
+    [
+      'gmail',
+      'slack',
+      'notion',
+      'github',
+      'skill-website',
+      'skill-personal-site',
+      'skill-schedule',
+      'skill-docx',
+      'web-fetch',
+      'web-search',
+    ].toSorted(),
+  );
 });
 
 it('新连接器、技能和通用建议都在候选中', () => {
