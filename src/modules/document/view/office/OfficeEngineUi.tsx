@@ -44,14 +44,27 @@ function OfficeSelect({
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
+  const [collision, setCollision] = useState<{ boundary: HTMLElement | null; pad: number }>({
+    boundary: null,
+    pad: 24,
+  });
   const hasValue = value !== undefined;
   const selectedIndex = hasValue ? options.findIndex((option) => option.value === value) : -1;
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
   const triggerLabel = label === undefined ? (selected?.label ?? placeholder ?? '') : label;
 
-  const openMenu = () => {
+  const openMenu = (trigger: HTMLElement) => {
+    const editor = trigger.closest<HTMLElement>('[data-office-editor]');
+    const ebar = editor?.querySelector<HTMLElement>('.de-ebar-host');
+    const editorRect = editor?.getBoundingClientRect();
+    const ebarRect = ebar?.getBoundingClientRect();
+    const pad =
+      editorRect && ebarRect && ebarRect.width > 0
+        ? Math.max(12, Math.round(ebarRect.left - editorRect.left))
+        : 16;
     const initial =
       selectedIndex >= 0 ? selectedIndex : options.findIndex((option) => !option.disabled);
+    setCollision({ boundary: editor, pad });
     setHighlighted(initial);
     setOpen(true);
   };
@@ -131,14 +144,14 @@ function OfficeSelect({
               event.preventDefault();
               if (disabled) return;
               if (open) setOpen(false);
-              else openMenu();
+              else openMenu(event.currentTarget);
             }}
             onClick={(event) => event.preventDefault()}
             onKeyDown={(event) => {
               if (open || disabled) return;
               if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                openMenu();
+                openMenu(event.currentTarget);
               }
             }}
           >
@@ -155,9 +168,11 @@ function OfficeSelect({
       <PopoverContent
         ref={attachList}
         side="bottom"
+        sideOffset={10}
         align={alignRight ? 'end' : 'start'}
         avoidCollisions
-        collisionPadding={8}
+        collisionBoundary={collision.boundary}
+        collisionPadding={{ top: 12, bottom: 12, left: collision.pad, right: collision.pad }}
         data-office-select-pop=""
         role="listbox"
         aria-label={title}

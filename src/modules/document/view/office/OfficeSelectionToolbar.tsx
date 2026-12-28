@@ -43,6 +43,7 @@ const alignItems: {
 
 export function OfficeSelectionToolbar({
   anchor,
+  boundary,
   format,
   docFormat,
   visible,
@@ -51,6 +52,7 @@ export function OfficeSelectionToolbar({
   onDismiss,
 }: {
   anchor: SelectionAnchor;
+  boundary?: HTMLElement | null;
   format: TextFormat | null;
   docFormat: OfficeDocumentFormat;
   visible: boolean;
@@ -77,6 +79,8 @@ export function OfficeSelectionToolbar({
       <PopoverContent
         data-office-selection-toolbar=""
         side="top"
+        collisionBoundary={boundary}
+        collisionPadding={16}
         updatePositionStrategy="always"
         hideWhenDetached
         aria-label={format ? t('document.text_format') : t('document.select_text')}

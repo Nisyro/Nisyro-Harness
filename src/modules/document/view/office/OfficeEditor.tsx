@@ -88,7 +88,51 @@ const externalOverlay = '[data-office-select-pop], [data-slot="dialog-content"]'
 
 const selectionToolbarZone = '[data-office-selection-toolbar], [data-radix-popper-content-wrapper]';
 
-type OfficeSelection = { text: string; rect: DOMRect };
+const clampedPopup =
+  '.de-tb-pop, .de-dd-pop, .de-size-pop, .de-ctx, .de-filtercard, .de-listcard, .de-linkcard, .de-fassist-at';
+
+type OfficeSelection = { text: string; rect: DOMRect; boundary: HTMLElement };
+
+function clampPopups(root: HTMLElement) {
+  const rootRect = root.getBoundingClientRect();
+  if (rootRect.width <= 0 || rootRect.height <= 0) return;
+  const ebar = root.querySelector<HTMLElement>('.de-ebar-host');
+  const ebarRect = ebar?.getBoundingClientRect();
+  const hasBar = Boolean(ebarRect && ebarRect.width > 0);
+  const fallbackInset = Math.min(24, Math.max(12, Math.round(rootRect.width * 0.04)));
+  const barLeft = hasBar ? ebarRect!.left : rootRect.left + fallbackInset;
+  const barRight = hasBar ? ebarRect!.right : rootRect.right - fallbackInset;
+  const viewRight =
+    window.innerWidth > 0 ? Math.min(rootRect.right, window.innerWidth) : rootRect.right;
+  const viewBottom =
+    window.innerHeight > 0 ? Math.min(rootRect.bottom, window.innerHeight) : rootRect.bottom;
+  const viewLeft = Math.max(rootRect.left, 0);
+  const viewTop = Math.max(rootRect.top, 0);
+  for (const popup of root.querySelectorAll<HTMLElement>(clampedPopup)) {
+    popup.style.removeProperty('--office-pop-x');
+    popup.style.removeProperty('--office-pop-y');
+    const rect = popup.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const isToolbarPopup = popup.matches('.de-tb-pop, .de-dd-pop, .de-size-pop');
+    const isContextMenu = popup.matches('.de-ctx');
+    const minLeft = isToolbarPopup ? barLeft : isContextMenu ? viewLeft + 16 : rootRect.left + 12;
+    const maxRight = isToolbarPopup
+      ? barRight
+      : isContextMenu
+        ? viewRight - 16
+        : rootRect.right - 12;
+    const minTop = isContextMenu ? viewTop + 16 : rootRect.top + 12;
+    const maxBottom = isContextMenu ? viewBottom - 16 : rootRect.bottom - 12;
+    let dx = 0;
+    if (rect.right > maxRight) dx = maxRight - rect.right;
+    if (rect.left + dx < minLeft) dx = minLeft - rect.left;
+    let dy = 0;
+    if (rect.bottom > maxBottom) dy = Math.max(minTop - rect.top, maxBottom - rect.bottom);
+    if (rect.top + dy < minTop) dy = minTop - rect.top;
+    if (Math.round(dx) !== 0) popup.style.setProperty('--office-pop-x', `${Math.round(dx)}px`);
+    if (Math.round(dy) !== 0) popup.style.setProperty('--office-pop-y', `${Math.round(dy)}px`);
+  }
+}
 
 function subscribeDark(callback: () => void) {
   const observer = new MutationObserver(callback);
@@ -113,7 +157,7 @@ function readSelection(host: HTMLElement): OfficeSelection | null {
   ) {
     const text = active.value.slice(active.selectionStart, active.selectionEnd).trim();
     const rect = active.getBoundingClientRect();
-    return text && rect.width > 0 && rect.height > 0 ? { text, rect } : null;
+    return text && rect.width > 0 && rect.height > 0 ? { text, rect, boundary: host } : null;
   }
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
@@ -125,7 +169,7 @@ function readSelection(host: HTMLElement): OfficeSelection | null {
   if (!parent || !body.contains(parent) || parent.closest(excludedSelection)) return null;
   const text = selection.toString().trim();
   const rect = range.getBoundingClientRect();
-  return text && rect.width > 0 && rect.height > 0 ? { text, rect } : null;
+  return text && rect.width > 0 && rect.height > 0 ? { text, rect, boundary: host } : null;
 }
 
 export default function OfficeEditor({
@@ -241,20 +285,36 @@ export default function OfficeEditor({
       const next = Math.min(3, Math.max(0.25, zoom.effective * wheelZoomFactor(event)));
       ctl.setZoom(Math.round(next * 100) / 100);
     };
+    let clampFrame = 0;
+    const scheduleClamp = () => {
+      clampPopups(node);
+      cancelAnimationFrame(clampFrame);
+      clampFrame = requestAnimationFrame(() => clampPopups(node));
+    };
+    const onResize = () => clampPopups(node);
+    const observer = new MutationObserver(scheduleClamp);
+    observer.observe(node, { childList: true, subtree: true });
+    const resizeObserver = new ResizeObserver(onResize);
+    resizeObserver.observe(node);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('contextmenu', onContextMenu, true);
     document.addEventListener('focusin', onFocusIn);
     node.addEventListener('scroll', onScroll, true);
     node.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('resize', onResize);
     document.addEventListener('selectionchange', update);
     document.addEventListener('pointerup', onPointerEnd);
     document.addEventListener('pointercancel', onPointerEnd);
     return () => {
+      cancelAnimationFrame(clampFrame);
+      observer.disconnect();
+      resizeObserver.disconnect();
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('contextmenu', onContextMenu, true);
       document.removeEventListener('focusin', onFocusIn);
       node.removeEventListener('scroll', onScroll, true);
       node.removeEventListener('wheel', onWheel);
+      window.removeEventListener('resize', onResize);
       document.removeEventListener('selectionchange', update);
       document.removeEventListener('pointerup', onPointerEnd);
       document.removeEventListener('pointercancel', onPointerEnd);
@@ -554,6 +614,7 @@ export default function OfficeEditor({
       {selection && !state.incoming && (view.format || onQuote) && (
         <OfficeSelectionToolbar
           anchor={{ current: { getBoundingClientRect: () => selection.rect } }}
+          boundary={selection.boundary}
           format={view.format}
           docFormat={format}
           visible

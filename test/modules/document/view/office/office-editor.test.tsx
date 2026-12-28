@@ -455,3 +455,32 @@ it('handles common Office keyboard shortcuts and leaves Ctrl+R free in xlsx', as
     await pptx.cleanup();
   }
 });
+
+it('clamps overflowing toolbar popups and context menus off the editor edges', async () => {
+  const { container, cleanup } = await mountEditor();
+  try {
+    const root = container.querySelector<HTMLElement>('.de-root')!;
+    const host = root.parentElement!;
+    const ebar = container.querySelector<HTMLElement>('.de-ebar-host')!;
+    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    vi.spyOn(ebar, 'getBoundingClientRect').mockReturnValue(new DOMRect(24, 10, 752, 36));
+
+    const tbPop = document.createElement('div');
+    tbPop.className = 'de-tb-pop';
+    vi.spyOn(tbPop, 'getBoundingClientRect').mockReturnValue(new DOMRect(600, 56, 210, 120));
+
+    const ctx = document.createElement('div');
+    ctx.className = 'de-ctx';
+    vi.spyOn(ctx, 'getBoundingClientRect').mockReturnValue(new DOMRect(650, 200, 150, 180));
+
+    await act(async () => {
+      root.append(tbPop, ctx);
+      await Promise.resolve();
+    });
+
+    expect(tbPop.style.getPropertyValue('--office-pop-x')).toBe('-34px');
+    expect(ctx.style.getPropertyValue('--office-pop-x')).toBe('-16px');
+  } finally {
+    await cleanup();
+  }
+});

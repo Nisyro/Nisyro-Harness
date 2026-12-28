@@ -944,10 +944,12 @@ section[data-setting-id] > [data-setting-highlight]::after {
   top: 8px;
   left: var(--spacing-app);
   max-height: calc(100% - var(--document-chat-inset, 0px) - 24px);
-  border: 1px solid var(--line);
+  border: none;
   border-radius: var(--radius-panel);
   background: var(--glass-thick);
-  box-shadow: var(--shadow-overlay);
+  box-shadow:
+    inset 0 1px var(--glass-rim),
+    var(--shadow-overlay);
   backdrop-filter: var(--glass-filter);
 }
 [data-office-editor] .de-outline-item {
@@ -957,29 +959,98 @@ section[data-setting-id] > [data-setting-highlight]::after {
   background: var(--accent-tint);
   color: var(--accent-ink);
 }
+[data-office-editor] .de-ebar :is(.de-tb-pop, .de-dd-pop, .de-size-pop) {
+  top: calc(100% + 10px);
+}
+[data-office-editor] :is(.de-tb-pop, .de-dd-pop, .de-size-pop) {
+  max-width: calc(100cqw - var(--spacing-app) * 2);
+}
 [data-office-editor]
   :is(
     .de-tb-pop,
     .de-size-pop,
     .de-dd-pop,
-    .de-find,
+    .de-ctx,
+    .de-filtercard,
+    .de-linkcard,
+    .de-listcard,
+    .de-fassist-at
+  ) {
+  translate: var(--office-pop-x, 0px) var(--office-pop-y, 0px);
+}
+[data-office-editor] .de-tb-none {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: var(--shadow-hairline);
+}
+[data-office-editor] .de-tb-none:hover {
+  background: var(--hover-strong);
+}
+[data-office-editor] .de-tb-grid button.de-tb-add {
+  border-color: var(--line-strong);
+  background: var(--field);
+  color: var(--ink-2);
+}
+[data-office-editor] .de-gridpick button {
+  border-color: var(--line);
+  border-radius: var(--radius-inline-control);
+  background: var(--field);
+}
+[data-office-editor]
+  :is(
+    .de-tb-pop,
+    .de-size-pop,
+    .de-dd-pop,
     .de-filtercard,
     .de-linkcard,
     .de-listcard,
     .de-fassist
   ) {
-  border: 1px solid var(--line);
+  border: none;
   border-radius: var(--radius-card);
   background: var(--glass-thick);
-  box-shadow: var(--shadow-overlay);
+  box-shadow:
+    inset 0 1px var(--glass-rim),
+    var(--shadow-overlay);
   backdrop-filter: var(--glass-filter);
 }
 [data-office-editor] .de-tb-pop.de-ebar-more {
-  border: 1px solid var(--line);
+  max-width: min(360px, calc(100cqw - var(--spacing-app) * 2));
+  border: none;
   border-radius: var(--radius-card);
   background: var(--glass-thick);
-  box-shadow: var(--shadow-overlay);
+  box-shadow:
+    inset 0 1px var(--glass-rim),
+    var(--shadow-overlay);
   backdrop-filter: var(--glass-filter);
+}
+[data-office-editor] .de-find {
+  top: 0;
+  right: var(--spacing-app);
+  z-index: var(--z-index-sticky);
+  max-width: calc(100cqw - var(--spacing-app) * 2);
+  min-height: var(--spacing-control-md);
+  gap: 4px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--radius-pill);
+  @apply glass;
+}
+[data-office-editor='xlsx'] .de-xlsx .de-find {
+  top: 84px;
+}
+[data-office-editor] .de-find:has(.de-find-row + .de-find-row) {
+  border-radius: var(--radius-card);
+}
+[data-office-editor] .de-find-row {
+  min-height: var(--spacing-control-xs);
+  gap: 4px;
+}
+[data-office-editor] .de-find input {
+  height: var(--spacing-control-xs);
+  border-radius: var(--radius-pill);
 }
 [data-office-editor] .de-dd-opt {
   border-radius: var(--radius-control);
@@ -988,10 +1059,12 @@ section[data-setting-id] > [data-setting-highlight]::after {
 [data-office-editor] .de-ctx {
   z-index: var(--z-index-popover);
   padding: 4px;
-  border: 1px solid var(--line);
+  border: none;
   border-radius: var(--radius-card);
   background: var(--glass-thick);
-  box-shadow: var(--shadow-overlay);
+  box-shadow:
+    inset 0 1px var(--glass-rim),
+    var(--shadow-overlay);
   backdrop-filter: var(--glass-filter);
 }
 [data-office-editor] .de-ctx button {
@@ -1039,11 +1112,13 @@ section[data-setting-id] > [data-setting-highlight]::after {
 }
 [data-office-editor] .de-cm-panel {
   width: 304px;
-  margin: 0 var(--spacing-app-inset) var(--spacing-app-inset) 8px;
-  border: 1px solid var(--line);
+  margin: 0 var(--spacing-app) var(--spacing-app-gap) 8px;
+  border: none;
   border-radius: var(--radius-panel);
   background: var(--glass-thick);
-  box-shadow: var(--shadow-raised);
+  box-shadow:
+    inset 0 1px var(--glass-rim),
+    var(--shadow-raised);
   backdrop-filter: var(--glass-filter);
   overflow: hidden;
 }
@@ -1161,9 +1236,16 @@ section[data-setting-id] > [data-setting-highlight]::after {
   box-shadow: var(--shadow-hairline-strong);
 }
 :is(.de-office-dialog, [data-office-editor] .de-dialog)
-  :is(input:not([type='checkbox']):not([type='radio']), textarea, select):focus {
+  :is(input:not([type='checkbox']):not([type='radio']), textarea):focus {
   background: var(--surface);
   box-shadow: var(--shadow-focus);
+}
+:is(.de-office-dialog, [data-office-editor] .de-dialog) select:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+:is(.de-office-dialog, [data-office-editor] .de-dialog) select option {
+  background: var(--surface);
+  color: var(--ink);
 }
 :is(.de-office-dialog, [data-office-editor] .de-dialog)
   :is(input[type='radio'], input[type='checkbox']) {
@@ -1281,7 +1363,7 @@ section[data-setting-id] > [data-setting-highlight]::after {
   align-items: center;
   justify-content: center;
   height: var(--spacing-control-sm);
-  padding: 0 14px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -1290,6 +1372,12 @@ section[data-setting-id] > [data-setting-highlight]::after {
   font-weight: 500;
   box-shadow: var(--shadow-btn);
   cursor: pointer;
+  transition:
+    scale var(--transition-duration-press) var(--ease-spring),
+    background-color var(--transition-duration-fast);
+}
+[data-office-editor] .de-dialog-btns .de-btn:active:not(:disabled) {
+  scale: var(--press-scale);
 }
 [data-office-editor] .de-dialog-btns .de-btn:hover:not(:disabled) {
   background: var(--hover);
@@ -1302,4 +1390,42 @@ section[data-setting-id] > [data-setting-highlight]::after {
 [data-office-editor] .de-dialog-btns .de-btn-primary:hover:not(:disabled) {
   background: var(--accent-fill);
   filter: brightness(0.95);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+    :root[data-wallpaper] [data-office-editor] .de-dialog,
+    :root[data-wallpaper]
+      [data-office-editor]
+      :is(
+        .de-tb-pop,
+        .de-size-pop,
+        .de-dd-pop,
+        .de-ctx,
+        .de-outline,
+        .de-cm-panel,
+        .de-filtercard,
+        .de-linkcard,
+        .de-listcard,
+        .de-fassist
+      ) {
+      background-color: var(--wallpaper-glass);
+      backdrop-filter: var(--glass-filter);
+      box-shadow:
+        inset 0 1px var(--glass-rim),
+        var(--shadow-overlay);
+    }
+    :root[data-wallpaper] [data-office-editor] .de-cm-card {
+      background-color: color-mix(in srgb, var(--surface) 45%, transparent);
+    }
+    :root[data-wallpaper] [data-office-editor] .de-cm-compose textarea:focus {
+      background-color: var(--wallpaper-panel);
+    }
+    :root[data-wallpaper]
+      :is(.de-office-dialog, [data-office-editor] .de-dialog)
+      :is(input:not([type='checkbox']):not([type='radio']), textarea, select):focus,
+    :root[data-wallpaper] [data-office-editor] :is(.de-prompt, .de-filtercard) input:focus {
+      background-color: var(--field);
+    }
+  }
 }

@@ -30,6 +30,7 @@ function TooltipTrigger({ ...props }: React.ComponentProps<typeof TooltipPrimiti
 function TooltipContent({
   className,
   sideOffset = 4,
+  collisionPadding = 16,
   children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
@@ -40,6 +41,7 @@ function TooltipContent({
           'z-tooltip popup-surface w-fit max-w-80 rounded-chip touch:hidden bg-(--tooltip-bg) px-2 py-1 text-ui-subhead text-(--tooltip-fg) shadow-tooltip animate-pop-in',
           className,
         )}
+        collisionPadding={collisionPadding}
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         {...props}

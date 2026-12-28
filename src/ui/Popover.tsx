@@ -22,7 +22,7 @@ function PopoverClose({ ...props }: React.ComponentProps<typeof PopoverPrimitive
 function PopoverContent({
   className,
   sideOffset = 6,
-  collisionPadding = 8,
+  collisionPadding = 16,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
