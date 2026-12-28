@@ -76,7 +76,7 @@ export function LibraryFileMenu({
         <DropdownMenuTrigger asChild>
           <button
             aria-label={i18nT('library.operations_for', { value0: name })}
-            className="glass flex h-control-sm min-w-0 items-center gap-2 rounded-pill px-3 text-ui-callout text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink dark:[--glass-rim:transparent]"
+            className="glass flex h-control-md min-w-0 items-center gap-2 rounded-pill px-3.5 text-ui-callout text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink"
             type="button"
           >
             <FileIcon className="size-4 shrink-0 text-ink-2" path={name} />

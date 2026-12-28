@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { readFileSync } from 'node:fs';
 import { strToU8, zipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { t } from '../../../../../src/core/protocol/i18n';
@@ -29,11 +30,19 @@ const engineState = vi.hoisted(() => ({
     onSave?: (blob: Blob) => Promise<void>;
   },
   formatCalls: [] as unknown[],
+  setZoom: vi.fn(),
+  zoomIn: vi.fn(),
+  zoomOut: vi.fn(),
+  undo: vi.fn(),
+  redo: vi.fn(),
+  present: vi.fn(),
+  zoom: { value: 1 as const, effective: 1 },
   currentFormat: {
     bold: true,
     italic: false,
     underline: false,
     strike: false,
+    size: 12,
     align: 'left' as const,
     list: 'bullet' as const,
   },
@@ -65,7 +74,7 @@ vi.mock('@p10node/office-engine', () => ({
       saving: false,
       canUndo: false,
       canRedo: false,
-      zoom: null,
+      zoom: engineState.zoom,
       page: null,
       outline: {
         kind: 'headings',
@@ -85,14 +94,14 @@ vi.mock('@p10node/office-engine', () => ({
       engineState.dirty = false;
       await engineState.props?.onSave?.(new Blob([new Uint8Array(payload)]));
     },
-    undo: vi.fn(),
-    redo: vi.fn(),
-    setZoom: vi.fn(),
-    zoomIn: vi.fn(),
-    zoomOut: vi.fn(),
+    undo: engineState.undo,
+    redo: engineState.redo,
+    setZoom: engineState.setZoom,
+    zoomIn: engineState.zoomIn,
+    zoomOut: engineState.zoomOut,
     goto: vi.fn(),
     gotoPage: vi.fn(),
-    present: vi.fn(),
+    present: engineState.present,
     format: (cmd: unknown) => engineState.formatCalls.push(cmd),
     print: vi.fn(),
     fileAction: vi.fn(),
@@ -146,6 +155,13 @@ beforeEach(() => {
   });
   engineState.dirty = false;
   engineState.formatCalls = [];
+  engineState.setZoom.mockReset();
+  engineState.zoomIn.mockReset();
+  engineState.zoomOut.mockReset();
+  engineState.undo.mockReset();
+  engineState.redo.mockReset();
+  engineState.present.mockReset();
+  engineState.zoom = { value: 1, effective: 1 };
   client.readOffice.mockResolvedValue({ revision: 'r1', bytes: doc('Hello Office') });
   client.saveOffice.mockResolvedValue('r2');
 });
@@ -157,7 +173,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mountEditor(quote = vi.fn(), onEdit = vi.fn()) {
+async function mountEditor(
+  quote = vi.fn(),
+  onEdit = vi.fn(),
+  format: 'docx' | 'xlsx' | 'pptx' = 'docx',
+) {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -166,9 +186,9 @@ async function mountEditor(quote = vi.fn(), onEdit = vi.fn()) {
     root.render(
       <QueryClientProvider client={queryClient}>
         <OfficeEditor
-          id="doc.docx"
-          format="docx"
-          url="nisyro-resource://doc.docx"
+          id={`doc.${format}`}
+          format={format}
+          url={`nisyro-resource://doc.${format}`}
           toolbar={(controls) => controls}
           onQuote={quote}
           onEdit={onEdit}
@@ -306,5 +326,132 @@ it('hides the selection toolbar on right-click, toolbar click, Escape, and while
     expect(floatingToolbar()).toBeNull();
   } finally {
     await cleanup();
+  }
+});
+
+it('zooms on Ctrl+Wheel and ignores plain wheel', async () => {
+  const { container, cleanup } = await mountEditor();
+  try {
+    const body = container.querySelector<HTMLElement>('.de-body')!;
+    const plain = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    await act(async () => {
+      body.dispatchEvent(plain);
+    });
+    expect(plain.defaultPrevented).toBe(false);
+    expect(engineState.setZoom).not.toHaveBeenCalled();
+
+    const zoomIn = new WheelEvent('wheel', {
+      deltaY: -100,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      body.dispatchEvent(zoomIn);
+    });
+    expect(zoomIn.defaultPrevented).toBe(true);
+    expect(engineState.setZoom).toHaveBeenLastCalledWith(expect.any(Number));
+    expect(engineState.setZoom.mock.lastCall![0]).toBeGreaterThan(1);
+
+    const zoomOut = new WheelEvent('wheel', {
+      deltaY: 100,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      body.dispatchEvent(zoomOut);
+    });
+    expect(zoomOut.defaultPrevented).toBe(true);
+    expect(engineState.setZoom.mock.lastCall![0]).toBeLessThan(1);
+  } finally {
+    await cleanup();
+  }
+});
+
+it('handles common Office keyboard shortcuts and leaves Ctrl+R free in xlsx', async () => {
+  const { container, cleanup } = await mountEditor();
+  try {
+    const body = container.querySelector<HTMLElement>('.de-body')!;
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+        body.dispatchEvent(event);
+        return event;
+      });
+
+    await press({ key: '=', code: 'Equal', ctrlKey: true });
+    expect(engineState.zoomIn).toHaveBeenCalledOnce();
+    await press({ key: '-', code: 'Minus', ctrlKey: true });
+    expect(engineState.zoomOut).toHaveBeenCalledOnce();
+    await press({ key: '0', code: 'Digit0', ctrlKey: true });
+    expect(engineState.setZoom).toHaveBeenCalledWith(1);
+
+    await press({ key: 'b', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'toggle', mark: 'bold' });
+    await press({ key: 'X', ctrlKey: true, shiftKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'toggle', mark: 'strike' });
+    await press({ key: 'l', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'align', align: 'left' });
+    await press({ key: 'e', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'align', align: 'center' });
+    await press({ key: 'r', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'align', align: 'right' });
+    await press({ key: 'j', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'align', align: 'justify' });
+    await press({ key: '&', code: 'Digit7', ctrlKey: true, shiftKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'list', list: 'number' });
+    await press({ key: '*', code: 'Digit8', ctrlKey: true, shiftKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'list', list: null });
+    await press({ key: ']', code: 'BracketRight', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'size', pt: 14 });
+    await press({ key: '[', code: 'BracketLeft', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'size', pt: 11 });
+    await press({ key: '\\', code: 'Backslash', ctrlKey: true });
+    expect(engineState.formatCalls).toContainEqual({ op: 'clear' });
+  } finally {
+    await cleanup();
+  }
+
+  const rawXlsx = readFileSync('src/modules/document/main/templates/welcome-xlsx.base64', 'utf8');
+  client.readOffice.mockResolvedValueOnce({
+    revision: 'r-xlsx',
+    bytes: new Uint8Array(Buffer.from(rawXlsx, 'base64')),
+  });
+  engineState.formatCalls = [];
+  const xlsx = await mountEditor(vi.fn(), vi.fn(), 'xlsx');
+  try {
+    const body = xlsx.container.querySelector<HTMLElement>('.de-body')!;
+    const event = new KeyboardEvent('keydown', {
+      key: 'r',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      body.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(engineState.formatCalls).toEqual([]);
+  } finally {
+    await xlsx.cleanup();
+  }
+
+  const rawPptx = readFileSync('src/modules/document/main/templates/welcome-pptx.base64', 'utf8');
+  client.readOffice.mockResolvedValueOnce({
+    revision: 'r-pptx',
+    bytes: new Uint8Array(Buffer.from(rawPptx, 'base64')),
+  });
+  const pptx = await mountEditor(vi.fn(), vi.fn(), 'pptx');
+  try {
+    const body = pptx.container.querySelector<HTMLElement>('.de-body')!;
+    await act(async () => {
+      body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'F5', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(engineState.present).toHaveBeenCalledOnce();
+  } finally {
+    await pptx.cleanup();
   }
 });

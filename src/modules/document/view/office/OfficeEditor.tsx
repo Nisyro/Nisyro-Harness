@@ -24,6 +24,7 @@ import {
 } from '../../../../ui/DocumentToolbar';
 import type { OfficeDocumentFormat } from '../../contract';
 import { OfficePreview } from '../viewers/OfficePreview';
+import { wheelZoomFactor } from '../viewers/use-pinch-zoom';
 import { ReloadDraftButton } from '../tab/ReloadDraftButton';
 import { officeComponents } from './OfficeEngineUi';
 import { OfficeSelectionToolbar } from './OfficeSelectionToolbar';
@@ -64,6 +65,18 @@ const officeTokens: ThemeTokens = {
   fontMono: 'var(--font-mono)',
   shadow: 'var(--shadow-document-page)',
 };
+
+const fontSizeSteps = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
+
+function stepFontSize(current: number | undefined, direction: 1 | -1) {
+  const base = current && Number.isFinite(current) ? current : 11;
+  if (direction > 0) {
+    const next = fontSizeSteps.find((step) => step > base + 0.01);
+    return Math.min(400, next ?? base + 2);
+  }
+  const previous = fontSizeSteps.findLast((step) => step < base - 0.01);
+  return Math.max(1, previous ?? base - 1);
+}
 
 const excludedSelection =
   '.de-ebar-host, .de-fx, .de-ctx, .de-dialog-back, .de-outline, .de-thumbs, .de-tab-bar, .de-cm-panel';
@@ -219,10 +232,20 @@ export default function OfficeEditor({
       update();
     };
     const onScroll = () => setSelection(null);
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      const zoom = ctl.snapshot().zoom;
+      if (!zoom) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = Math.min(3, Math.max(0.25, zoom.effective * wheelZoomFactor(event)));
+      ctl.setZoom(Math.round(next * 100) / 100);
+    };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('contextmenu', onContextMenu, true);
     document.addEventListener('focusin', onFocusIn);
     node.addEventListener('scroll', onScroll, true);
+    node.addEventListener('wheel', onWheel, { passive: false });
     document.addEventListener('selectionchange', update);
     document.addEventListener('pointerup', onPointerEnd);
     document.addEventListener('pointercancel', onPointerEnd);
@@ -231,6 +254,7 @@ export default function OfficeEditor({
       document.removeEventListener('contextmenu', onContextMenu, true);
       document.removeEventListener('focusin', onFocusIn);
       node.removeEventListener('scroll', onScroll, true);
+      node.removeEventListener('wheel', onWheel);
       document.removeEventListener('selectionchange', update);
       document.removeEventListener('pointerup', onPointerEnd);
       document.removeEventListener('pointercancel', onPointerEnd);
@@ -258,6 +282,161 @@ export default function OfficeEditor({
           event.preventDefault();
           event.stopPropagation();
           void draft.save();
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (target?.closest('[role="dialog"], [role="alertdialog"]')) return;
+        const mod = event.ctrlKey || event.metaKey;
+        const key = event.key.toLowerCase();
+        if (event.defaultPrevented) {
+          if (mod && (key === 'f' || key === 'h')) event.stopPropagation();
+          return;
+        }
+        const inField =
+          Boolean(target?.closest('input, textarea, select')) &&
+          !target?.classList.contains('de-cell-edit');
+        if (mod && !event.altKey && (key === 'f' || key === 'h')) {
+          event.stopPropagation();
+          if (!target?.closest('.de-scroll, .de-grid') && event.nativeEvent.isTrusted) {
+            const surface = event.currentTarget.querySelector<HTMLElement>('.de-scroll, .de-grid');
+            if (surface) {
+              surface.focus({ preventScroll: true });
+              surface.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                  key: event.key,
+                  code: event.code,
+                  ctrlKey: event.ctrlKey,
+                  metaKey: event.metaKey,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+              event.preventDefault();
+            }
+          }
+          return;
+        }
+        if (format === 'pptx' && event.key === 'F5' && !mod && !event.altKey && !inField) {
+          if (!target?.closest('[contenteditable="true"]')) {
+            event.preventDefault();
+            event.stopPropagation();
+            ctl.present();
+            return;
+          }
+        }
+        if (!mod || inField) return;
+        const snapshot = ctl.snapshot();
+        if (snapshot.zoom && !event.altKey) {
+          if (event.code === 'Equal' || event.code === 'NumpadAdd' || key === '+') {
+            event.preventDefault();
+            event.stopPropagation();
+            ctl.zoomIn();
+            return;
+          }
+          if (event.code === 'Minus' || event.code === 'NumpadSubtract' || key === '-') {
+            event.preventDefault();
+            event.stopPropagation();
+            ctl.zoomOut();
+            return;
+          }
+          if ((event.code === 'Digit0' || event.code === 'Numpad0') && !event.shiftKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            ctl.setZoom(1);
+            return;
+          }
+        }
+        const fmt = snapshot.format;
+        if (fmt && event.altKey && event.shiftKey && event.code === 'Digit5') {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({ op: 'toggle', mark: 'strike' });
+          return;
+        }
+        if (event.altKey) return;
+        if (key === 'z') {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.shiftKey) ctl.redo();
+          else ctl.undo();
+          return;
+        }
+        if (key === 'y' && !event.shiftKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          ctl.redo();
+          return;
+        }
+        if (!fmt) return;
+        if (!event.shiftKey && (key === 'b' || key === 'i' || key === 'u')) {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({
+            op: 'toggle',
+            mark: key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline',
+          });
+          return;
+        }
+        if (event.shiftKey && key === 'x') {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({ op: 'toggle', mark: 'strike' });
+          return;
+        }
+        if (!event.shiftKey && (event.key === '\\' || event.code === 'Backslash')) {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({ op: 'clear' });
+          return;
+        }
+        if (fmt.list !== undefined && event.shiftKey && event.code === 'Digit7') {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({ op: 'list', list: fmt.list === 'number' ? null : 'number' });
+          return;
+        }
+        if (fmt.list !== undefined && event.shiftKey && event.code === 'Digit8') {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({ op: 'list', list: fmt.list === 'bullet' ? null : 'bullet' });
+          return;
+        }
+        if (format !== 'xlsx') {
+          const align =
+            key === 'l'
+              ? 'left'
+              : key === 'e'
+                ? 'center'
+                : key === 'r'
+                  ? 'right'
+                  : key === 'j'
+                    ? 'justify'
+                    : null;
+          if (align) {
+            event.preventDefault();
+            event.stopPropagation();
+            applyFormat({ op: 'align', align });
+            return;
+          }
+        }
+        if (
+          (!event.shiftKey && event.code === 'BracketRight') ||
+          (event.shiftKey && (event.code === 'Period' || event.key === '>'))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({ op: 'size', pt: stepFontSize(fmt.size, 1) });
+          return;
+        }
+        if (
+          (!event.shiftKey && event.code === 'BracketLeft') ||
+          (event.shiftKey && (event.code === 'Comma' || event.key === '<'))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          applyFormat({ op: 'size', pt: stepFontSize(fmt.size, -1) });
         }
       }}
     >
