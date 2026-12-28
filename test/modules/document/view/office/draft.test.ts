@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { strToU8, zipSync } from 'fflate';
 import { OfficeDraft } from '../../../../../src/modules/document/view/office/draft';
 import { word } from '../../../../../src/modules/document/view/office/xml';
@@ -95,6 +96,26 @@ it.each([true, false])(
     expect(saveOffice).toHaveBeenCalledTimes(keep ? 1 : 0);
   },
 );
+it('undoes and redoes a saved slide addition without replacing other slides', async () => {
+  const raw = readFileSync('src/modules/document/main/templates/welcome-pptx.base64', 'utf8');
+  readOffice.mockResolvedValue({
+    revision: 'deck',
+    bytes: new Uint8Array(Buffer.from(raw, 'base64')),
+  });
+  const draft = new OfficeDraft('id', 'pptx');
+  await draft.refresh();
+  const original = draft.store.getState().base!;
+  draft.append(original.sections[0]!.path);
+  const count = async () => {
+    expect(await draft.save()).toBe(true);
+    return openPackage(saveOffice.mock.lastCall![0].bytes, 'pptx').sections.length;
+  };
+  expect(await count()).toBe(original.sections.length + 1);
+  draft.history('undo');
+  expect(await count()).toBe(original.sections.length);
+  draft.history('redo');
+  expect(await count()).toBe(original.sections.length + 1);
+});
 it('does not replay edits after paragraph indices shift', async () => {
   const draft = new OfficeDraft('id', 'docx');
   await draft.refresh();

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { appendSection } from '../../../../../src/modules/document/view/office/append';
 import { it, expect } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import {
@@ -24,6 +25,29 @@ function template(format: 'docx' | 'pptx' | 'xlsx') {
   );
   return openPackage(new Uint8Array(Buffer.from(raw, 'base64')), format);
 }
+it.each(['xlsx', 'pptx'] as const)(
+  'appends editable %s parts with independent relationships',
+  (format) => {
+    const file = template(format);
+    const original = file.sections[0]!;
+    const result = appendSection(file, original.path);
+    const added = result.sections.at(-1)!;
+    const key = fieldKey(added.path, format === 'pptx' ? 0 : 'C4');
+    const changes: Changes = new Map([[key, { text: 'New content' }]]);
+    if (format === 'pptx')
+      changes.set(orderKey, {
+        text: result.sections
+          .map((s) => s.path)
+          .reverse()
+          .join('\n'),
+      });
+    const reopened = openPackage(buildPackage(result, changes), format);
+    expect(reopened.sections).toHaveLength(file.sections.length + 1);
+    expect(lookup(reopened, key)?.text).toBe('New content');
+    expect(reopened.parts[original.path]).toEqual(file.parts[original.path]);
+    if (format === 'pptx') expect(reopened.sections[0]?.path).toBe(added.path);
+  },
+);
 it.each(['docx', 'pptx'] as const)(
   'round trips %s rich text, inserted paragraphs and new blocks without touching assets',
   (format) => {

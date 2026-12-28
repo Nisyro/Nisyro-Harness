@@ -7,6 +7,7 @@ import {
   ArrowPathIcon,
   ArrowUpIcon,
   ArrowDownIcon,
+  PlusIcon,
   CheckIcon,
 } from '@heroicons/react/24/outline';
 import { t } from '../../../../core/protocol/i18n';
@@ -151,6 +152,7 @@ export default function OfficeEditor({
           >
             {t('document.retry')}
           </Button>
+          {dirty && !saving && !incoming && <ReloadDraftButton onReload={draft.discard} />}
         </div>
       )}
       {conflict && (
@@ -216,6 +218,19 @@ export default function OfficeEditor({
                     </option>
                   ))}
                 </select>
+                <Tool
+                  label={
+                    format === 'pptx'
+                      ? t('document.office_add_slide')
+                      : t('document.office_add_sheet')
+                  }
+                  onClick={() => {
+                    const added = draft.append(selected.path);
+                    if (added) setPath(added);
+                  }}
+                >
+                  <PlusIcon />
+                </Tool>
                 {format === 'pptx' && (
                   <>
                     <Tool

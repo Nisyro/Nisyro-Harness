@@ -4,8 +4,9 @@ import { t } from '../../../../core/protocol/i18n';
 import type { OfficeDocumentFormat } from '../../contract';
 import { documentClient } from '../client';
 import { mergeChanges, same, type Conflict } from './merge';
-import { buildPackage, lookup, openPackage, type OfficePackage } from './package';
+import { buildPackage, lookup, openPackage, orderKey, type OfficePackage } from './package';
 import { officeDrafts } from './registry';
+import { appendSection } from './append';
 import type { Changes, Field } from './xml';
 
 interface Snapshot {
@@ -13,12 +14,17 @@ interface Snapshot {
   revision: string;
   bytes: Uint8Array;
 }
+interface Frame {
+  base: OfficePackage;
+  changes: Changes;
+}
 interface State {
   base?: OfficePackage;
+  savedBase?: OfficePackage;
   changes: Changes;
   saved: Changes;
-  undo: Changes[];
-  redo: Changes[];
+  undo: Frame[];
+  redo: Frame[];
   preview?: { bytes: Uint8Array; version: number };
   incoming?: Snapshot & { conflicts: Conflict[]; changes: Changes };
   saving: boolean;
@@ -77,6 +83,7 @@ export class OfficeDraft {
     clearTimeout(this.timer);
     this.store.setState({
       base: snapshot.file,
+      savedBase: snapshot.file,
       saved: changes.size ? empty() : changes,
       merged: changes.size > 0,
       changes,
@@ -97,9 +104,22 @@ export class OfficeDraft {
     return { file: openPackage(bytes, this.format), revision, bytes };
   }
   private receive(snapshot: Snapshot) {
-    const { base, changes, saved } = this.store.getState();
+    const { base, changes, saved, savedBase } = this.store.getState();
     if (!base || saved === changes) {
       this.reset(snapshot);
+      return;
+    }
+    if (base !== savedBase) {
+      clearTimeout(this.timer);
+      const mine = { text: [...changes.values()].map((field) => field.text).join('\n') };
+      this.store.setState({
+        incoming: {
+          ...snapshot,
+          changes: empty(),
+          conflicts: [{ key: t('document.office_structure'), mine, canKeep: false }],
+        },
+        error: undefined,
+      });
       return;
     }
     const merged = mergeChanges(base, saved, changes, snapshot.file);
@@ -130,8 +150,27 @@ export class OfficeDraft {
     else this.reset(incoming, changes);
   };
   discard = () => {
-    const { incoming } = this.store.getState();
-    if (incoming) this.reset(incoming);
+    const { incoming, savedBase, saved, saving } = this.store.getState();
+    if (incoming) {
+      this.reset(incoming);
+      return;
+    }
+    if (saving || !savedBase) return;
+    clearTimeout(this.timer);
+    clearTimeout(this.previewTimer);
+    this.last = undefined;
+    this.store.setState({
+      base: savedBase,
+      changes: saved,
+      undo: [],
+      redo: [],
+      error: undefined,
+      merged: false,
+    });
+    this.schedule();
+    void this.refresh().catch((error: unknown) =>
+      this.store.setState({ error: errorMessage(error) }),
+    );
   };
   edit = (patch: Changes) => {
     const { base, changes, undo, incoming } = this.store.getState();
@@ -153,7 +192,7 @@ export class OfficeDraft {
     this.store.setState({
       changes: next,
       merged: false,
-      undo: group ? undo : [...undo.slice(-49), changes],
+      undo: group ? undo : [...undo.slice(-49), { base, changes }],
       redo: [],
       error: undefined,
     });
@@ -164,16 +203,41 @@ export class OfficeDraft {
     const field = changes.get(key) ?? (base && lookup(base, key));
     if (field) this.edit(new Map([[key, { ...field, ...value }]]));
   };
+  append = (source: string) => {
+    const { base, changes, undo, incoming } = this.store.getState();
+    if (!base || incoming) return;
+    try {
+      const next = appendSection(base, source);
+      const path = next.sections.at(-1)!.path;
+      const fields = new Map(changes);
+      const order = fields.get(orderKey);
+      if (order) fields.set(orderKey, { text: order.text + '\n' + path });
+      this.last = undefined;
+      this.store.setState({
+        base: next,
+        changes: fields,
+        undo: [...undo.slice(-49), { base, changes }],
+        redo: [],
+        merged: false,
+        error: undefined,
+      });
+      this.schedule();
+      return path;
+    } catch (error) {
+      this.store.setState({ error: errorMessage(error) });
+    }
+  };
   history = (direction: 'undo' | 'redo') => {
     const state = this.store.getState();
     const next = state[direction].at(-1);
-    if (!next || state.incoming) return;
+    if (!next || state.incoming || !state.base) return;
+    const current = { base: state.base, changes: state.changes };
     this.last = undefined;
     this.store.setState({
-      changes: next,
+      ...next,
       error: undefined,
-      undo: direction === 'undo' ? state.undo.slice(0, -1) : [...state.undo, state.changes],
-      redo: direction === 'redo' ? state.redo.slice(0, -1) : [...state.redo, state.changes],
+      undo: direction === 'undo' ? state.undo.slice(0, -1) : [...state.undo, current],
+      redo: direction === 'redo' ? state.redo.slice(0, -1) : [...state.redo, current],
     });
     this.schedule();
   };
@@ -234,7 +298,7 @@ export class OfficeDraft {
       });
       if (revision) {
         this.revision = revision;
-        this.store.setState({ saved: changes });
+        this.store.setState({ saved: changes, savedBase: base });
         attempts = 0;
       } else {
         if (++attempts > 2) throw new Error(t('workspace.the_file_has_been'));
