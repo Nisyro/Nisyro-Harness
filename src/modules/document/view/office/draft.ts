@@ -1,62 +1,51 @@
-import { createStore } from 'zustand/vanilla';
+﻿import { createStore } from 'zustand/vanilla';
+import { createViewerController } from '@p10node/office-engine';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { t } from '../../../../core/protocol/i18n';
 import type { OfficeDocumentFormat } from '../../contract';
 import { documentClient } from '../client';
-import { mergeChanges, same, type Conflict } from './merge';
-import { buildPackage, lookup, openPackage, orderKey, type OfficePackage } from './package';
 import { officeDrafts } from './registry';
-import { appendSection } from './append';
-import type { Changes, Field } from './xml';
+import { openPackage } from './package';
+import { reconcile } from './reconcile';
 
-interface Snapshot {
-  file: OfficePackage;
-  revision: string;
-  bytes: Uint8Array;
-}
-interface Frame {
-  base: OfficePackage;
-  changes: Changes;
-}
-interface State {
-  base?: OfficePackage;
-  savedBase?: OfficePackage;
-  changes: Changes;
-  saved: Changes;
-  undo: Frame[];
-  redo: Frame[];
-  preview?: { bytes: Uint8Array; version: number };
-  incoming?: Snapshot & { conflicts: Conflict[]; changes: Changes };
+const officeMime: Record<OfficeDocumentFormat, string> = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
+type Snapshot = { bytes: Uint8Array; revision: string };
+type State = {
+  source?: Blob;
+  incoming?: Snapshot;
+  dirty: boolean;
   saving: boolean;
   error?: string;
   merged?: boolean;
-}
-const empty = (): Changes => new Map();
+};
+
 export class OfficeDraft {
-  readonly store = createStore<State>(() => ({
-    changes: empty(),
-    saved: empty(),
-    undo: [],
-    redo: [],
-    saving: false,
-  }));
-  private revision = '';
+  readonly store = createStore<State>(() => ({ dirty: false, saving: false }));
+  readonly controller = createViewerController();
+  private disk?: Snapshot;
   private task?: Promise<boolean>;
   private load = 0;
   private timer?: ReturnType<typeof setTimeout>;
-  private previewTimer?: ReturnType<typeof setTimeout>;
-  private prepared?: { changes: Changes; bytes: Uint8Array<ArrayBuffer> };
   private users = 0;
-  private last?: { key: string; at: number };
+  private staging?: Blob;
+  private reload?: Snapshot;
+  private captured = false;
 
   constructor(
     readonly id: string,
     readonly format: OfficeDocumentFormat,
   ) {}
+
   pending = () => {
-    const state = this.store.getState();
-    return !!(state.saving || state.incoming || (state.base && state.changes !== state.saved));
+    const { saving, incoming, dirty } = this.store.getState();
+    return !!(saving || incoming || dirty);
   };
+
   attach = (node: HTMLElement | null) => {
     if (!node) return;
     this.users++;
@@ -66,214 +55,92 @@ export class OfficeDraft {
       if (!this.users) void this.save().then(() => this.release());
     };
   };
+
   private release() {
     if (this.users || this.pending() || officeDrafts.get(this.id) !== this) return;
-    clearTimeout(this.previewTimer);
     clearTimeout(this.timer);
     officeDrafts.delete(this.id);
   }
-  private publish(bytes: Uint8Array) {
-    this.store.setState((s) => ({ preview: { bytes, version: (s.preview?.version ?? 0) + 1 } }));
-  }
-  private reset(snapshot: Snapshot, changes = empty()) {
-    this.revision = snapshot.revision;
-    this.last = undefined;
-    this.prepared = undefined;
-    clearTimeout(this.previewTimer);
+
+  private reset(snapshot: Snapshot, merged = false) {
     clearTimeout(this.timer);
+    this.disk = snapshot;
+    this.staging = undefined;
+    this.reload = undefined;
     this.store.setState({
-      base: snapshot.file,
-      savedBase: snapshot.file,
-      saved: changes.size ? empty() : changes,
-      merged: changes.size > 0,
-      changes,
+      source: new Blob([new Uint8Array(snapshot.bytes)], { type: officeMime[this.format] }),
       incoming: undefined,
+      dirty: false,
       error: undefined,
-      undo: [],
-      redo: [],
+      merged,
     });
-    if (changes.size) this.schedule();
-    else this.publish(snapshot.bytes);
   }
+
   private async read() {
-    const { bytes, revision } = await documentClient.readOffice({
-      id: this.id,
-      format: this.format,
-    });
-    if (revision === this.revision) return;
-    return { file: openPackage(bytes, this.format), revision, bytes };
+    const snapshot = await documentClient.readOffice({ id: this.id, format: this.format });
+    if (snapshot.revision === this.disk?.revision) return;
+    openPackage(snapshot.bytes, this.format);
+    return snapshot;
   }
-  private receive(snapshot: Snapshot) {
-    const { base, changes, saved, savedBase } = this.store.getState();
-    if (!base || saved === changes) {
-      this.reset(snapshot);
-      return;
-    }
-    if (base !== savedBase) {
-      clearTimeout(this.timer);
-      const mine = { text: [...changes.values()].map((field) => field.text).join('\n') };
-      this.store.setState({
-        incoming: {
-          ...snapshot,
-          changes: empty(),
-          conflicts: [{ key: t('document.office_structure'), mine, canKeep: false }],
-        },
-        error: undefined,
-      });
-      return;
-    }
-    const merged = mergeChanges(base, saved, changes, snapshot.file);
-    if (!merged.conflicts.length) {
-      this.reset(snapshot, merged.changes);
-      return;
-    }
-    clearTimeout(this.timer);
-    this.store.setState({ incoming: { ...snapshot, ...merged }, error: undefined });
-  }
+
   refresh = async () => {
     const request = ++this.load;
     if (this.task) await this.task;
-    const start = this.revision;
+    const start = this.disk;
     const snapshot = await this.read();
-    if (request === this.load && !this.task && this.revision === start && snapshot)
-      this.receive(snapshot);
+    if (snapshot && request === this.load && !this.task && this.disk === start) {
+      if (this.pending()) {
+        if (this.store.getState().incoming) this.store.setState({ incoming: snapshot });
+        else await this.save();
+      } else {
+        this.reset(snapshot);
+      }
+    }
     return true;
   };
-  resolve = (keep: boolean) => {
-    const { incoming } = this.store.getState();
-    if (!incoming) return;
-    const [first, ...conflicts] = incoming.conflicts;
-    if (!first || (keep && !first.canKeep)) return;
-    const changes = new Map(incoming.changes);
-    if (keep) changes.set(first.key, first.mine);
-    if (conflicts.length) this.store.setState({ incoming: { ...incoming, changes, conflicts } });
-    else this.reset(incoming, changes);
+
+  changed = (dirty: boolean) => {
+    if (!dirty) return;
+    this.store.setState({ dirty: true, merged: false });
+    this.schedule();
   };
+
+  schedule = () => {
+    clearTimeout(this.timer);
+    if (this.store.getState().dirty) this.timer = setTimeout(() => void this.save(), 850);
+  };
+
+  fail = (error: unknown) => this.store.setState({ error: errorMessage(error) });
+
+  capture = async (blob: Blob) => {
+    this.captured = true;
+    this.staging = blob;
+    if (!this.task) await this.save();
+  };
+
   discard = () => {
-    const { incoming, savedBase, saved, saving } = this.store.getState();
-    if (incoming) {
-      this.reset(incoming);
-      return;
-    }
-    if (saving || !savedBase) return;
-    clearTimeout(this.timer);
-    clearTimeout(this.previewTimer);
-    this.last = undefined;
-    this.store.setState({
-      base: savedBase,
-      changes: saved,
-      undo: [],
-      redo: [],
-      error: undefined,
-      merged: false,
-    });
-    this.schedule();
-    void this.refresh().catch((error: unknown) =>
-      this.store.setState({ error: errorMessage(error) }),
-    );
+    const snapshot = this.store.getState().incoming ?? this.disk;
+    if (snapshot && !this.task) this.reset(snapshot);
   };
-  edit = (patch: Changes) => {
-    const { base, changes, undo, incoming } = this.store.getState();
-    if (!base || incoming) return;
-    const next = new Map(changes);
-    let updated = false;
-    for (const [key, value] of patch) {
-      const old = lookup(base, key);
-      if (!old || old.locked || same(changes.get(key) ?? old, value)) continue;
-      if (same(value, old)) next.delete(key);
-      else next.set(key, value);
-      updated = true;
-    }
-    if (!updated) return;
-    const key = patch.size === 1 ? Array.from(patch.keys())[0] : undefined;
-    const at = Date.now();
-    const group = key && this.last?.key === key && at - this.last.at < 650;
-    this.last = key ? { key, at } : undefined;
-    this.store.setState({
-      changes: next,
-      merged: false,
-      undo: group ? undo : [...undo.slice(-49), { base, changes }],
-      redo: [],
-      error: undefined,
-    });
-    this.schedule();
+
+  keep = () => {
+    const { incoming } = this.store.getState();
+    if (!incoming || this.task) return;
+    this.disk = incoming;
+    this.store.setState({ incoming: undefined });
+    void this.save();
   };
-  change = (key: string, value: Partial<Field>) => {
-    const { base, changes } = this.store.getState();
-    const field = changes.get(key) ?? (base && lookup(base, key));
-    if (field) this.edit(new Map([[key, { ...field, ...value }]]));
-  };
-  append = (source: string) => {
-    const { base, changes, undo, incoming } = this.store.getState();
-    if (!base || incoming) return;
-    try {
-      const next = appendSection(base, source);
-      const path = next.sections.at(-1)!.path;
-      const fields = new Map(changes);
-      const order = fields.get(orderKey);
-      if (order) fields.set(orderKey, { text: order.text + '\n' + path });
-      this.last = undefined;
-      this.store.setState({
-        base: next,
-        changes: fields,
-        undo: [...undo.slice(-49), { base, changes }],
-        redo: [],
-        merged: false,
-        error: undefined,
-      });
-      this.schedule();
-      return path;
-    } catch (error) {
-      this.store.setState({ error: errorMessage(error) });
-    }
-  };
-  history = (direction: 'undo' | 'redo') => {
-    const state = this.store.getState();
-    const next = state[direction].at(-1);
-    if (!next || state.incoming || !state.base) return;
-    const current = { base: state.base, changes: state.changes };
-    this.last = undefined;
-    this.store.setState({
-      ...next,
-      error: undefined,
-      undo: direction === 'undo' ? state.undo.slice(0, -1) : [...state.undo, current],
-      redo: direction === 'redo' ? state.redo.slice(0, -1) : [...state.redo, current],
-    });
-    this.schedule();
-  };
-  private prepare(base: OfficePackage, changes: Changes) {
-    if (this.prepared?.changes !== changes) {
-      const bytes = new Uint8Array(buildPackage(base, changes));
-      if (bytes.length > 32 * 1024 * 1024) throw new Error(t('document.office_limit'));
-      this.prepared = { changes, bytes };
-      this.publish(bytes);
-    }
-    return this.prepared.bytes;
-  }
-  private schedule() {
-    clearTimeout(this.previewTimer);
-    clearTimeout(this.timer);
-    this.previewTimer = setTimeout(() => {
-      const { base, changes } = this.store.getState();
-      if (!base) return;
-      try {
-        this.prepare(base, changes);
-      } catch (error) {
-        this.store.setState({ error: errorMessage(error) });
-      }
-    }, 180);
-    this.timer = setTimeout(() => void this.save(), 850);
-  }
+
   save = (): Promise<boolean> => {
     clearTimeout(this.timer);
     if (this.task) return this.task;
-    if (!this.pending()) return Promise.resolve(true);
     if (this.store.getState().incoming) return Promise.resolve(false);
+    if (!this.pending() && !this.staging) return Promise.resolve(true);
     this.store.setState({ saving: true, error: undefined });
     this.task = Promise.resolve()
       .then(() => this.write())
       .catch((error: unknown) => {
-        this.store.setState({ error: errorMessage(error) });
+        this.fail(error);
         return false;
       })
       .finally(() => {
@@ -283,28 +150,51 @@ export class OfficeDraft {
       });
     return this.task;
   };
+
   private async write() {
-    let attempts = 0;
-    while (true) {
-      const { base, changes, incoming, saved } = this.store.getState();
-      if (incoming) return false;
-      if (!base || changes === saved) return true;
-      const bytes = this.prepare(base, changes);
-      const revision = await documentClient.saveOffice({
-        id: this.id,
-        format: this.format,
-        revision: this.revision,
-        bytes,
-      });
-      if (revision) {
-        this.revision = revision;
-        this.store.setState({ saved: changes, savedBase: base });
-        attempts = 0;
-      } else {
-        if (++attempts > 2) throw new Error(t('workspace.the_file_has_been'));
-        const disk = await this.read();
-        if (disk) this.receive(disk);
+    for (let tries = 0; tries < 4; tries++) {
+      if (!this.disk) return false;
+      if (!this.staging || this.controller.snapshot().dirty) {
+        this.captured = false;
+        await this.controller.save();
+        if (!this.captured && !this.staging) throw new Error(t('document.office_pending'));
       }
+      const blob = this.staging;
+      if (!blob) return false;
+      if (blob.size > 32 * 1024 * 1024) throw new Error(t('document.office_limit'));
+      let bytes = new Uint8Array(await blob.arrayBuffer());
+      const local = bytes;
+      let expected = this.disk.revision;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const revision = await documentClient.saveOffice({
+          id: this.id,
+          format: this.format,
+          revision: expected,
+          bytes,
+        });
+        if (revision) {
+          this.disk = { bytes, revision };
+          if (bytes !== local) this.reload = this.disk;
+          if (this.staging === blob) this.staging = undefined;
+          break;
+        }
+        const incoming = await this.read();
+        if (!incoming) continue;
+        const merged = reconcile(this.format, this.disk.bytes, local, incoming.bytes);
+        if (!merged) {
+          this.store.setState({ incoming, dirty: true });
+          return false;
+        }
+        expected = incoming.revision;
+        bytes = merged;
+      }
+      if (this.staging === blob) throw new Error(t('workspace.the_file_has_been'));
+      if (this.staging || this.controller.snapshot().dirty) continue;
+      if (this.reload) this.reset(this.reload, true);
+      else this.store.setState({ dirty: false });
+      return true;
     }
+    this.schedule();
+    return false;
   }
 }

@@ -1,35 +1,19 @@
-import { unzipSync, zipSync, type Unzipped } from 'fflate';
+import { unzipSync, type Unzipped } from 'fflate';
 import type { OfficeDocumentFormat } from '../../contract';
-import { applyCells, readSheet, recalculate, sharedStrings, address } from './cells';
-import { applyParagraphs, readParagraphs } from './paragraphs';
-import {
-  all,
-  child,
-  drawing,
-  encode,
-  invalid,
-  parse,
-  presentation,
-  sheet,
-  targets,
-  word,
-  type Changes,
-  type Field,
-  type Section,
-} from './xml';
+import { all, invalid, parse, presentation, sheet, targets, word } from './xml';
 
 const documentPath = 'word/document.xml';
-const workbook = 'xl/workbook.xml';
-const deck = 'ppt/presentation.xml';
-export const orderKey = 'order';
+const workbookPath = 'xl/workbook.xml';
+const deckPath = 'ppt/presentation.xml';
+
 export interface OfficePackage {
   format: OfficeDocumentFormat;
   parts: Unzipped;
-  sections: Section[];
 }
+
 export function openPackage(bytes: Uint8Array, format: OfficeDocumentFormat): OfficePackage {
-  let size = 0,
-    count = 0;
+  let size = 0;
+  let count = 0;
   const parts = unzipSync(bytes, {
     filter: ({ name, originalSize }) => {
       size += originalSize;
@@ -45,7 +29,6 @@ export function openPackage(bytes: Uint8Array, format: OfficeDocumentFormat): Of
     },
   });
   if (!parts['[Content_Types].xml']) invalid();
-  let sections: Section[];
   if (format === 'docx') {
     if (parts['word/settings.xml']) {
       const settings = parse(parts, 'word/settings.xml');
@@ -59,97 +42,21 @@ export function openPackage(bytes: Uint8Array, format: OfficeDocumentFormat): Of
     }
     const doc = parse(parts, documentPath);
     if (!all(doc, word, 'body').length) invalid();
-    sections = [readParagraphs(doc, word, documentPath, '')];
   } else if (format === 'pptx') {
-    const doc = parse(parts, deck);
-    const resolve = targets(parts, deck);
-    sections = all(doc, presentation, 'sldId').map((node, i) => {
-      const path = resolve(node);
-      return readParagraphs(parse(parts, path), drawing, path, String(i + 1));
-    });
+    const doc = parse(parts, deckPath);
+    const resolve = targets(parts, deckPath);
+    const slides = all(doc, presentation, 'sldId');
+    if (!slides.length) invalid();
+    for (const node of slides) parse(parts, resolve(node));
   } else {
-    const doc = parse(parts, workbook);
+    const doc = parse(parts, workbookPath);
     if (all(doc, sheet, 'workbookProtection').some((node) => node.hasAttributes())) invalid();
-    const resolve = targets(parts, workbook);
-    const strings = parts['xl/sharedStrings.xml']
-      ? sharedStrings(parse(parts, 'xl/sharedStrings.xml'))
-      : [];
-    sections = all(doc, sheet, 'sheet')
-      .filter((el) => !['hidden', 'veryHidden'].includes(el.getAttribute('state') ?? ''))
-      .map((node) => {
-        const path = resolve(node);
-        return readSheet(parse(parts, path), path, node.getAttribute('name') ?? invalid(), strings);
-      });
+    const resolve = targets(parts, workbookPath);
+    const sheets = all(doc, sheet, 'sheet').filter(
+      (el) => !['hidden', 'veryHidden'].includes(el.getAttribute('state') ?? ''),
+    );
+    if (!sheets.length) invalid();
+    for (const node of sheets) parse(parts, resolve(node));
   }
-  if (!sections.length) invalid();
-  return { parts, format, sections };
-}
-export function lookup(file: OfficePackage, key: string): Field | undefined {
-  if (key === orderKey && file.format === 'pptx')
-    return { text: file.sections.map((s) => s.path).join('\n') };
-  const [path, ref] = key.split('#');
-  const section = file.sections.find((item) => item.path === path);
-  return (
-    section?.fields.get(key) ??
-    (file.format === 'xlsx' && section && ref && address(ref) ? { text: '' } : undefined)
-  );
-}
-export function ordered(file: OfficePackage, changes: Changes) {
-  const order = changes.get(orderKey);
-  return order
-    ? order.text.split('\n').map((path) => file.sections.find((s) => s.path === path) ?? invalid())
-    : file.sections;
-}
-function reorder(file: OfficePackage, changes: Changes) {
-  const doc = parse(file.parts, deck);
-  const list = all(doc, presentation, 'sldIdLst')[0] ?? invalid();
-  const ids = all(list, presentation, 'sldId');
-  const sections = ordered(file, changes);
-  if (new Set(sections).size !== ids.length || sections.length !== ids.length) invalid();
-  for (const section of sections) list.append(ids[file.sections.indexOf(section)] ?? invalid());
-  return encode(doc);
-}
-function resetCalculation(parts: Unzipped) {
-  const book = parse(parts, workbook);
-  recalculate(book);
-  parts[workbook] = encode(book);
-  if (parts['xl/calcChain.xml']) {
-    delete parts['xl/calcChain.xml'];
-    for (const path of ['xl/_rels/workbook.xml.rels', '[Content_Types].xml']) {
-      const doc = parse(parts, path);
-      for (const el of Array.from(doc.documentElement.children)) {
-        if (
-          el.getAttribute('Type')?.endsWith('/calcChain') ||
-          el.getAttribute('PartName') === '/xl/calcChain.xml'
-        )
-          el.remove();
-      }
-      parts[path] = encode(doc);
-    }
-  }
-}
-export function buildPackage(file: OfficePackage, changes: Changes) {
-  const parts = { ...file.parts };
-  if (changes.has(orderKey)) parts[deck] = reorder(file, changes);
-  if (file.format === 'xlsx' && changes.size) resetCalculation(parts);
-  for (const section of file.sections) {
-    const { path } = section;
-    const fields = new Map(Array.from(changes).filter(([key]) => key.startsWith(path + '#')));
-    if (!fields.size && !(file.format === 'xlsx' && changes.size)) continue;
-    const doc = parse(parts, path);
-    if (file.format === 'xlsx') {
-      if (fields.size) applyCells(doc, section, fields);
-      let stale = false;
-      for (const f of all(doc, sheet, 'f')) {
-        const cached = child(f.parentElement ?? undefined, 'v');
-        if (cached) {
-          cached.remove();
-          stale = true;
-        }
-      }
-      if (!fields.size && !stale) continue;
-    } else applyParagraphs(doc, file.format === 'docx' ? word : drawing, section, fields);
-    parts[path] = encode(doc);
-  }
-  return zipSync(parts, { level: 4 });
+  return { parts, format };
 }

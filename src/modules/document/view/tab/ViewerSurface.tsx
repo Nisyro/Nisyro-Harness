@@ -1,7 +1,5 @@
 import { t as i18nT } from '../../../../core/protocol/i18n';
-import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react';
-import { PencilSquareIcon, EyeIcon } from '@heroicons/react/24/outline';
-import { DocumentToolbarButton } from '../../../../ui/DocumentToolbar';
+import { lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
 import { officeDrafts } from '../office/registry';
 import type { QuoteDocumentSelection } from './DocumentHost';
 import type { DocumentFind } from '../../../../ui/DocumentToolbar';
@@ -45,9 +43,6 @@ export function ViewerSurface({
     (state) => state.workspace.entries.find((entry) => entry.id === entryId)?.path ?? entryId,
   );
   const locked = useDocumentLocked(entryId);
-  const [editing, setEditing] = useState(
-    () => !!host.editOfficeOnOpen || (!!entryId && !!officeDrafts.get(entryId)?.pending()),
-  );
   const scrollKey = `${tabId}:${groupId}`;
   const initialScroll = () => documentScrollOf(scrollKey);
   const onScroll = (top: number) => rememberDocumentScroll(scrollKey, top);
@@ -72,16 +67,7 @@ export function ViewerSurface({
   const branch = content.format;
   const office = branch === 'docx' || branch === 'pptx' || branch === 'xlsx';
   const localOffice = office && !!entryId && !parseRemoteNodeId(entryId) && !!content.previewUrl;
-  const editable = localOffice && !locked && !content.readOnly;
-  const editMode = editable && editing;
-  const toggle = async () => {
-    if (!entryId) return;
-    const draft = officeDrafts.get(entryId);
-    if (editMode && draft && !(await draft.save())) return;
-    if (!editMode) host.keepDocument?.(entryId);
-    else onRefresh();
-    setEditing(!editing);
-  };
+  const editMode = localOffice && !locked && !content.readOnly;
   const exported = content.office?.export;
   const bytes = content.bytes;
   const onOfficeRefresh = () => {
@@ -94,21 +80,7 @@ export function ViewerSurface({
       entryId={entryId}
       find={find}
       controls={controls}
-      actions={
-        entryId ? (
-          <>
-            {editable && (
-              <DocumentToolbarButton
-                label={editMode ? i18nT('document.office_view') : i18nT('document.office_edit')}
-                onClick={() => void toggle()}
-              >
-                {editMode ? <EyeIcon /> : <PencilSquareIcon />}
-              </DocumentToolbarButton>
-            )}
-            {!editMode && <FileActions entryId={entryId} />}
-          </>
-        ) : undefined
-      }
+      actions={entryId && !editMode ? <FileActions entryId={entryId} /> : undefined}
     />
   );
 
@@ -159,6 +131,7 @@ export function ViewerSurface({
               key={entryId}
               id={entryId}
               format={branch}
+              onEdit={() => host.keepDocument?.(entryId)}
               onQuote={
                 quote
                   ? (location, text) =>
@@ -258,8 +231,8 @@ export function ViewerSurface({
   };
 
   const Chat = host.Chat;
-  const selectable = ['docx', 'pptx', 'xlsx', 'pdf'].includes(branch);
-  return Chat && entryId && (!locked || selectable) ? (
+  const selectable = !editMode && ['docx', 'pptx', 'xlsx', 'pdf'].includes(branch);
+  return Chat && entryId && (!locked || selectable || editMode) ? (
     <Chat entryId={entryId} groupId={groupId}>
       {(quote, bottomInset) =>
         selectable ? (
@@ -281,7 +254,7 @@ export function ViewerSurface({
             {surface(bottomInset, quote)}
           </DocumentSelection>
         ) : (
-          surface(bottomInset)
+          surface(bottomInset, editMode ? quote : undefined)
         )
       }
     </Chat>

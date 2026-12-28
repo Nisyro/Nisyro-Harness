@@ -1,28 +1,110 @@
-import { useState, type ReactNode } from 'react';
+﻿import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useStore } from 'zustand';
 import {
-  ArrowUturnLeftIcon,
-  ArrowUturnRightIcon,
+  DocViewer,
+  useViewerState,
+  type FormatCommand,
+  type ThemeTokens,
+} from '@p10node/office-engine';
+import { zhCn } from '@p10node/office-engine/locales/zh-cn';
+import '@p10node/office-engine/styles.css';
+import {
   ArrowPathIcon,
-  ArrowUpIcon,
-  ArrowDownIcon,
-  PlusIcon,
   CheckIcon,
+  ChatBubbleLeftEllipsisIcon,
+  PresentationChartBarIcon,
 } from '@heroicons/react/24/outline';
-import { t } from '../../../../core/protocol/i18n';
+import { getLocale, t } from '../../../../core/protocol/i18n';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { Button } from '../../../../ui/Button';
-import { cn } from '../../../../ui/cn';
-import { DocumentToolbarButton as Tool } from '../../../../ui/DocumentToolbar';
+import {
+  DocumentToolbarButton as Tool,
+  DocumentZoomControls,
+} from '../../../../ui/DocumentToolbar';
 import type { OfficeDocumentFormat } from '../../contract';
 import { OfficePreview } from '../viewers/OfficePreview';
 import { ReloadDraftButton } from '../tab/ReloadDraftButton';
+import { OfficeSelectionToolbar } from './OfficeSelectionToolbar';
 import { officeDrafts } from './registry';
 import { OfficeDraft } from './draft';
-import { orderKey, ordered } from './package';
-import { CellEditor } from './CellEditor';
-import { ParagraphEditor } from './ParagraphEditor';
+
+const officeTokens: ThemeTokens = {
+  bg: 'transparent',
+  chrome: 'var(--surface)',
+  ebar: 'transparent',
+  border: 'var(--line)',
+  tbSep: 'var(--line-strong)',
+  sep: 'var(--line)',
+  text: 'var(--ink)',
+  muted: 'var(--ink-2)',
+  ink: 'var(--ink-2)',
+  inkStrong: 'var(--ink)',
+  accent: 'var(--accent-fill)',
+  accentSoft: 'var(--accent-tint)',
+  on: 'var(--hover-strong)',
+  onInkStrong: 'var(--ink)',
+  hover: 'var(--hover)',
+  hoverSolid: 'var(--hover-strong)',
+  pop: 'var(--surface)',
+  popShadow: 'var(--shadow-overlay)',
+  inputBg: 'var(--surface)',
+  head: 'var(--inset)',
+  headInk: 'var(--ink-2)',
+  headBorder: 'var(--line)',
+  tabHover: 'var(--hover)',
+  tabOn: 'var(--surface)',
+  tabInk: 'var(--accent-ink)',
+  disabled: 'var(--ink-3)',
+  danger: 'var(--danger)',
+  ok: 'var(--success)',
+  backdrop: 'var(--scrim)',
+  font: 'var(--font-sans)',
+  fontMono: 'var(--font-mono)',
+  shadow: 'var(--shadow-document-page)',
+};
+
+const excludedSelection =
+  '.de-ebar-host, .de-fx, .de-ctx, .de-dialog-back, .de-outline, .de-thumbs, .de-tab-bar';
+
+type OfficeSelection = { text: string; rect: DOMRect };
+
+function subscribeDark(callback: () => void) {
+  const observer = new MutationObserver(callback);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  return () => observer.disconnect();
+}
+
+function isDark() {
+  return typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+}
+
+function readSelection(host: HTMLElement): OfficeSelection | null {
+  const body = host.querySelector('.de-body');
+  if (!body) return null;
+  const active = document.activeElement;
+  if (
+    active instanceof HTMLTextAreaElement &&
+    active.classList.contains('de-cell-edit') &&
+    body.contains(active) &&
+    active.selectionStart < active.selectionEnd
+  ) {
+    const text = active.value.slice(active.selectionStart, active.selectionEnd).trim();
+    const rect = active.getBoundingClientRect();
+    return text && rect.width > 0 && rect.height > 0 ? { text, rect } : null;
+  }
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  const parent =
+    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+      ? (range.commonAncestorContainer as Element)
+      : range.commonAncestorContainer.parentElement;
+  if (!parent || !body.contains(parent) || parent.closest(excludedSelection)) return null;
+  const text = selection.toString().trim();
+  const rect = range.getBoundingClientRect();
+  return text && rect.width > 0 && rect.height > 0 ? { text, rect } : null;
+}
 
 export default function OfficeEditor({
   id,
@@ -30,17 +112,24 @@ export default function OfficeEditor({
   url,
   toolbar,
   onQuote,
+  onEdit,
 }: {
   id: string;
   format: OfficeDocumentFormat;
   url: string;
   toolbar: (controls?: ReactNode) => ReactNode;
   onQuote?: (location: string, text: string) => void;
+  onEdit: () => void;
 }) {
   const [draft] = useState(() => officeDrafts.get(id) ?? new OfficeDraft(id, format));
-  const [attach] = useState(() => draft.attach);
+  const [attachDraft] = useState(() => draft.attach);
   const state = useStore(draft.store);
-  const { preview, base, changes, undo, redo, incoming, saving } = state;
+  const ctl = draft.controller;
+  const view = useViewerState(ctl);
+  const dark = useSyncExternalStore(subscribeDark, isDark, () => false);
+  const selectingRef = useRef(false);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [selection, setSelection] = useState<OfficeSelection | null>(null);
   const query = useQuery({
     queryKey: ['office', id, url],
     queryFn: draft.refresh,
@@ -50,70 +139,119 @@ export default function OfficeEditor({
     retry: 2,
     retryDelay: 400,
   });
-  const [path, setPath] = useState('');
-  const sections = base ? ordered(base, changes) : [];
-  const selected = sections.find((s) => s.path === path) ?? sections[0];
-  const index = selected ? sections.indexOf(selected) : 0;
-  const request = onQuote
-    ? (location: string, text: string) => {
-        const prefix =
-          format === 'pptx'
-            ? t('document.slides', { value0: index + 1 }) + ' · '
-            : format === 'xlsx'
-              ? selected?.label + '!'
-              : '';
-        void draft.save().then((saved) => {
-          if (saved) onQuote(prefix + location, text);
-        });
-      }
-    : undefined;
-  const move = (dir: number) => {
-    if (!selected) return;
-    const paths = sections.map((s) => s.path);
-    paths.splice(index, 1);
-    paths.splice(index + dir, 0, selected.path);
-    draft.change(orderKey, { text: paths.join('\n') });
-    setPath(selected.path);
-  };
-  const conflict = incoming?.conflicts[0];
   const error = state.error ?? (query.error ? errorMessage(query.error) : undefined);
-  const dirty = !!base && changes !== state.saved;
-  const status = saving
+  const status = state.saving
     ? t('chat.saving')
-    : dirty
+    : state.dirty
       ? t('document.office_dirty')
       : t('document.office_saved');
+  const locationOf = (root: HTMLElement | null) =>
+    [
+      view.outline?.items.find((item) => item.current)?.title,
+      root?.querySelector('.de-fx-ref')?.textContent ?? view.status,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  const quote = (node: HTMLElement) => {
+    const root = node.closest<HTMLElement>('[data-office-editor]');
+    const current = root ? readSelection(root) : null;
+    const cell = root?.querySelector<HTMLInputElement | HTMLTextAreaElement>('.de-fx-input');
+    const location = locationOf(root);
+    const fallback =
+      cell?.value || root?.querySelector('.de-slide-editable')?.textContent || location;
+    void draft.save().then((saved) => {
+      if (saved) onQuote?.(location, current?.text || fallback);
+    });
+  };
+  const applyFormat = (cmd: FormatCommand) => {
+    ctl.format(cmd);
+    draft.schedule();
+  };
+  const [attachSelection] = useState(() => (node: HTMLDivElement | null) => {
+    hostRef.current = node;
+    if (!node) return;
+    const update = () => {
+      if (!selectingRef.current) setSelection(readSelection(node));
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 || !(event.target instanceof Node) || !node.contains(event.target))
+        return;
+      if (event.target instanceof Element && event.target.closest(excludedSelection)) return;
+      selectingRef.current = true;
+      setSelection(null);
+    };
+    const onPointerEnd = () => {
+      if (!selectingRef.current) return;
+      selectingRef.current = false;
+      update();
+    };
+    const onScroll = () => setSelection(null);
+    node.addEventListener('pointerdown', onPointerDown, true);
+    node.addEventListener('scroll', onScroll, true);
+    document.addEventListener('selectionchange', update);
+    document.addEventListener('pointerup', onPointerEnd);
+    document.addEventListener('pointercancel', onPointerEnd);
+    return () => {
+      node.removeEventListener('pointerdown', onPointerDown, true);
+      node.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('selectionchange', update);
+      document.removeEventListener('pointerup', onPointerEnd);
+      document.removeEventListener('pointercancel', onPointerEnd);
+    };
+  });
+  if (!state.source && error)
+    return (
+      <>
+        <div role="alert" className="px-app text-ui-caption text-ink-2">
+          {error}
+        </div>
+        <OfficePreview url={url} toolbar={toolbar}>
+          <p>{error}</p>
+        </OfficePreview>
+      </>
+    );
   return (
     <div
-      ref={attach}
+      ref={attachDraft}
+      data-office-editor={format}
       className="@container flex min-h-0 min-w-0 flex-1 flex-col"
-      onKeyDownCapture={(e) => {
-        if (e.nativeEvent.isComposing || !(e.metaKey || e.ctrlKey) || e.altKey) return;
-        const key = e.key.toLowerCase();
-        if (key === 's' || key === 'z' || key === 'y') {
-          e.preventDefault();
-          e.stopPropagation();
-          if (key === 's') void draft.save();
-          else draft.history(e.shiftKey || key === 'y' ? 'redo' : 'undo');
+      style={{ paddingBottom: 'var(--document-chat-inset, 0px)' }}
+      onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          event.stopPropagation();
+          void draft.save();
         }
       }}
     >
       {toolbar(
         <>
-          <Tool
-            label={t('document.office_undo')}
-            disabled={!undo.length || !!incoming}
-            onClick={() => draft.history('undo')}
-          >
-            <ArrowUturnLeftIcon />
-          </Tool>
-          <Tool
-            label={t('document.redo')}
-            disabled={!redo.length || !!incoming}
-            onClick={() => draft.history('redo')}
-          >
-            <ArrowUturnRightIcon />
-          </Tool>
+          {view.zoom && (
+            <div className="hidden items-center @lg:flex">
+              <DocumentZoomControls
+                zoom={view.zoom.effective}
+                onZoomOut={ctl.zoomOut}
+                onZoomIn={ctl.zoomIn}
+                onReset={() => ctl.setZoom(1)}
+                onFit={() => ctl.setZoom('fit')}
+              />
+            </div>
+          )}
+          {format === 'pptx' && (
+            <Tool label={t('document.office_present')} onClick={ctl.present}>
+              <PresentationChartBarIcon />
+            </Tool>
+          )}
+          {onQuote && (
+            <Tool
+              label={t('document.submit_a_modification_request')}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => quote(event.currentTarget)}
+            >
+              <ChatBubbleLeftEllipsisIcon />
+            </Tool>
+          )}
           <Tool
             label={t('document.office_refresh')}
             disabled={query.isFetching}
@@ -121,29 +259,24 @@ export default function OfficeEditor({
           >
             <ArrowPathIcon />
           </Tool>
-          <Button
-            variant="ghost"
-            size="sm"
-            title={t('document.office_save')}
-            aria-label={t('document.office_save')}
-            disabled={!dirty || saving || !!incoming}
+          <Tool
+            label={t('document.office_save')}
+            disabled={!state.dirty || state.saving || !!state.incoming}
             onClick={() => void draft.save()}
+            className="w-auto gap-1 px-2"
           >
             <CheckIcon />
-            {status}
-          </Button>
+            <span className="hidden text-ui-caption @sm:inline">{status}</span>
+          </Tool>
         </>,
       )}
-      {state.merged && !error && !incoming && (
+      {state.merged && (
         <span role="status" className="px-app text-ui-caption text-ink-2">
           {t('document.office_status')}
         </span>
       )}
       {error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 px-app py-2 text-ui-callout text-danger"
-        >
+        <div role="alert" className="flex items-center gap-2 px-app text-ui-callout text-danger">
           {error}
           <Button
             variant="secondary"
@@ -152,146 +285,78 @@ export default function OfficeEditor({
           >
             {t('document.retry')}
           </Button>
-          {dirty && !saving && !incoming && <ReloadDraftButton onReload={draft.discard} />}
-        </div>
-      )}
-      {conflict && (
-        <div role="alert" className="max-h-64 overflow-auto bg-fill px-app py-2 text-ui-callout">
-          <p className="text-warning">
-            {conflict.canKeep ? t('document.office_conflict') : t('document.office_moved')} ·{' '}
-            {conflict.key}
-          </p>
-          <div className="grid grid-cols-2 gap-3 py-1">
-            <div>
-              <strong>{t('document.office_mine')}</strong>
-              <p className="whitespace-pre-wrap break-words">{conflict.mine.text}</p>
-            </div>
-            <div>
-              <strong>{t('document.office_disk')}</strong>
-              <p className="whitespace-pre-wrap break-words">
-                {conflict.disk?.text ?? t('document.office_removed')}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-1">
-            {conflict.canKeep && (
-              <Button size="sm" onClick={() => draft.resolve(true)}>
-                {t('document.office_keep')}
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => draft.resolve(false)}>
-              {t('document.office_accept')}
-            </Button>
+          {state.dirty && !state.saving && !state.incoming && (
             <ReloadDraftButton onReload={draft.discard} />
-          </div>
+          )}
         </div>
       )}
-      {!selected && !error && (
+      {state.incoming && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 px-app py-2 text-ui-callout">
+          <span className="text-warning">{t('document.office_conflict')}</span>
+          <Button size="sm" onClick={draft.keep}>
+            {t('document.office_keep')}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={draft.discard}>
+            {t('document.office_accept')}
+          </Button>
+        </div>
+      )}
+      {state.source ? (
+        <div
+          ref={attachSelection}
+          className="min-h-0 min-w-0 flex-1 px-app pt-2 pb-2"
+          inert={!!state.incoming}
+          onInputCapture={draft.schedule}
+          onKeyDownCapture={draft.schedule}
+        >
+          <DocViewer
+            src={state.source}
+            name={id.split(/[\\/]/).pop()}
+            editable
+            allowEdit={false}
+            allowDownload={false}
+            allowOpen={false}
+            captureSelectAll={false}
+            fileMenu={false}
+            controller={ctl}
+            onDirtyChange={(dirty) => {
+              if (dirty) onEdit();
+              draft.changed(dirty);
+            }}
+            onError={draft.fail}
+            onSave={draft.capture}
+            injectStyles={false}
+            theme={{ mode: dark ? 'dark' : 'light', tokens: officeTokens }}
+            strings={getLocale() === 'zh-CN' ? zhCn : undefined}
+            worker={false}
+            zoom="fit"
+          />
+        </div>
+      ) : (
         <p className="p-4 text-ui-callout text-ink-2">{t('document.loading_documents')}</p>
       )}
-      {selected && (
-        <div
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 px-app pb-2 @3xl:flex-row"
-          style={{ paddingBottom: 'var(--document-chat-inset, 0px)' }}
-        >
-          <div
-            inert={!!incoming}
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-card bg-surface shadow-btn"
-          >
-            {format !== 'docx' && (
-              <div className="flex items-center gap-1 px-3 pt-2">
-                <select
-                  aria-label={t('document.office_section')}
-                  className="h-control-sm min-w-0 flex-1 rounded-control bg-fill px-2 text-ui-callout"
-                  value={selected.path}
-                  onChange={(e) => setPath(e.target.value)}
-                >
-                  {sections.map((s, i) => (
-                    <option key={s.path} value={s.path}>
-                      {format === 'xlsx'
-                        ? s.label
-                        : t('document.slides', { value0: i + 1 }) +
-                          ' · ' +
-                          (Array.from(s.fields, ([key, x]) => changes.get(key) ?? x)
-                            .find((x) => x.text)
-                            ?.text.slice(0, 40) ?? '')}
-                    </option>
-                  ))}
-                </select>
-                <Tool
-                  label={
-                    format === 'pptx'
-                      ? t('document.office_add_slide')
-                      : t('document.office_add_sheet')
-                  }
-                  onClick={() => {
-                    const added = draft.append(selected.path);
-                    if (added) setPath(added);
-                  }}
-                >
-                  <PlusIcon />
-                </Tool>
-                {format === 'pptx' && (
-                  <>
-                    <Tool
-                      label={t('document.office_prev')}
-                      disabled={!index}
-                      onClick={() => move(-1)}
-                    >
-                      <ArrowUpIcon />
-                    </Tool>
-                    <Tool
-                      label={t('document.office_next')}
-                      disabled={index === sections.length - 1}
-                      onClick={() => move(1)}
-                    >
-                      <ArrowDownIcon />
-                    </Tool>
-                  </>
-                )}
-              </div>
-            )}
-            {format === 'xlsx' ? (
-              <CellEditor
-                key={selected.path}
-                section={selected}
-                changes={changes}
-                draft={draft}
-                request={request}
-              />
-            ) : (
-              <ParagraphEditor
-                request={request}
-                key={selected.path}
-                section={selected}
-                changes={changes}
-                draft={draft}
-              />
-            )}
-          </div>
-          <div
-            className={cn(
-              'flex min-h-0 min-w-0 flex-1 flex-col',
-              format !== 'xlsx' && '@5xl:grow-2',
-            )}
-          >
-            {preview && (
-              <OfficePreview
-                url={String(preview.version) + '/' + index}
-                bytes={preview.bytes}
-                section={format === 'docx' ? undefined : index}
-                toolbar={(controls) => (
-                  <div className="flex shrink-0 items-center justify-center gap-1 py-1 text-ui-caption text-ink-2">
-                    <span>{t('document.office_live')}</span>
-                    {controls}
-                  </div>
-                )}
-              >
-                <p role="alert">{t('document.office_preview_stale')}</p>
-              </OfficePreview>
-            )}
-          </div>
-        </div>
+      {selection && !state.incoming && (view.format || onQuote) && (
+        <OfficeSelectionToolbar
+          anchor={{ current: { getBoundingClientRect: () => selection.rect } }}
+          format={view.format}
+          docFormat={format}
+          visible
+          onFormat={applyFormat}
+          onRequestChange={
+            onQuote
+              ? () => {
+                  const location = locationOf(hostRef.current);
+                  const text = selection.text;
+                  void draft.save().then((saved) => {
+                    if (!saved) return;
+                    onQuote(location, text);
+                    window.getSelection()?.removeAllRanges();
+                    setSelection(null);
+                  });
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   );

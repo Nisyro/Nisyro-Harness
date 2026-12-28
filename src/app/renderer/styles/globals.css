@@ -239,6 +239,18 @@
 }
 :root[data-wallpaper] [data-file-pane] {
   --workbench-surface: transparent;
+  position: relative;
+  isolation: isolate;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: var(--wallpaper-reply);
+    backdrop-filter: var(--wallpaper-filter);
+  }
 }
 :root[data-wallpaper] [data-file-pane] .cm-scroller:has(> .cm-gutters) > .cm-content {
   clip-path: inset(0 0 0 var(--code-scroll-left, 0px));
@@ -256,13 +268,7 @@
   margin-bottom: 0;
 }
 :root[data-wallpaper]
-  :is(
-    [data-user-bubble],
-    [data-composer-bar],
-    [data-turn-changes],
-    [data-file-pane],
-    [data-legal-pane]
-  ),
+  :is([data-user-bubble], [data-composer-bar], [data-turn-changes], [data-legal-pane]),
 :root[data-wallpaper]:not([data-default-wallpaper]) [data-assistant-bubble] {
   background-color: var(--wallpaper-reply);
   backdrop-filter: var(--wallpaper-filter);
@@ -797,4 +803,70 @@ svg[viewBox='0 0 24 24'][data-slot='icon']:is(.size-5, .size-6, .size-nav-icon),
 
 section[data-setting-id] > [data-setting-highlight]::after {
   inset-block: calc(-1 * var(--spacing-app-inset));
+}
+
+[data-office-editor] :is(.de-bar, .de-zoom, .de-present-btn) {
+  display: none;
+}
+[data-office-editor] .de-root {
+  isolation: auto;
+  --de-accent-ink: #ffffff;
+}
+[data-office-editor] .de-ebar-host {
+  @apply glass rounded-pill mb-2 px-1;
+  border: none;
+  z-index: var(--z-index-sticky);
+}
+[data-office-editor] .de-ebar {
+  @apply rounded-pill px-1 py-0.5;
+  border: none;
+}
+[data-office-editor] :is(.de-tb, .de-dd, .de-tab) {
+  @apply rounded-pill;
+}
+[data-office-editor] .de-body {
+  @apply rounded-card;
+  border: 1px solid var(--line);
+}
+[data-office-editor] .de-fx {
+  @apply glass rounded-pill mb-2;
+  border: none;
+}
+[data-office-editor] .de-tab-bar {
+  @apply rounded-card mt-2;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+}
+[data-office-editor] .de-thumbs,
+[data-office-editor] .de-outline {
+  border-color: var(--line);
+  background: var(--surface);
+}
+[data-office-editor] :is(.de-dd-pop, .de-tb-pop) {
+  background: var(--glass-thick);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
+  backdrop-filter: var(--glass-filter);
+}
+[data-office-editor] .de-dd-opt {
+  border-radius: var(--radius-control);
+  margin-inline: 4px;
+}
+[data-office-editor] .de-ctx {
+  z-index: var(--z-index-popover);
+  background: var(--glass-thick);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
+  backdrop-filter: var(--glass-filter);
+}
+[data-office-editor] .de-ctx button {
+  border-radius: var(--radius-control);
+  margin-inline: 4px;
+  width: calc(100% - 8px);
+}
+[data-office-editor] .de-dialog-back {
+  z-index: var(--z-index-overlay);
 }
