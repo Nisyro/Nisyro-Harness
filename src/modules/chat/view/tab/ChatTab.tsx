@@ -472,6 +472,7 @@ function ChatSessionView({
       aria-label={
         floating ? i18nT('chat.floating_dialogue', { value0: floatingTitle }) : i18nT('chat.chat')
       }
+      data-floating-chat={floating ? '' : undefined}
       data-prompt-menu-scope=""
       className={cn(
         'flex min-h-0 min-w-0 flex-col @container',
@@ -759,6 +760,7 @@ function ChatSessionView({
       {floating && floatingMode === 'minimized' && (
         <IconButton
           ref={bubbleRef}
+          data-floating-chat-toggle=""
           size="lg"
           className="absolute right-app bottom-3 z-drawer size-control-lg rounded-full bg-surface shadow-raised hover:bg-hover-strong in-data-wallpaper:glass-thick"
           aria-label={i18nT('chat.restore_floating_conversation')}

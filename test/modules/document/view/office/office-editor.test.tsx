@@ -6,7 +6,14 @@ import { readFileSync } from 'node:fs';
 import { strToU8, zipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { t } from '../../../../../src/core/protocol/i18n';
-import { word } from '../../../../../src/modules/document/view/office/xml';
+import {
+  all,
+  parse,
+  presentation,
+  rel,
+  word,
+} from '../../../../../src/modules/document/view/office/xml';
+import { openPackage } from '../../../../../src/modules/document/view/office/package';
 import { officeDrafts } from '../../../../../src/modules/document/view/office/registry';
 import { officeComponents } from '../../../../../src/modules/document/view/office/OfficeEngineUi';
 
@@ -28,6 +35,7 @@ const engineState = vi.hoisted(() => ({
     components?: unknown;
     onDirtyChange?: (dirty: boolean) => void;
     onSave?: (blob: Blob) => Promise<void>;
+    onLoad?: () => void;
   },
   formatCalls: [] as unknown[],
   setZoom: vi.fn(),
@@ -36,6 +44,8 @@ const engineState = vi.hoisted(() => ({
   undo: vi.fn(),
   redo: vi.fn(),
   present: vi.fn(),
+  gotoPage: vi.fn(),
+  page: null as { current: number; count: number } | null,
   zoom: { value: 1 as const, effective: 1 },
   currentFormat: {
     bold: true,
@@ -75,7 +85,7 @@ vi.mock('@p10node/office-engine', () => ({
       canUndo: false,
       canRedo: false,
       zoom: engineState.zoom,
-      page: null,
+      page: engineState.page,
       outline: {
         kind: 'headings',
         items: [{ id: 'h1', title: 'Section 1', level: 0, current: true }],
@@ -100,7 +110,7 @@ vi.mock('@p10node/office-engine', () => ({
     zoomIn: engineState.zoomIn,
     zoomOut: engineState.zoomOut,
     goto: vi.fn(),
-    gotoPage: vi.fn(),
+    gotoPage: engineState.gotoPage,
     present: engineState.present,
     format: (cmd: unknown) => engineState.formatCalls.push(cmd),
     print: vi.fn(),
@@ -161,6 +171,8 @@ beforeEach(() => {
   engineState.undo.mockReset();
   engineState.redo.mockReset();
   engineState.present.mockReset();
+  engineState.gotoPage.mockReset();
+  engineState.page = null;
   engineState.zoom = { value: 1, effective: 1 };
   client.readOffice.mockResolvedValue({ revision: 'r1', bytes: doc('Hello Office') });
   client.saveOffice.mockResolvedValue('r2');
@@ -548,6 +560,81 @@ it('shows the Slide Size button for pptx and opens SlideSizeDialog', async () =>
     const dialog = document.querySelector('[data-slot="dialog-content"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.textContent).toContain(t('document.office_slide_size'));
+  } finally {
+    await pptx.cleanup();
+  }
+});
+
+it('reorders pptx slides on thumbnail pointer drag and ignores simple clicks', async () => {
+  const deck = zipSync({
+    '[Content_Types].xml': strToU8('<Types/>'),
+    'ppt/presentation.xml': strToU8(
+      `<p:presentation xmlns:p="${presentation}" xmlns:r="${rel}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst></p:presentation>`,
+    ),
+    'ppt/_rels/presentation.xml.rels': strToU8(
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="slides/slide1.xml"/><Relationship Id="rId2" Target="slides/slide2.xml"/><Relationship Id="rId3" Target="slides/slide3.xml"/></Relationships>`,
+    ),
+    'ppt/slides/slide1.xml': strToU8(`<p:sld xmlns:p="${presentation}"/>`),
+    'ppt/slides/slide2.xml': strToU8(`<p:sld xmlns:p="${presentation}"/>`),
+    'ppt/slides/slide3.xml': strToU8(`<p:sld xmlns:p="${presentation}"/>`),
+  });
+  client.readOffice.mockResolvedValueOnce({ revision: 'r-deck', bytes: deck });
+  client.saveOffice.mockClear();
+  engineState.page = { current: 1, count: 3 };
+  const onEdit = vi.fn();
+  const pptx = await mountEditor(vi.fn(), onEdit, 'pptx');
+  try {
+    const body = pptx.container.querySelector<HTMLElement>('.de-body')!;
+    const thumbs = document.createElement('div');
+    thumbs.className = 'de-thumbs';
+    const list = document.createElement('div');
+    for (let i = 0; i < 3; i++) {
+      const thumb = document.createElement('div');
+      thumb.className = 'de-thumb';
+      thumb.style.top = `${10 + i * 100}px`;
+      const num = document.createElement('span');
+      num.className = 'de-thumb-n';
+      num.textContent = String(i + 1);
+      thumb.append(num);
+      list.append(thumb);
+    }
+    thumbs.append(list);
+    body.prepend(thumbs);
+    vi.spyOn(thumbs, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 188, 500));
+    const thumb1 = thumbs.querySelectorAll<HTMLElement>('.de-thumb')[0]!;
+
+    await act(async () => {
+      thumb1.dispatchEvent(
+        new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 30, bubbles: true }),
+      );
+      window.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientX: 60, clientY: 30 }));
+    });
+    expect(client.saveOffice).not.toHaveBeenCalled();
+
+    await act(async () => {
+      thumb1.dispatchEvent(
+        new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 30, bubbles: true }),
+      );
+      window.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientX: 60, clientY: 310 }));
+      expect(thumbs.querySelector('.de-thumb-drop-line')).not.toBeNull();
+      window.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientX: 60, clientY: 310 }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(thumbs.querySelector('.de-thumb-drop-line')).toBeNull();
+    expect(client.saveOffice).toHaveBeenCalledOnce();
+    const saved = client.saveOffice.mock.calls[0]![0] as { bytes: Uint8Array };
+    const { parts } = openPackage(saved.bytes, 'pptx');
+    const docXml = parse(parts, 'ppt/presentation.xml');
+    expect(all(docXml, presentation, 'sldId').map((node) => node.getAttribute('id'))).toEqual([
+      '257',
+      '258',
+      '256',
+    ]);
+    expect(onEdit).toHaveBeenCalledOnce();
+    await act(async () => {
+      engineState.props?.onLoad?.();
+    });
   } finally {
     await pptx.cleanup();
   }

@@ -33,6 +33,7 @@ import { OfficeSelectionToolbar } from './OfficeSelectionToolbar';
 import { officeDrafts } from './registry';
 import { OfficeDraft } from './draft';
 import { applySlideSize, readSlideSize, type SlideSizeInfo } from './slide-size';
+import { reorderSlides } from './slide-order';
 import { SlideSizeDialog } from './SlideSizeDialog';
 
 const officeTokens: ThemeTokens = {
@@ -94,6 +95,37 @@ const selectionToolbarZone = '[data-office-selection-toolbar], [data-radix-poppe
 
 const clampedPopup =
   '.de-tb-pop, .de-dd-pop, .de-size-pop, .de-ctx, .de-filtercard, .de-listcard, .de-linkcard, .de-fassist-at';
+
+const thumbDragThreshold = 5;
+const thumbAutoScrollEdge = 36;
+
+function measureThumbLayout(thumbs: HTMLElement, active: HTMLElement, fromIndex: number) {
+  const items = Array.from(thumbs.querySelectorAll<HTMLElement>('.de-thumb'));
+  let stride = 0;
+  for (let i = 1; i < items.length; i++) {
+    const prevTop = parseFloat(items[i - 1]!.style.top);
+    const nextTop = parseFloat(items[i]!.style.top);
+    const prevIdx = Number(items[i - 1]!.querySelector('.de-thumb-n')?.textContent?.trim()) - 1;
+    const nextIdx = Number(items[i]!.querySelector('.de-thumb-n')?.textContent?.trim()) - 1;
+    if (
+      Number.isFinite(prevTop) &&
+      Number.isFinite(nextTop) &&
+      Number.isInteger(prevIdx) &&
+      Number.isInteger(nextIdx) &&
+      nextIdx > prevIdx
+    ) {
+      stride = (nextTop - prevTop) / (nextIdx - prevIdx);
+      break;
+    }
+  }
+  if (!(stride > 0)) {
+    const height = active.getBoundingClientRect().height;
+    stride = height > 0 ? height + 14 : 94;
+  }
+  const activeTop = parseFloat(active.style.top);
+  const topOffset = Number.isFinite(activeTop) ? activeTop - fromIndex * stride : 10;
+  return { stride, topOffset };
+}
 
 type OfficeSelection = { text: string; rect: DOMRect; boundary: HTMLElement };
 
@@ -213,6 +245,9 @@ export default function OfficeEditor({
   const selectingRef = useRef(false);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const colorInputRef = useRef<HTMLInputElement | null>(null);
+  const onEditRef = useRef(onEdit);
+  const pendingSlideRef = useRef<number | null>(null);
+  const pendingSubRef = useRef<(() => void) | null>(null);
   const [selection, setSelection] = useState<OfficeSelection | null>(null);
   const [colorPickerInitial, setColorPickerInitial] = useState<string | null>(null);
   const [slideSize, setSlideSize] = useState<SlideSizeInfo | null>(null);
@@ -331,6 +366,136 @@ export default function OfficeEditor({
       colorInputRef.current = nativeInput;
       setColorPickerInitial(initial);
     };
+    let abortThumbDrag: (() => void) | null = null;
+    let clickGuardTimer = 0;
+    const onThumbPointerDown = (event: PointerEvent) => {
+      if (format !== 'pptx' || event.button !== 0) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const thumb = target.closest<HTMLElement>('.de-thumbs .de-thumb');
+      const thumbs = thumb?.closest<HTMLElement>('.de-thumbs');
+      if (!thumb || !thumbs) return;
+      const { saving, incoming } = draft.store.getState();
+      if (saving || incoming) return;
+      const fromIndex = Number(thumb.querySelector('.de-thumb-n')?.textContent?.trim()) - 1;
+      const count = ctl.snapshot().page?.count ?? thumbs.querySelectorAll('.de-thumb').length;
+      if (!Number.isInteger(fromIndex) || fromIndex < 0 || count <= 1) return;
+      abortThumbDrag?.();
+      const { stride, topOffset } = measureThumbLayout(thumbs, thumb, fromIndex);
+      const startX = event.clientX;
+      const startY = event.clientY;
+      let dragging = false;
+      let slot = fromIndex;
+      let lastClientY = event.clientY;
+      let scrollRaf = 0;
+      let dropLine: HTMLDivElement | null = null;
+      const updateSlot = (clientY: number) => {
+        const thumbsRect = thumbs.getBoundingClientRect();
+        const contentY = clientY - thumbsRect.top + thumbs.scrollTop;
+        slot = Math.max(0, Math.min(count, Math.round((contentY - topOffset) / stride)));
+        if (!dropLine) return;
+        dropLine.style.top = `${Math.max(4, topOffset + slot * stride - 7)}px`;
+        dropLine.hidden = slot === fromIndex || slot === fromIndex + 1;
+      };
+      const tickScroll = () => {
+        scrollRaf = 0;
+        if (!dragging) return;
+        const rect = thumbs.getBoundingClientRect();
+        let delta = 0;
+        if (lastClientY < rect.top + thumbAutoScrollEdge) {
+          delta = -Math.ceil(
+            ((rect.top + thumbAutoScrollEdge - lastClientY) / thumbAutoScrollEdge) * 10,
+          );
+        } else if (lastClientY > rect.bottom - thumbAutoScrollEdge) {
+          delta = Math.ceil(
+            ((lastClientY - (rect.bottom - thumbAutoScrollEdge)) / thumbAutoScrollEdge) * 10,
+          );
+        }
+        if (delta !== 0) {
+          const prev = thumbs.scrollTop;
+          thumbs.scrollTop += delta;
+          if (thumbs.scrollTop !== prev) updateSlot(lastClientY);
+          scrollRaf = requestAnimationFrame(tickScroll);
+        }
+      };
+      const cleanupDrag = () => {
+        if (scrollRaf) cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+        dropLine?.remove();
+        dropLine = null;
+        delete thumb.dataset.thumbDragging;
+        delete document.documentElement.dataset.officeThumbDragging;
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+        window.removeEventListener('keydown', onKeyDown, true);
+        abortThumbDrag = null;
+      };
+      const suppressClick = (clickEvent: MouseEvent) => {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+      };
+      const onMove = (moveEvent: PointerEvent) => {
+        lastClientY = moveEvent.clientY;
+        if (!dragging) {
+          if (
+            Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < thumbDragThreshold
+          ) {
+            return;
+          }
+          dragging = true;
+          document.documentElement.dataset.officeThumbDragging = '';
+          thumb.dataset.thumbDragging = 'true';
+          dropLine = document.createElement('div');
+          dropLine.className = 'de-thumb-drop-line';
+          thumbs.append(dropLine);
+        }
+        moveEvent.preventDefault();
+        updateSlot(moveEvent.clientY);
+        if (!scrollRaf) scrollRaf = requestAnimationFrame(tickScroll);
+      };
+      const onCancel = () => cleanupDrag();
+      const onKeyDown = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key === 'Escape') {
+          keyEvent.preventDefault();
+          keyEvent.stopPropagation();
+          cleanupDrag();
+        }
+      };
+      const onUp = () => {
+        const wasDragging = dragging;
+        const targetSlot = slot;
+        cleanupDrag();
+        if (!wasDragging) return;
+        node.addEventListener('click', suppressClick, { capture: true, once: true });
+        clearTimeout(clickGuardTimer);
+        clickGuardTimer = window.setTimeout(() => {
+          node.removeEventListener('click', suppressClick, true);
+        }, 0);
+        const toIndex =
+          targetSlot === fromIndex || targetSlot === fromIndex + 1
+            ? fromIndex
+            : targetSlot < fromIndex
+              ? targetSlot
+              : targetSlot - 1;
+        if (toIndex === fromIndex) return;
+        pendingSlideRef.current = toIndex + 1;
+        void draft
+          .transform((bytes) => reorderSlides(bytes, fromIndex, toIndex))
+          .then((ok) => {
+            if (!ok) {
+              pendingSlideRef.current = null;
+              return;
+            }
+            onEditRef.current();
+          });
+      };
+      abortThumbDrag = cleanupDrag;
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
+      window.addEventListener('keydown', onKeyDown, true);
+    };
     let clampFrame = 0;
     const scheduleClamp = () => {
       clampPopups(node);
@@ -343,6 +508,7 @@ export default function OfficeEditor({
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(node);
     node.addEventListener('click', onColorAddClick, true);
+    node.addEventListener('pointerdown', onThumbPointerDown, true);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('contextmenu', onContextMenu, true);
     document.addEventListener('focusin', onFocusIn);
@@ -353,10 +519,15 @@ export default function OfficeEditor({
     document.addEventListener('pointerup', onPointerEnd);
     document.addEventListener('pointercancel', onPointerEnd);
     return () => {
+      abortThumbDrag?.();
+      clearTimeout(clickGuardTimer);
+      pendingSubRef.current?.();
+      pendingSubRef.current = null;
       cancelAnimationFrame(clampFrame);
       observer.disconnect();
       resizeObserver.disconnect();
       node.removeEventListener('click', onColorAddClick, true);
+      node.removeEventListener('pointerdown', onThumbPointerDown, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('contextmenu', onContextMenu, true);
       document.removeEventListener('focusin', onFocusIn);
@@ -640,6 +811,9 @@ export default function OfficeEditor({
           inert={!!state.incoming}
           onInputCapture={draft.schedule}
           onKeyDownCapture={draft.schedule}
+          onPointerDownCapture={() => {
+            onEditRef.current = onEdit;
+          }}
         >
           <DocViewer
             src={state.source}
@@ -652,6 +826,30 @@ export default function OfficeEditor({
             fileMenu={false}
             controller={ctl}
             components={officeComponents}
+            onLoad={() => {
+              const target = pendingSlideRef.current;
+              if (target === null) return;
+              pendingSlideRef.current = null;
+              pendingSubRef.current?.();
+              let done = false;
+              const tryGo = () => {
+                if (done) return false;
+                const snapshot = ctl.snapshot();
+                if (snapshot.loading || (snapshot.page?.count ?? 0) < target) return false;
+                done = true;
+                unsubscribe();
+                pendingSubRef.current = null;
+                requestAnimationFrame(() => ctl.gotoPage(target));
+                return true;
+              };
+              const unsubscribe = ctl.subscribe(tryGo);
+              pendingSubRef.current = unsubscribe;
+              if (!tryGo()) {
+                requestAnimationFrame(() => {
+                  tryGo();
+                });
+              }
+            }}
             onDirtyChange={(dirty) => {
               if (dirty) onEdit();
               draft.changed(dirty);
