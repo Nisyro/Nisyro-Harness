@@ -1,5 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  accessSync,
+  closeSync,
+  constants,
+  fsyncSync,
+  openSync,
   lstatSync,
   readFileSync,
   renameSync,
@@ -31,6 +36,7 @@ function inspect(path: string, format: OfficeZipKind) {
   )
     throw new Error(t('document.office_readonly'));
   if (stats.size > 32 * 1024 * 1024) throw new Error(t('document.office_limit'));
+  accessSync(path, constants.W_OK);
   return stats;
 }
 
@@ -63,8 +69,14 @@ export function saveWorkspaceOffice(
   const result = userFileWrite([path], () => {
     let staged = false;
     try {
-      writeFileSync(temporary, bytes, { mode, flag: 'wx', flush: true });
+      const fd = openSync(temporary, 'wx', mode);
       staged = true;
+      try {
+        writeFileSync(fd, bytes);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
       inspect(path, format);
       if (digest(readFileSync(path)) !== revision) return null;
       renameSync(temporary, path);
