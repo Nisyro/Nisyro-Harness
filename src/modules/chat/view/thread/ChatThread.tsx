@@ -521,6 +521,7 @@ function AssistantMessage({
   message,
   foldedTrace,
   live,
+  continued,
   lastReply,
   followedByTaskNotice,
   turnEnd,
@@ -535,6 +536,7 @@ function AssistantMessage({
   message: ThreadMessage;
   foldedTrace: ReplyTraceData | null | undefined;
   live: boolean;
+  continued: boolean;
   lastReply: boolean;
   followedByTaskNotice: boolean;
   turnEnd: boolean;
@@ -635,6 +637,7 @@ function AssistantMessage({
           <ReplyTrace
             key={foldedTrace ? 'continued' : live ? 'live' : message.startedAt}
             live={live}
+            continued={continued && !complete}
             complete={complete}
             parts={parts}
             startedAt={message.startedAt}
@@ -847,6 +850,10 @@ export function ChatThread({
       !message.compacted &&
       !message.localCommand,
   );
+  const lastTurnIndex = Math.max(
+    lastReplyIndex,
+    messages.findLastIndex((message) => message.role === 'user' && !message.localCommand),
+  );
 
   const anchorKey = `${chat.sessionId}:${lastInput}:${replyStartedAt ?? ''}`;
   const observeScroll = (content: HTMLDivElement | null) => {
@@ -983,6 +990,7 @@ export function ChatThread({
                       : undefined
                   }
                   live={streaming && index === messages.length - 1 && !message.localCommand}
+                  continued={index < lastTurnIndex && !message.task}
                   lastReply={index === lastReplyIndex}
                   turnEnd={message.turnId !== undefined && turnEnds.get(message.turnId) === index}
                   message={message}

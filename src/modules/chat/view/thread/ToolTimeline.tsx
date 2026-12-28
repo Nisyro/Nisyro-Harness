@@ -449,6 +449,7 @@ function traceText(text: string): string {
 export function ReplyTrace({
   parts,
   live,
+  continued = false,
   complete = !live,
   startedAt,
   durationMs,
@@ -456,6 +457,7 @@ export function ReplyTrace({
 }: {
   parts: ChatParts;
   live: boolean;
+  continued?: boolean;
   complete?: boolean;
   startedAt?: number;
   durationMs: number;
@@ -488,7 +490,7 @@ export function ReplyTrace({
       </div>
     );
   };
-  if (!live)
+  if (!live && !continued)
     return (
       <ReplyTraceSection
         blocks={blocks}
@@ -532,6 +534,11 @@ export function ReplyTrace({
       }
     }
   }
+  const remaining = blocks.slice(firstBlock);
+  const finishedAt =
+    startedAt !== undefined && durationMs > 0
+      ? Math.max(sectionFinishedAt ?? 0, startedAt + durationMs)
+      : sectionFinishedAt;
   return (
     <>
       {sections.length > liveSectionLimit && (
@@ -544,13 +551,21 @@ export function ReplyTrace({
         </TraceDisclosure>
       )}
       {sections.slice(-liveSectionLimit)}
-      <ReplyTraceSection
-        key={`running:${firstBlock}`}
-        blocks={blocks.slice(firstBlock)}
-        live
-        startedAt={sectionStartedAt}
-        renderReply={renderReply}
-      />
+      {(live || remaining.length > 0) && (
+        <ReplyTraceSection
+          key={`running:${firstBlock}`}
+          blocks={remaining}
+          live={live}
+          foldAll={!live}
+          startedAt={sectionStartedAt}
+          durationMs={
+            sectionStartedAt !== undefined && finishedAt !== undefined
+              ? Math.max(0, finishedAt - sectionStartedAt)
+              : 0
+          }
+          renderReply={renderReply}
+        />
+      )}
     </>
   );
 }
@@ -560,6 +575,7 @@ function ReplyTraceSection({
   durationMs = 0,
   live = false,
   complete = !live,
+  foldAll = false,
   startedAt,
   renderReply,
 }: {
@@ -567,6 +583,7 @@ function ReplyTraceSection({
   durationMs?: number;
   live?: boolean;
   complete?: boolean;
+  foldAll?: boolean;
   startedAt?: number;
   renderReply: (text: string, key: number) => ReactNode;
 }) {
@@ -607,7 +624,8 @@ function ReplyTraceSection({
 
     return <ChatToolGroup live={blockLive} results={part.results} />;
   };
-  const foldable = complete && blocks.length > 1 && blocks[lastIndex]!.part.type === 'text';
+  const foldable =
+    foldAll || (complete && blocks.length > 1 && blocks[lastIndex]!.part.type === 'text');
   const duration = durationMs > 0 ? formatDuration(durationMs) : null;
   const hasTools = blocks.some(({ part }) => part.type === 'tools' || part.type === 'task');
   const foldLabel = duration
@@ -625,6 +643,7 @@ function ReplyTraceSection({
         reply: block.part.type === 'text',
       }))}
       foldLabel={foldable ? foldLabel : undefined}
+      foldAll={foldAll}
       running={
         live
           ? {

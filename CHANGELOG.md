@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 运行中追加消息后，上方的推理和工具调用会逐段折叠为「思考了」或「处理了」，点击可展开，中间回复保持可见。
+
 ## 1.0.1 - 2026-12-27
 
 [版本说明 / Release notes](docs/releases/1.0.1.md) · [Windows x64 下载](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.1)
