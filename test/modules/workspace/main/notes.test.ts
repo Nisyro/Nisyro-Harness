@@ -1,4 +1,9 @@
 import Database from 'better-sqlite3';
+import { strToU8, zipSync } from 'fflate';
+import {
+  readWorkspaceOffice,
+  saveWorkspaceOffice,
+} from '../../../../src/modules/workspace/main/office-file';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
@@ -115,6 +120,34 @@ afterEach(() => {
 });
 
 describe('磁盘工作区', () => {
+  it('Office 写入检查内容版本、格式、附件和硬链接', () => {
+    const path = join(state.root, 'draft.docx');
+    const file = (text: string) =>
+      zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8(text) });
+    const original = file('<p>A</p>');
+    const next = file('<p>B</p>');
+    writeFileSync(path, original);
+    const { revision } = readWorkspaceOffice(path, 'docx');
+    expect(() => saveWorkspaceOffice(path, 'xlsx', revision, next)).toThrow();
+    expect(() => saveWorkspaceOffice(path, 'docx', revision, zipSync({}))).toThrow();
+    const saved = saveWorkspaceOffice(path, 'docx', revision, next);
+    expect(readWorkspaceOffice(path, 'docx')).toEqual({ revision: saved, bytes: next });
+    expect(saveWorkspaceOffice(path, 'docx', revision, original)).toBeNull();
+    expect(readFileSync(path)).toEqual(Buffer.from(next));
+    const upload = join(
+      state.root,
+      'Nisyro',
+      'chat-sessions',
+      crypto.randomUUID(),
+      'uploads',
+      'draft.docx',
+    );
+    mkdirSync(dirname(upload), { recursive: true });
+    writeFileSync(upload, original);
+    expect(() => saveWorkspaceOffice(upload, 'docx', revision, next)).toThrow();
+    linkSync(path, join(state.root, 'linked.docx'));
+    expect(() => saveWorkspaceOffice(path, 'docx', saved!, original)).toThrow();
+  });
   it('会话附件可预览，保存正文或插入图片都不能修改附件', async () => {
     const path = join(
       state.root,

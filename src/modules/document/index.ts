@@ -15,6 +15,8 @@ import { invalidateSessions } from '../../core/agent/session/run';
 import { implement } from '../../core/protocol/contract';
 import {
   readWorkspaceEntry,
+  readWorkspaceOffice,
+  saveWorkspaceOffice,
   readHtmlAsset,
   saveNoteImage,
   saveWorkspaceNote,
@@ -58,6 +60,9 @@ export const documentModule = defineModule({
       invalidateSessions();
     },
     read: readWorkspaceEntry,
+    readOffice: ({ id, format }) => readWorkspaceOffice(id, format),
+    saveOffice: ({ id, format, revision, bytes }) =>
+      saveWorkspaceOffice(id, format, revision, bytes),
     readHtmlAsset: ({ documentId, path }) => readHtmlAsset(documentId, path),
     saveNote: ({ id, text, revision, undoRedo }) => saveWorkspaceNote(id, text, revision, undoRedo),
     saveNoteImage: ({ id, name, bytes }) => saveNoteImage(id, name, bytes),

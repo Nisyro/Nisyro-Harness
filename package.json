@@ -73,6 +73,7 @@
     "better-sqlite3": "13.2.0",
     "cron-parser": "5.10.7",
     "electron-updater": "6.8.11",
+    "fflate": "0.8.3",
     "node-pty": "1.1.0",
     "rrule-temporal": "2.3.1",
     "yauzl": "3.4.0",

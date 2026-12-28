@@ -2174,6 +2174,10 @@ export const messages: Record<string, string> = {
   'document.level_5_heading': 'Heading 5',
   'document.level_6_headings': 'Heading 6',
   'document.link_address': 'Link address',
+  'document.office_readonly': 'This file can only be previewed.',
+  'document.office_limit': 'Editing is available for files up to 32 MB.',
+  'document.office_invalid':
+    'Cannot edit this file. Check the file format, size or protection settings.',
   'document.loading_documents': 'Loading documents…',
   'document.loading_form': 'Loading spreadsheet…',
   'document.loading_pdf': 'Loading PDF…',
