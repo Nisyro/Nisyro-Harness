@@ -110,6 +110,36 @@ export class OfficeDraft {
     if (this.store.getState().dirty) this.timer = setTimeout(() => void this.save(), 850);
   };
 
+  currentBytes = () => this.disk?.bytes;
+
+  transform = async (mutate: (bytes: Uint8Array) => Uint8Array): Promise<boolean> => {
+    if (this.store.getState().incoming) return false;
+    const saved = await this.save();
+    if (!saved || !this.disk) return false;
+    this.store.setState({ saving: true, error: undefined });
+    try {
+      const next = new Uint8Array(mutate(this.disk.bytes));
+      const revision = await documentClient.saveOffice({
+        id: this.id,
+        format: this.format,
+        revision: this.disk.revision,
+        bytes: next,
+      });
+      if (!revision) {
+        this.fail(new Error(t('workspace.the_file_has_been')));
+        return false;
+      }
+      this.reset({ bytes: next, revision });
+      return true;
+    } catch (error) {
+      this.fail(error);
+      return false;
+    } finally {
+      this.store.setState({ saving: false });
+      this.release();
+    }
+  };
+
   fail = (error: unknown) => this.store.setState({ error: errorMessage(error) });
 
   capture = async (blob: Blob) => {

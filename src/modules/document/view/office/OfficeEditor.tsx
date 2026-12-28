@@ -11,6 +11,7 @@ import { zhCn } from '@p10node/office-engine/locales/zh-cn';
 import '@p10node/office-engine/styles.css';
 import {
   ArrowPathIcon,
+  ArrowsPointingOutIcon,
   CheckIcon,
   ChatBubbleLeftEllipsisIcon,
   PresentationChartBarIcon,
@@ -18,6 +19,7 @@ import {
 import { getLocale, t } from '../../../../core/protocol/i18n';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { Button } from '../../../../ui/Button';
+import { ColorPickerDialog, normalizeHex, rgbToHex } from '../../../../ui/ColorPicker';
 import {
   DocumentToolbarButton as Tool,
   DocumentZoomControls,
@@ -30,6 +32,8 @@ import { officeComponents } from './OfficeEngineUi';
 import { OfficeSelectionToolbar } from './OfficeSelectionToolbar';
 import { officeDrafts } from './registry';
 import { OfficeDraft } from './draft';
+import { applySlideSize, readSlideSize, type SlideSizeInfo } from './slide-size';
+import { SlideSizeDialog } from './SlideSizeDialog';
 
 const officeTokens: ThemeTokens = {
   bg: 'transparent',
@@ -92,6 +96,19 @@ const clampedPopup =
   '.de-tb-pop, .de-dd-pop, .de-size-pop, .de-ctx, .de-filtercard, .de-listcard, .de-linkcard, .de-fassist-at';
 
 type OfficeSelection = { text: string; rect: DOMRect; boundary: HTMLElement };
+
+function cssColorToHex(value: string | undefined): string | null {
+  if (!value) return null;
+  const direct = normalizeHex(value);
+  if (direct) return direct;
+  const match = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(value.trim());
+  if (!match) return null;
+  return rgbToHex({
+    r: Number(match[1]),
+    g: Number(match[2]),
+    b: Number(match[3]),
+  });
+}
 
 function clampPopups(root: HTMLElement) {
   const rootRect = root.getBoundingClientRect();
@@ -195,7 +212,10 @@ export default function OfficeEditor({
   const dark = useSyncExternalStore(subscribeDark, isDark, () => false);
   const selectingRef = useRef(false);
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const colorInputRef = useRef<HTMLInputElement | null>(null);
   const [selection, setSelection] = useState<OfficeSelection | null>(null);
+  const [colorPickerInitial, setColorPickerInitial] = useState<string | null>(null);
+  const [slideSize, setSlideSize] = useState<SlideSizeInfo | null>(null);
   const query = useQuery({
     queryKey: ['office', id, url],
     queryFn: draft.refresh,
@@ -228,6 +248,15 @@ export default function OfficeEditor({
     void draft.save().then((saved) => {
       if (saved) onQuote?.(location, current?.text || fallback);
     });
+  };
+  const openSlideSize = () => {
+    const bytes = draft.currentBytes();
+    if (!bytes) return;
+    try {
+      setSlideSize(readSlideSize(bytes));
+    } catch (cause) {
+      draft.fail(cause);
+    }
   };
   const applyFormat = (cmd: FormatCommand) => {
     ctl.format(cmd);
@@ -285,6 +314,23 @@ export default function OfficeEditor({
       const next = Math.min(3, Math.max(0.25, zoom.effective * wheelZoomFactor(event)));
       ctl.setZoom(Math.round(next * 100) / 100);
     };
+    const onColorAddClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('.de-tb-add')) return;
+      const wrap = target.closest('.de-tb-color');
+      const nativeInput = wrap?.querySelector<HTMLInputElement>('input.de-tb-native');
+      if (!nativeInput) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const initial =
+        cssColorToHex(wrap?.querySelector<HTMLElement>('.de-tb-grid button.on')?.title) ??
+        cssColorToHex(wrap?.querySelector<HTMLElement>('.de-tb-swatch')?.style.backgroundColor) ??
+        cssColorToHex(nativeInput.value) ??
+        '#1e6ef4';
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      colorInputRef.current = nativeInput;
+      setColorPickerInitial(initial);
+    };
     let clampFrame = 0;
     const scheduleClamp = () => {
       clampPopups(node);
@@ -296,6 +342,7 @@ export default function OfficeEditor({
     observer.observe(node, { childList: true, subtree: true });
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(node);
+    node.addEventListener('click', onColorAddClick, true);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('contextmenu', onContextMenu, true);
     document.addEventListener('focusin', onFocusIn);
@@ -309,6 +356,7 @@ export default function OfficeEditor({
       cancelAnimationFrame(clampFrame);
       observer.disconnect();
       resizeObserver.disconnect();
+      node.removeEventListener('click', onColorAddClick, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('contextmenu', onContextMenu, true);
       document.removeEventListener('focusin', onFocusIn);
@@ -514,9 +562,18 @@ export default function OfficeEditor({
             </div>
           )}
           {format === 'pptx' && (
-            <Tool label={t('document.office_present')} onClick={ctl.present}>
-              <PresentationChartBarIcon />
-            </Tool>
+            <>
+              <Tool
+                label={t('document.office_slide_size')}
+                disabled={state.saving || !!state.incoming}
+                onClick={openSlideSize}
+              >
+                <ArrowsPointingOutIcon />
+              </Tool>
+              <Tool label={t('document.office_present')} onClick={ctl.present}>
+                <PresentationChartBarIcon />
+              </Tool>
+            </>
           )}
           {onQuote && (
             <Tool
@@ -634,6 +691,45 @@ export default function OfficeEditor({
                 }
               : undefined
           }
+        />
+      )}
+      {colorPickerInitial && (
+        <ColorPickerDialog
+          open
+          value={colorPickerInitial}
+          onOpenChange={(open) => {
+            if (!open) {
+              colorInputRef.current = null;
+              setColorPickerInitial(null);
+            }
+          }}
+          onApply={(hex) => {
+            const target = colorInputRef.current;
+            colorInputRef.current = null;
+            setColorPickerInitial(null);
+            if (!target) return;
+            target.value = hex;
+            target.dispatchEvent(new Event('change', { bubbles: true }));
+          }}
+        />
+      )}
+      {slideSize && (
+        <SlideSizeDialog
+          open
+          busy={state.saving}
+          initial={slideSize}
+          onOpenChange={(open) => {
+            if (!open) setSlideSize(null);
+          }}
+          onApply={(widthCm, heightCm, preset) => {
+            void draft
+              .transform((bytes) => applySlideSize(bytes, widthCm, heightCm, preset))
+              .then((ok) => {
+                if (!ok) return;
+                onEdit();
+                setSlideSize(null);
+              });
+          }}
         />
       )}
     </div>

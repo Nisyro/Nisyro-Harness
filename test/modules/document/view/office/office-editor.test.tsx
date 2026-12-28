@@ -484,3 +484,71 @@ it('clamps overflowing toolbar popups and context menus off the editor edges', a
     await cleanup();
   }
 });
+
+it('intercepts native color picker buttons with Nisyro ColorPickerDialog', async () => {
+  const { container, cleanup } = await mountEditor();
+  try {
+    const ebarHost = container.querySelector<HTMLElement>('.de-ebar-host')!;
+    const colorWrap = document.createElement('span');
+    colorWrap.className = 'de-tb-color';
+    const nativeInput = document.createElement('input');
+    nativeInput.type = 'color';
+    nativeInput.className = 'de-tb-native';
+    nativeInput.value = '#112233';
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'de-tb-add';
+    colorWrap.append(nativeInput, addBtn);
+    ebarHost.append(colorWrap);
+
+    const onChange = vi.fn();
+    nativeInput.addEventListener('change', onChange);
+
+    await act(async () => {
+      addBtn.click();
+    });
+
+    const dialog = document.querySelector('[data-slot="dialog-content"]')!;
+    expect(dialog).not.toBeNull();
+    const hexInput = dialog.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('ui.hex_color')}"]`,
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+        hexInput,
+        '#336699',
+      );
+      hexInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const applyBtn = Array.from(dialog.querySelectorAll('button')).find(
+      (button) => button.textContent === t('ui.apply'),
+    )!;
+    await act(async () => applyBtn.click());
+
+    expect(nativeInput.value).toBe('#336699');
+    expect(onChange).toHaveBeenCalledOnce();
+  } finally {
+    await cleanup();
+  }
+});
+
+it('shows the Slide Size button for pptx and opens SlideSizeDialog', async () => {
+  const rawPptx = readFileSync('src/modules/document/main/templates/welcome-pptx.base64', 'utf8');
+  client.readOffice.mockResolvedValueOnce({
+    revision: 'r-pptx',
+    bytes: new Uint8Array(Buffer.from(rawPptx, 'base64')),
+  });
+  const pptx = await mountEditor(vi.fn(), vi.fn(), 'pptx');
+  try {
+    const sizeBtn = pptx.container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${t('document.office_slide_size')}"]`,
+    )!;
+    expect(sizeBtn).not.toBeNull();
+    await act(async () => sizeBtn.click());
+    const dialog = document.querySelector('[data-slot="dialog-content"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.textContent).toContain(t('document.office_slide_size'));
+  } finally {
+    await pptx.cleanup();
+  }
+});
