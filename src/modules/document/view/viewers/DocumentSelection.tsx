@@ -75,7 +75,7 @@ export function documentRegionLocation(root: HTMLElement, region: Rect): string 
           value1: page.matches('.xl-paper') ? i18nT('document.page_2', { value0: index + 1 }) : '',
         })
       : page.matches('.pl-slide')
-        ? i18nT('document.slides', { value0: index + 1 })
+        ? i18nT('document.slides', { value0: page.dataset.pageNumber ?? index + 1 })
         : i18nT('document.page', { value0: page.dataset.pageNumber ?? index + 1 });
     const percent = (value: number, size: number) => Math.round((value / size) * 100);
     return [

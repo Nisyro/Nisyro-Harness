@@ -33,7 +33,14 @@ import { t } from '../../../core/protocol/i18n';
 
 const groupId = 'library';
 
-export function LibraryDocument({ path, sessionId, onOpen, onClose, title }: LibraryFileProps) {
+export function LibraryDocument({
+  path,
+  sessionId,
+  onOpen,
+  onClose,
+  title,
+  newFile,
+}: LibraryFileProps) {
   const queryClient = useQueryClient();
   const directory = useWorkspaceStore((state) => state.workspace.directory);
   const bindings = useShortcuts((state) => state.bindings);
@@ -82,7 +89,7 @@ export function LibraryDocument({ path, sessionId, onOpen, onClose, title }: Lib
   return (
     <ChatTabSourceProvider source={chatSource}>
       <ReviewHostProvider host={workbench}>
-        <DocumentHostProvider host={{ ...documentHost, onClose, title }}>
+        <DocumentHostProvider host={{ ...documentHost, onClose, title, editOfficeOnOpen: newFile }}>
           <div
             ref={(element) => {
               if (!element) return;
@@ -94,14 +101,12 @@ export function LibraryDocument({ path, sessionId, onOpen, onClose, title }: Lib
                 if (paths.some((changed) => comparable(changed) === comparable(path)))
                   void queryClient.invalidateQueries({ queryKey: ['preview', tabId] });
               };
-              const stopFile = onWorkspaceEvent('fileContentsChanged', refreshFile);
               const stopEntries = onWorkspaceEvent('changed', refreshFile);
               const stopSession = onAgentEvent('session-update', ({ chat }) => {
                 if (chat.sessionId === sessionId && !chat.running)
                   void queryClient.invalidateQueries({ queryKey: ['preview', tabId] });
               });
               return () => {
-                stopFile();
                 stopEntries();
                 stopSession();
               };

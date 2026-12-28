@@ -20,14 +20,15 @@ const templates: Record<OfficeDocumentFormat, { name: string; content: string }>
 
 export async function createOfficeDocument({
   format,
+  manual,
 }: {
   format: OfficeDocumentFormat;
-}): Promise<{ sessionId: string; path: string }> {
-  if (
-    !listGlobalSkills().some(
-      (skill) => skill.name === format && skill.origin === 'builtin' && skill.enabled,
-    )
-  )
+  manual?: boolean;
+}) {
+  const skillEnabled = listGlobalSkills().some(
+    (skill) => skill.name === format && skill.origin === 'builtin' && skill.enabled,
+  );
+  if (!manual && !skillEnabled)
     throw new Error(i18nT('document.please_first_install_the', { value0: format }));
   const template = templates[format];
   const name = i18nT(template.name);
@@ -40,7 +41,7 @@ export async function createOfficeDocument({
       'workspace',
     );
     emit(workspaceContract, 'changed', [path]);
-    return { sessionId, path };
+    return { sessionId, path, skillEnabled };
   } catch (error) {
     await deleteSession(sessionId);
     throw error;

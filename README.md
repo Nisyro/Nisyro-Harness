@@ -120,6 +120,8 @@ Type `/` to see what’s available in the current chat. Reviews need a Git repos
 ### Documents and library
 
 - **Write and revise.** Select Save as note on a reply and keep editing it in Markdown. Switch to source mode, insert local images, or edit tables and checklists.
+- **Edit Office files locally.** Open a writable `.docx`, `.xlsx` or `.pptx` up to 32 MB and select **Edit Office file**. Edit paragraphs and text formatting, paste cells, enter formulas or reorder slides. Check the live preview as you work. Changes save automatically to the original file. Press Ctrl+S or Cmd+S to save immediately. Excel recalculates formulas when it opens the workbook.
+- **Work with the agent.** Select a paragraph or cell and use the chat bubble to add it to your draft message. The editor watches for changes on disk and merges independent edits. If both versions changed the same location, review them before saving. When a location has moved, copy your text before reloading. Chat uploads and remote Office files remain read-only.
 - **Discuss one chart.** Select a region in a PDF preview and send the cropped image with a question: “Does the total in this chart agree with the last row of the table? Show the arithmetic.” Choose a model that accepts images.
 - **Preview or parse.** On Windows with Microsoft PowerPoint installed, export a `.pptx` to PDF for preview. If you ask the agent to extract content from a PDF or Office document with MinerU, first check that you can share the original with that service.
 - **Find earlier work.** Filter the Library by source to find notes, uploads, and files generated in chats. Global search finds projects, chats, and settings. Revisit archived conversations under Settings → Archived conversations.

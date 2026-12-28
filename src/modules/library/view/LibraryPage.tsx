@@ -70,6 +70,7 @@ import { NameDialog, type NameRequest } from './NameDialog';
 import { useLibraryPreferences, type LibraryLayout } from './preferences';
 
 export interface LibraryFileProps {
+  newFile?: boolean;
   title?: ReactNode;
   path: string;
   sessionId: string;
@@ -258,13 +259,15 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
     },
   });
   const office = useMutation({
-    mutationFn: (format: OfficeDocumentFormat) => documentClient.createOffice({ format }),
+    mutationFn: (format: OfficeDocumentFormat) =>
+      documentClient.createOffice({ format, manual: true }),
     networkMode: 'always',
-    onSuccess: ({ path, sessionId }, format) => {
-      useChatDrafts.getState().update(sessionId, {
-        prompt: `${CHAT_TOKEN_CHARACTER} `,
-        tokens: [{ at: 0, token: { kind: 'skill', name: format, origin: 'builtin' } }],
-      });
+    onSuccess: ({ path, sessionId, skillEnabled }, format) => {
+      if (skillEnabled)
+        useChatDrafts.getState().update(sessionId, {
+          prompt: `${CHAT_TOKEN_CHARACTER} `,
+          tokens: [{ at: 0, token: { kind: 'skill', name: format, origin: 'builtin' } }],
+        });
       void refreshLibrary(queryClient);
       setOpened({ path, sessionId, newFile: true });
     },
@@ -442,6 +445,7 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
             </div>
           )}
           <host.File
+            newFile={opened.newFile}
             title={
               <LibraryFileMenu
                 key={opened.path}

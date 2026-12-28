@@ -1,5 +1,9 @@
 import { t as i18nT } from '../../../../core/protocol/i18n';
-import { lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react';
+import { PencilSquareIcon, EyeIcon } from '@heroicons/react/24/outline';
+import { DocumentToolbarButton } from '../../../../ui/DocumentToolbar';
+import { officeDrafts } from '../office/registry';
+import type { QuoteDocumentSelection } from './DocumentHost';
 import type { DocumentFind } from '../../../../ui/DocumentToolbar';
 import type { TabId } from '../../../../core/protocol/workbench';
 import { FileActions } from './FileActions';
@@ -11,9 +15,10 @@ import { parseDocumentTabId } from './tab-id';
 import { ImagePreview } from '../viewers/ImagePreview';
 import { OfficePreview } from '../viewers/OfficePreview';
 import { DocumentSelection } from '../viewers/DocumentSelection';
-import { useWorkspaceStore } from '../../../workspace/view';
+import { onWorkspaceEvent, useWorkspaceStore } from '../../../workspace/view';
 import { parseRemoteNodeId } from '../../../workspace/contract';
 
+const OfficeEditor = lazy(() => import('../office/OfficeEditor'));
 const PdfReader = lazy(() =>
   import('../viewers/PdfReader').then((module) => ({ default: module.PdfReader })),
 );
@@ -40,17 +45,43 @@ export function ViewerSurface({
     (state) => state.workspace.entries.find((entry) => entry.id === entryId)?.path ?? entryId,
   );
   const locked = useDocumentLocked(entryId);
+  const [editing, setEditing] = useState(
+    () => !!host.editOfficeOnOpen || (!!entryId && !!officeDrafts.get(entryId)?.pending()),
+  );
   const scrollKey = `${tabId}:${groupId}`;
   const initialScroll = () => documentScrollOf(scrollKey);
   const onScroll = (top: number) => rememberDocumentScroll(scrollKey, top);
   const watchDisk = (element: HTMLElement | null) => {
-    if (!element || !doc.watchesDisk) return;
+    if (!element || (!doc.watchesDisk && !localOffice)) return;
     window.addEventListener('focus', onRefresh);
-    return () => window.removeEventListener('focus', onRefresh);
+    const comparable = (path: string) =>
+      /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? path.replaceAll('\\', '/').toLowerCase() : path;
+    const stop =
+      localOffice && entryPath && window.nisyro
+        ? onWorkspaceEvent('fileContentsChanged', (paths) => {
+            if (paths.some((path) => comparable(path) === comparable(entryPath))) onRefresh();
+          })
+        : undefined;
+    return () => {
+      window.removeEventListener('focus', onRefresh);
+      stop?.();
+    };
   };
 
   const { content } = doc;
   const branch = content.format;
+  const office = branch === 'docx' || branch === 'pptx' || branch === 'xlsx';
+  const localOffice = office && !!entryId && !parseRemoteNodeId(entryId) && !!content.previewUrl;
+  const editable = localOffice && !locked && !content.readOnly;
+  const editMode = editable && editing;
+  const toggle = async () => {
+    if (!entryId) return;
+    const draft = officeDrafts.get(entryId);
+    if (editMode && draft && !(await draft.save())) return;
+    if (!editMode) host.keepDocument?.(entryId);
+    else onRefresh();
+    setEditing(!editing);
+  };
   const exported = content.office?.export;
   const bytes = content.bytes;
   const onOfficeRefresh = () => {
@@ -63,7 +94,21 @@ export function ViewerSurface({
       entryId={entryId}
       find={find}
       controls={controls}
-      actions={entryId ? <FileActions entryId={entryId} /> : undefined}
+      actions={
+        entryId ? (
+          <>
+            {editable && (
+              <DocumentToolbarButton
+                label={editMode ? i18nT('document.office_view') : i18nT('document.office_edit')}
+                onClick={() => void toggle()}
+              >
+                {editMode ? <EyeIcon /> : <PencilSquareIcon />}
+              </DocumentToolbarButton>
+            )}
+            {!editMode && <FileActions entryId={entryId} />}
+          </>
+        ) : undefined
+      }
     />
   );
 
@@ -72,7 +117,7 @@ export function ViewerSurface({
       !!content.previewUrl) ||
     (branch === 'pptx' && !!exported?.previewUrl);
 
-  const surface = (bottomInset = 0) => {
+  const surface = (bottomInset = 0, quote?: QuoteDocumentSelection) => {
     return (
       <section
         ref={watchDisk}
@@ -108,7 +153,33 @@ export function ViewerSurface({
             title={content.title}
           />
         )}
-        {(branch === 'docx' || branch === 'xlsx' || branch === 'pptx') && (
+        {editMode && entryId && office && (
+          <Suspense fallback={toolbar()}>
+            <OfficeEditor
+              key={entryId}
+              id={entryId}
+              format={branch}
+              onQuote={
+                quote
+                  ? (location, text) =>
+                      quote({
+                        quote: i18nT('document.document_file', {
+                          value0: content.title,
+                          value1: entryPath ?? entryId,
+                          value2: location,
+                          value3: '',
+                          value4: text,
+                        }).slice(0, 20000),
+                        comment: '',
+                      })
+                  : undefined
+              }
+              url={content.previewUrl!}
+              toolbar={toolbar}
+            />
+          </Suspense>
+        )}
+        {office && !editMode && (
           <OfficePreview url={content.previewUrl ?? ''} toolbar={toolbar}>
             {(branch === 'docx' || branch === 'xlsx') &&
               (content.previewUrl ? (
@@ -193,14 +264,21 @@ export function ViewerSurface({
       {(quote, bottomInset) =>
         selectable ? (
           <DocumentSelection
-            key={content.previewUrl ?? tabId}
+            key={office ? tabId : (content.previewUrl ?? tabId)}
             title={content.title}
             path={parseRemoteNodeId(entryPath ?? '')?.path ?? entryPath ?? entryId}
-            onQuote={quote}
+            onQuote={(comment, image) => {
+              const draft = entryId && officeDrafts.get(entryId);
+              if (!draft) quote(comment, image);
+              else
+                void draft.save().then((saved) => {
+                  if (saved) quote(comment, image);
+                });
+            }}
             bottomInset={bottomInset}
             readOnlySource={locked}
           >
-            {surface(bottomInset)}
+            {surface(bottomInset, quote)}
           </DocumentSelection>
         ) : (
           surface(bottomInset)

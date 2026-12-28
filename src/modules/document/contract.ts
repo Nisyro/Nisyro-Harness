@@ -43,8 +43,8 @@ export const documentContract = defineContract(
       output: chatMediaViewSchema,
     },
     createOffice: {
-      input: z.object({ format: z.enum(officeDocumentFormats) }),
-      output: z.object({ sessionId: z.uuid(), path: z.string() }),
+      input: z.object({ format: z.enum(officeDocumentFormats), manual: z.boolean().optional() }),
+      output: z.object({ sessionId: z.uuid(), path: z.string(), skillEnabled: z.boolean() }),
     },
     skillsDependency: { input: z.undefined(), output: z.custom<SkillDependency>() },
     saveReaderToken: { input: z.string().trim().min(1).max(4096), output: z.void() },
