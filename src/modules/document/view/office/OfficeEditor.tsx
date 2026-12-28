@@ -160,8 +160,6 @@ function clampPopups(root: HTMLElement) {
   for (const popup of root.querySelectorAll<HTMLElement>(clampedPopup)) {
     popup.style.removeProperty('--office-pop-x');
     popup.style.removeProperty('--office-pop-y');
-    const rect = popup.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
     const isToolbarPopup = popup.matches('.de-tb-pop, .de-dd-pop, .de-size-pop');
     const isContextMenu = popup.matches('.de-ctx');
     const minLeft = isToolbarPopup ? barLeft : isContextMenu ? viewLeft + 16 : rootRect.left + 12;
@@ -172,6 +170,15 @@ function clampPopups(root: HTMLElement) {
         : rootRect.right - 12;
     const minTop = isContextMenu ? viewTop + 16 : rootRect.top + 12;
     const maxBottom = isContextMenu ? viewBottom - 16 : rootRect.bottom - 12;
+    if (isContextMenu) {
+      const availableHeight = Math.max(160, Math.floor(maxBottom - minTop));
+      popup.style.maxHeight = `${availableHeight}px`;
+    }
+    const rect = popup.getBoundingClientRect();
+    if (isContextMenu) {
+      popup.dataset.ctxOverflow = popup.scrollHeight > popup.clientHeight + 1 ? 'true' : 'false';
+    }
+    if (rect.width <= 0 || rect.height <= 0) continue;
     let dx = 0;
     if (rect.right > maxRight) dx = maxRight - rect.right;
     if (rect.left + dx < minLeft) dx = minLeft - rect.left;
@@ -181,6 +188,95 @@ function clampPopups(root: HTMLElement) {
     if (Math.round(dx) !== 0) popup.style.setProperty('--office-pop-x', `${Math.round(dx)}px`);
     if (Math.round(dy) !== 0) popup.style.setProperty('--office-pop-y', `${Math.round(dy)}px`);
   }
+}
+
+function exitPptxTextEdit(scope: ParentNode): boolean {
+  const editing = scope.querySelector<HTMLElement>('.de-txt-edit');
+  if (!editing) return false;
+  editing.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  );
+  return true;
+}
+
+function isOnSelectionEdge(rect: DOMRect, clientX: number, clientY: number): boolean {
+  const marginX = Math.min(8, Math.max(3, Math.floor(rect.width * 0.22)));
+  const marginY = Math.min(8, Math.max(3, Math.floor(rect.height * 0.22)));
+  if (
+    clientX < rect.left - marginX ||
+    clientX > rect.right + marginX ||
+    clientY < rect.top - marginY ||
+    clientY > rect.bottom + marginY
+  ) {
+    return false;
+  }
+  return (
+    clientX <= rect.left + marginX ||
+    clientX >= rect.right - marginX ||
+    clientY <= rect.top + marginY ||
+    clientY >= rect.bottom - marginY
+  );
+}
+
+function findSelectedTop(slideFrame: HTMLElement, selectedTop: string | null): HTMLElement | null {
+  if (selectedTop) {
+    const escaped =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(selectedTop)
+        : selectedTop.replaceAll('"', '\\"');
+    const direct = slideFrame.querySelector<HTMLElement>(`[data-top="${escaped}"]`);
+    if (direct) return direct;
+  }
+  const candidates = Array.from(slideFrame.querySelectorAll<HTMLElement>('[data-top]'));
+  if (!candidates.length) return null;
+  const sel = slideFrame.querySelector<HTMLElement>('.de-shape-sel');
+  if (!sel) return candidates[0] ?? null;
+  const selRect = sel.getBoundingClientRect();
+  let best = candidates[0] ?? null;
+  let bestDist = Infinity;
+  for (const candidate of candidates) {
+    const rect = candidate.getBoundingClientRect();
+    const dist =
+      Math.abs(rect.left - selRect.left) +
+      Math.abs(rect.top - selRect.top) +
+      Math.abs(rect.right - selRect.right) +
+      Math.abs(rect.bottom - selRect.bottom);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function nearestSlideFrame(
+  scroll: HTMLElement,
+  clientY: number,
+  currentPage: number | undefined,
+): HTMLElement | null {
+  const frames = Array.from(scroll.querySelectorAll<HTMLElement>('.de-slide-frame'));
+  if (!frames.length) return null;
+  let best: HTMLElement | null = null;
+  let bestDist = Infinity;
+  for (const frame of frames) {
+    const rect = frame.getBoundingClientRect();
+    const dist =
+      clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
+    const centerDist = Math.abs((rect.top + rect.bottom) / 2 - clientY);
+    const score = dist === 0 ? centerDist * 0.001 : dist;
+    if (score < bestDist) {
+      bestDist = score;
+      best = frame;
+    }
+  }
+  if (best) return best;
+  if (currentPage !== undefined) {
+    const current = scroll.querySelector<HTMLElement>(
+      `.de-slide-frame[data-slide="${currentPage}"]`,
+    );
+    if (current) return current;
+  }
+  return frames[0] ?? null;
 }
 
 function subscribeDark(callback: () => void) {
@@ -496,6 +592,196 @@ export default function OfficeEditor({
       window.addEventListener('pointercancel', onCancel, true);
       window.addEventListener('keydown', onKeyDown, true);
     };
+    let selectedShape: { slide: string; top: string } | null = null;
+    let selectOnlyRaf = 0;
+    let pendingSelectUp: ((upEvent: MouseEvent) => void) | null = null;
+    let forwardingContextMenu = false;
+    const clearPendingSelect = () => {
+      if (selectOnlyRaf) cancelAnimationFrame(selectOnlyRaf);
+      selectOnlyRaf = 0;
+      if (pendingSelectUp) {
+        window.removeEventListener('mouseup', pendingSelectUp, true);
+        pendingSelectUp = null;
+      }
+    };
+    const onSlideMouseMove = (event: MouseEvent) => {
+      if (format !== 'pptx') return;
+      const editing = node.querySelector<HTMLElement>('.de-txt-edit');
+      if (!editing) return;
+      const slideFrame = editing.closest<HTMLElement>('.de-slide-frame');
+      const sel = slideFrame?.querySelector<HTMLElement>('.de-shape-sel');
+      const onHandle =
+        event.target instanceof Element && Boolean(event.target.closest('.de-handle'));
+      if (
+        sel &&
+        !onHandle &&
+        isOnSelectionEdge(sel.getBoundingClientRect(), event.clientX, event.clientY)
+      ) {
+        editing.dataset.edgeHover = 'true';
+      } else {
+        delete editing.dataset.edgeHover;
+      }
+    };
+    const onSlideMouseDown = (event: MouseEvent) => {
+      if (format !== 'pptx' || event.button !== 0) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      clearPendingSelect();
+      const slideFrame = target.closest<HTMLElement>('.de-slide-frame');
+      if (!slideFrame) {
+        if (target.closest('.de-scroll')) selectedShape = null;
+        return;
+      }
+      if (target.closest('.de-handle')) return;
+      const editing = slideFrame.querySelector<HTMLElement>('.de-txt-edit');
+      if (editing) {
+        const sel = slideFrame.querySelector<HTMLElement>('.de-shape-sel');
+        if (sel && isOnSelectionEdge(sel.getBoundingClientRect(), event.clientX, event.clientY)) {
+          exitPptxTextEdit(slideFrame);
+          const topEl = target.closest<HTMLElement>('[data-top]');
+          if (topEl?.dataset.top) {
+            selectedShape = { slide: slideFrame.dataset.slide ?? '', top: topEl.dataset.top };
+          }
+          const startX = event.clientX;
+          const startY = event.clientY;
+          pendingSelectUp = (upEvent: MouseEvent) => {
+            pendingSelectUp = null;
+            if (Math.abs(upEvent.clientX - startX) + Math.abs(upEvent.clientY - startY) <= 3) {
+              selectOnlyRaf = requestAnimationFrame(() => {
+                selectOnlyRaf = 0;
+                exitPptxTextEdit(slideFrame);
+              });
+            }
+          };
+          window.addEventListener('mouseup', pendingSelectUp, { capture: true, once: true });
+        }
+        return;
+      }
+      const topEl = target.closest<HTMLElement>('[data-top]');
+      if (!topEl) {
+        selectedShape = null;
+        return;
+      }
+      const slideKey = slideFrame.dataset.slide ?? '';
+      const topKey = topEl.dataset.top ?? '';
+      const alreadySelected = Boolean(
+        selectedShape &&
+        selectedShape.slide === slideKey &&
+        selectedShape.top === topKey &&
+        slideFrame.querySelector('.de-shape-sel'),
+      );
+      selectedShape = { slide: slideKey, top: topKey };
+      if (target.closest('[data-sid]') && !alreadySelected && event.detail < 2) {
+        const startX = event.clientX;
+        const startY = event.clientY;
+        pendingSelectUp = (upEvent: MouseEvent) => {
+          pendingSelectUp = null;
+          if (Math.abs(upEvent.clientX - startX) + Math.abs(upEvent.clientY - startY) <= 3) {
+            selectOnlyRaf = requestAnimationFrame(() => {
+              selectOnlyRaf = 0;
+              exitPptxTextEdit(slideFrame);
+            });
+          }
+        };
+        window.addEventListener('mouseup', pendingSelectUp, { capture: true, once: true });
+      }
+    };
+    const onPptxContextMenu = (event: MouseEvent) => {
+      if (format !== 'pptx' || forwardingContextMenu) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest('.de-ebar-host, .de-ctx, .de-dialog-back, .de-cm-panel, .de-find')) return;
+      const editing = target.closest<HTMLElement>('.de-txt-edit');
+      const editingFrame = editing?.closest<HTMLElement>('.de-slide-frame');
+      if (editing && editingFrame) {
+        clearPendingSelect();
+        const topEl = editing.closest<HTMLElement>('[data-top]');
+        if (topEl?.dataset.top) {
+          selectedShape = { slide: editingFrame.dataset.slide ?? '', top: topEl.dataset.top };
+        }
+        exitPptxTextEdit(editingFrame);
+        return;
+      }
+      const sel = target.closest<HTMLElement>('.de-shape-sel');
+      const selFrame = sel?.closest<HTMLElement>('.de-slide-frame');
+      if (sel && selFrame) {
+        const preferredTop =
+          selectedShape?.slide === (selFrame.dataset.slide ?? '') ? selectedShape.top : null;
+        const topEl = findSelectedTop(selFrame, preferredTop);
+        if (topEl) {
+          event.preventDefault();
+          event.stopPropagation();
+          forwardingContextMenu = true;
+          try {
+            topEl.dispatchEvent(
+              new MouseEvent('contextmenu', {
+                bubbles: true,
+                cancelable: true,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                button: 2,
+              }),
+            );
+          } finally {
+            forwardingContextMenu = false;
+          }
+        }
+        return;
+      }
+      const scroll = target.closest<HTMLElement>('.de-scroll');
+      if (scroll && !target.closest('.de-slide-frame')) {
+        const slideFrame = nearestSlideFrame(scroll, event.clientY, ctl.snapshot().page?.current);
+        if (slideFrame) {
+          event.preventDefault();
+          event.stopPropagation();
+          forwardingContextMenu = true;
+          try {
+            slideFrame.dispatchEvent(
+              new MouseEvent('contextmenu', {
+                bubbles: true,
+                cancelable: true,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                button: 2,
+              }),
+            );
+          } finally {
+            forwardingContextMenu = false;
+          }
+        }
+        return;
+      }
+      const thumbs = target.closest<HTMLElement>('.de-thumbs');
+      if (thumbs && !target.closest('.de-thumb')) {
+        const thumb =
+          thumbs.querySelector<HTMLElement>('.de-thumb[aria-current="true"]') ??
+          thumbs.querySelector<HTMLElement>('.de-thumb:last-of-type');
+        if (thumb) {
+          event.preventDefault();
+          event.stopPropagation();
+          forwardingContextMenu = true;
+          try {
+            thumb.dispatchEvent(
+              new MouseEvent('contextmenu', {
+                bubbles: true,
+                cancelable: true,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                button: 2,
+              }),
+            );
+          } finally {
+            forwardingContextMenu = false;
+          }
+        }
+        return;
+      }
+      const slideFrame = target.closest<HTMLElement>('.de-slide-frame');
+      const topEl = target.closest<HTMLElement>('[data-top]');
+      if (slideFrame && topEl?.dataset.top) {
+        selectedShape = { slide: slideFrame.dataset.slide ?? '', top: topEl.dataset.top };
+      }
+    };
     let clampFrame = 0;
     const scheduleClamp = () => {
       clampPopups(node);
@@ -509,6 +795,9 @@ export default function OfficeEditor({
     resizeObserver.observe(node);
     node.addEventListener('click', onColorAddClick, true);
     node.addEventListener('pointerdown', onThumbPointerDown, true);
+    node.addEventListener('mousemove', onSlideMouseMove, { passive: true });
+    node.addEventListener('mousedown', onSlideMouseDown, true);
+    node.addEventListener('contextmenu', onPptxContextMenu, true);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('contextmenu', onContextMenu, true);
     document.addEventListener('focusin', onFocusIn);
@@ -519,6 +808,7 @@ export default function OfficeEditor({
     document.addEventListener('pointerup', onPointerEnd);
     document.addEventListener('pointercancel', onPointerEnd);
     return () => {
+      clearPendingSelect();
       abortThumbDrag?.();
       clearTimeout(clickGuardTimer);
       pendingSubRef.current?.();
@@ -528,6 +818,9 @@ export default function OfficeEditor({
       resizeObserver.disconnect();
       node.removeEventListener('click', onColorAddClick, true);
       node.removeEventListener('pointerdown', onThumbPointerDown, true);
+      node.removeEventListener('mousemove', onSlideMouseMove);
+      node.removeEventListener('mousedown', onSlideMouseDown, true);
+      node.removeEventListener('contextmenu', onPptxContextMenu, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('contextmenu', onContextMenu, true);
       document.removeEventListener('focusin', onFocusIn);

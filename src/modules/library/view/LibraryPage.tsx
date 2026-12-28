@@ -431,19 +431,6 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
           data-file-pane=""
           data-workbench-surface={sidebarVisible && !narrow ? 'surface' : 'page'}
         >
-          {!sidebarVisible && (
-            <div className="mt-1.5 flex h-row-regular shrink-0 items-center pl-2">
-              <IconButton
-                aria-controls="library-sidebar"
-                aria-expanded={false}
-                aria-label={i18nT('library.expand_the_data_sidebar')}
-                onClick={() => setSidebarVisible(true)}
-                title={i18nT('library.expand_the_data_sidebar')}
-              >
-                <SidebarIcon />
-              </IconButton>
-            </div>
-          )}
           <host.File
             newFile={opened.newFile}
             title={
@@ -456,6 +443,7 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
                 onRename={actions.rename}
                 onToggleFavorite={() => toggleFavorite(opened.path)}
                 onOpenChat={() => host.openChat(opened.sessionId)}
+                onExpandSidebar={!sidebarVisible ? () => setSidebarVisible(true) : undefined}
               />
             }
             onClose={() => setOpened(null)}

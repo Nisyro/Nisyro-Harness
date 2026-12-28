@@ -639,3 +639,237 @@ it('reorders pptx slides on thumbnail pointer drag and ignores simple clicks', a
     await pptx.cleanup();
   }
 });
+
+it('constrains context menu maxHeight and tracks overflow without reserving scrollbars', async () => {
+  const { container, cleanup } = await mountEditor();
+  try {
+    const root = container.querySelector<HTMLElement>('.de-root')!;
+    const host = root.parentElement!;
+    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 400));
+
+    const ctx = document.createElement('div');
+    ctx.className = 'de-ctx';
+    Object.defineProperty(ctx, 'scrollHeight', { configurable: true, value: 600 });
+    Object.defineProperty(ctx, 'clientHeight', { configurable: true, value: 368 });
+    vi.spyOn(ctx, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 20, 220, 368));
+
+    await act(async () => {
+      root.append(ctx);
+      await Promise.resolve();
+    });
+
+    expect(ctx.style.maxHeight).toBe('368px');
+    expect(ctx.dataset.ctxOverflow).toBe('true');
+
+    Object.defineProperty(ctx, 'scrollHeight', { configurable: true, value: 200 });
+    Object.defineProperty(ctx, 'clientHeight', { configurable: true, value: 200 });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    expect(ctx.dataset.ctxOverflow).toBe('false');
+  } finally {
+    await cleanup();
+  }
+});
+
+it('supports PPTX text box selection, edge drag exit, and right-click forwarding', async () => {
+  const rawPptx = readFileSync('src/modules/document/main/templates/welcome-pptx.base64', 'utf8');
+  client.readOffice.mockResolvedValueOnce({
+    revision: 'r-pptx',
+    bytes: new Uint8Array(Buffer.from(rawPptx, 'base64')),
+  });
+  const rafQueue: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    rafQueue.push(callback);
+    return rafQueue.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const pptx = await mountEditor(vi.fn(), vi.fn(), 'pptx');
+  const flushRaf = () => {
+    const callbacks = rafQueue.splice(0, rafQueue.length);
+    for (const callback of callbacks) callback(0);
+  };
+  try {
+    const body = pptx.container.querySelector<HTMLElement>('.de-body')!;
+    const thumbs = document.createElement('div');
+    thumbs.className = 'de-thumbs';
+    const activeThumb = document.createElement('div');
+    activeThumb.className = 'de-thumb';
+    activeThumb.setAttribute('aria-current', 'true');
+    thumbs.append(activeThumb);
+
+    const scroll = document.createElement('div');
+    scroll.className = 'de-scroll';
+    const slideFrame = document.createElement('div');
+    slideFrame.className = 'de-slide-frame de-slide-editable';
+    slideFrame.dataset.slide = '1';
+    vi.spyOn(slideFrame, 'getBoundingClientRect').mockReturnValue(new DOMRect(220, 80, 640, 360));
+
+    const shape = document.createElement('div');
+    shape.className = 'de-el';
+    shape.dataset.top = '2';
+    shape.dataset.sid = '2';
+    const editing = document.createElement('div');
+    editing.className = 'de-txt de-txt-edit';
+    shape.append(editing);
+
+    const sel = document.createElement('div');
+    sel.className = 'de-shape-sel';
+    vi.spyOn(sel, 'getBoundingClientRect').mockReturnValue(new DOMRect(300, 150, 200, 80));
+    const handle = document.createElement('div');
+    handle.className = 'de-handle de-h-se';
+    sel.append(handle);
+
+    slideFrame.append(shape, sel);
+    scroll.append(slideFrame);
+    body.append(thumbs, scroll);
+
+    let escapeCount = 0;
+    editing.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') escapeCount++;
+    });
+
+    await act(async () => {
+      editing.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 301, clientY: 190, bubbles: true }),
+      );
+    });
+    expect(editing.dataset.edgeHover).toBe('true');
+
+    await act(async () => {
+      editing.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 400, clientY: 190, bubbles: true }),
+      );
+    });
+    expect(editing.dataset.edgeHover).toBeUndefined();
+
+    await act(async () => {
+      editing.dispatchEvent(
+        new MouseEvent('mousedown', { button: 0, clientX: 301, clientY: 190, bubbles: true }),
+      );
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0, clientX: 301, clientY: 190 }));
+    });
+    expect(escapeCount).toBe(1);
+    flushRaf();
+    expect(escapeCount).toBe(2);
+
+    editing.remove();
+    const idleText = document.createElement('div');
+    idleText.className = 'de-txt';
+    shape.append(idleText);
+    const reAddedEdit = document.createElement('div');
+    reAddedEdit.className = 'de-txt de-txt-edit';
+    let firstClickEscapes = 0;
+    reAddedEdit.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') firstClickEscapes++;
+    });
+
+    await act(async () => {
+      idleText.dispatchEvent(
+        new MouseEvent('mousedown', {
+          button: 0,
+          clientX: 400,
+          clientY: 190,
+          bubbles: true,
+          detail: 1,
+        }),
+      );
+      shape.append(reAddedEdit);
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0, clientX: 400, clientY: 190 }));
+      flushRaf();
+    });
+    expect(firstClickEscapes).toBe(0);
+
+    sel.remove();
+    reAddedEdit.remove();
+    const freshEdit = document.createElement('div');
+    freshEdit.className = 'de-txt de-txt-edit';
+    let freshEscapes = 0;
+    freshEdit.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') freshEscapes++;
+    });
+    const otherShape = document.createElement('div');
+    otherShape.className = 'de-el';
+    otherShape.dataset.top = '3';
+    otherShape.dataset.sid = '3';
+    slideFrame.append(otherShape);
+
+    await act(async () => {
+      otherShape.dispatchEvent(
+        new MouseEvent('mousedown', {
+          button: 0,
+          clientX: 400,
+          clientY: 190,
+          bubbles: true,
+          detail: 1,
+        }),
+      );
+      otherShape.append(freshEdit);
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0, clientX: 400, clientY: 190 }));
+      flushRaf();
+    });
+    expect(freshEscapes).toBe(1);
+
+    let ctxEscapes = 0;
+    freshEdit.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') ctxEscapes++;
+    });
+    await act(async () => {
+      freshEdit.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          clientX: 400,
+          clientY: 190,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(ctxEscapes).toBe(1);
+
+    slideFrame.append(sel);
+    const shapeCtx = vi.fn();
+    otherShape.addEventListener('contextmenu', shapeCtx);
+    await act(async () => {
+      handle.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          clientX: 500,
+          clientY: 230,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(shapeCtx).toHaveBeenCalledOnce();
+
+    const slideCtx = vi.fn();
+    slideFrame.addEventListener('contextmenu', slideCtx);
+    await act(async () => {
+      scroll.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          clientX: 100,
+          clientY: 200,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(slideCtx).toHaveBeenCalled();
+
+    const thumbCtx = vi.fn();
+    activeThumb.addEventListener('contextmenu', thumbCtx);
+    await act(async () => {
+      thumbs.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          clientX: 80,
+          clientY: 450,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(thumbCtx).toHaveBeenCalledOnce();
+  } finally {
+    await pptx.cleanup();
+  }
+});
