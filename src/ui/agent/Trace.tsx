@@ -82,10 +82,12 @@ export function Trace({
   defaultExpanded = false,
   blocks,
   foldLabel,
+  foldAll = false,
   running,
 }: {
   blocks: { key: number; node: ReactNode; reply?: boolean }[];
   foldLabel?: string;
+  foldAll?: boolean;
   defaultExpanded?: boolean;
   running?: TraceRunning;
 }) {
@@ -97,9 +99,11 @@ export function Trace({
     ? running.keepLast
       ? lastIndex
       : blocks.length
-    : foldLabel !== undefined
-      ? lastIndex
-      : 0;
+    : foldLabel === undefined
+      ? 0
+      : foldAll
+        ? blocks.length
+        : lastIndex;
   return (
     <div aria-label={t('ui.conversation_activity')} className="min-w-0 text-ui-chat-body">
       {running && (folded > 0 || waiting) && (
