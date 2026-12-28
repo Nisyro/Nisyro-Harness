@@ -659,6 +659,12 @@ it('新对话只建议可用的 Agent 操作，点击时将任务写入聊天草
   await act(async () =>
     queryClient.setQueryData(webSearchKey, { entries, selectedId: 'search-id' }),
   );
+  expect(action('总结网页')).toBeDefined();
+  expect(action('搜索网络')).toBeUndefined();
+  await act(async () =>
+    queryClient.setQueryData(['capabilities', 'builtin'], [{ name: 'web_fetch', enabled: false }]),
+  );
+  expect(action('总结网页')).toBeUndefined();
   act(() => action('搜索网络')!.click());
   expect(host.querySelector('textarea')?.value).toBe('请联网搜索：');
   typeText('');
@@ -675,33 +681,34 @@ it('新对话只建议可用的 Agent 操作，点击时将任务写入聊天草
   );
   expect(
     ['查看 Gmail 未读邮件', '查看今日日程', '搜索 Slack 消息', '查找 Notion 页面'].filter(action),
-  ).toHaveLength(3);
-  expect(action('搜索网络')).toBeUndefined();
+  ).toEqual(['查看 Gmail 未读邮件']);
+  expect(action('搜索网络')).toBeDefined();
 });
 
 it('新对话的技能建议附带技能 token，并过滤未启用技能', async () => {
   vi.spyOn(Math, 'random').mockReturnValue(0);
   queryClient.setQueryDefaults(['capabilities'], { staleTime: Infinity });
   queryClient.setQueryData(['capabilities', 'builtin'], []);
-  queryClient.setQueryData(
-    ['capabilities', 'skills'],
-    ['deploy-site', 'schedule', 'docx'].map((name, index) => ({
-      id: name,
-      name,
-      description: '',
-      enabled: index < 2,
-      origin: 'builtin',
-      path: name,
-    })),
-  );
+  const enableSkills = (enabled: string[]) =>
+    queryClient.setQueryData(
+      ['capabilities', 'skills'],
+      ['deploy-site', 'schedule', 'docx'].map((name) => ({
+        id: name,
+        name,
+        description: '',
+        enabled: enabled.includes(name),
+        origin: 'builtin',
+        path: name,
+      })),
+    );
+  enableSkills(['deploy-site', 'schedule']);
   const action = (label: string) =>
     [...host.querySelectorAll('button')].find((button) => button.textContent === label);
 
   await act(async () => root.render(<Harness contextUsage={usage()} hero />));
   expect(action('制作并发布网站')).toBeDefined();
-  expect(action('做一个个人主页')).toBeDefined();
-  expect(action('创建定时任务')).toBeDefined();
-  expect(action('写一份 Word 文档')).toBeUndefined();
+  expect(action('做一个个人主页')).toBeUndefined();
+  expect(action('创建定时任务')).toBeUndefined();
 
   act(() => action('制作并发布网站')!.click());
   expect(replaceWithToken).toHaveBeenLastCalledWith(0, 0, {
@@ -712,4 +719,9 @@ it('新对话的技能建议附带技能 token，并过滤未启用技能', asyn
   expect(host.querySelector('textarea')?.value).toBe(
     '帮我做一个网站并发布。先问我想做什么样的网站、给谁看、要放哪些内容，再动手。',
   );
+  typeText('');
+
+  await act(async () => enableSkills(['docx']));
+  expect(action('制作并发布网站')).toBeUndefined();
+  expect(action('写一份 Word 文档')).toBeDefined();
 });

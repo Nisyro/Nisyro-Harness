@@ -269,20 +269,12 @@ export type SuggestionAvailability = {
   webSearch: boolean;
 };
 
-const suggestionWeights: Record<ChatSuggestion['group'], number> = {
-  connector: 13,
-  skill: 12,
-  capability: 11,
-  starter: 10,
-};
+const leadingGroups = ['connector', 'skill', 'capability'] as const;
 
 export function randomSuggestionOrder(random = Math.random): ChatSuggestion[] {
   return chatSuggestions
-    .map((item) => ({
-      item,
-      order: random() ** (1 / suggestionWeights[item.group]),
-    }))
-    .sort((left, right) => right.order - left.order)
+    .map((item) => ({ item, order: random() }))
+    .sort((left, right) => left.order - right.order)
     .map(({ item }) => item);
 }
 
@@ -299,5 +291,10 @@ export function pickChatSuggestions(
   availability: SuggestionAvailability,
   limit = 3,
 ): ChatSuggestion[] {
-  return order.filter((item) => isAvailable(item, availability)).slice(0, limit);
+  const available = order.filter((item) => isAvailable(item, availability));
+  const leading = leadingGroups.flatMap(
+    (group) => available.find((item) => item.group === group) ?? [],
+  );
+  const starters = available.filter((item) => item.group === 'starter');
+  return [...leading, ...starters].slice(0, limit);
 }
