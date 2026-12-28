@@ -262,7 +262,7 @@ function OfficeDialog({
       }}
     >
       <DialogContent
-        size={kind === 'alert' ? 'sm' : 'lg'}
+        size={kind === 'alert' ? 'sm' : 'md'}
         role={kind === 'alert' ? 'alertdialog' : 'dialog'}
         className="de-office-dialog"
       >

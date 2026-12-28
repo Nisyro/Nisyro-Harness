@@ -1164,19 +1164,33 @@ section[data-setting-id] > [data-setting-highlight]::after {
   background: var(--accent-fill);
   color: #ffffff;
 }
+[data-office-editor]:has(.de-dialog-back),
+[data-file-pane]:has(.de-dialog-back) {
+  z-index: var(--z-index-scrim);
+}
 [data-office-editor] .de-dialog-back {
+  position: fixed;
+  inset: 0;
   z-index: var(--z-index-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--spacing-app);
+  background: transparent;
+}
+[data-office-editor] .de-dialog-back::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: var(--scrim);
   animation: fade-in 150ms var(--ease-out-strong) both;
 }
 [data-office-editor] .de-dialog {
   display: flex;
   flex-direction: column;
-  width: min(var(--spacing-dialog-width), 32rem);
+  width: min(var(--spacing-dialog-width), 28rem);
   max-height: calc(100dvh - var(--spacing-app) * 2);
   overflow-y: auto;
   padding: 1.5rem;
@@ -1193,7 +1207,7 @@ section[data-setting-id] > [data-setting-highlight]::after {
   width: min(var(--spacing-dialog-width), 28rem);
 }
 [data-office-editor] .de-hfd {
-  width: min(var(--spacing-dialog-width), 32rem);
+  width: min(var(--spacing-dialog-width), 30rem);
 }
 [data-office-editor] .de-dialog-title {
   font-size: var(--text-ui-title-2);
@@ -1255,13 +1269,60 @@ section[data-setting-id] > [data-setting-highlight]::after {
   accent-color: var(--accent-fill);
   cursor: pointer;
 }
-:is(.de-office-dialog, [data-office-editor] .de-dialog)
-  :is(.de-dialog-label, .de-dialog-note, .de-ps-note) {
+:is(.de-office-dialog, [data-office-editor] .de-dialog) :is(.de-dialog-label, .de-dialog-note) {
   color: var(--ink-2);
   font-size: var(--text-ui-callout);
 }
+.de-office-dialog .de-dv-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.de-office-dialog .de-dv-opt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: var(--text-ui-body);
+  cursor: pointer;
+}
+.de-office-dialog .de-dv-opt:has(input[type='radio']) {
+  height: var(--spacing-control-xs);
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-2);
+  font-size: var(--text-ui-button);
+  font-weight: 500;
+  box-shadow: var(--shadow-btn);
+  transition:
+    background-color var(--transition-duration-fast),
+    color var(--transition-duration-fast);
+}
+.de-office-dialog .de-dv-opt:has(input[type='radio']):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.de-office-dialog .de-dv-opt:has(input[type='radio']:checked) {
+  background: var(--ink);
+  color: var(--canvas);
+  box-shadow: none;
+}
+.de-office-dialog .de-dv-opt:has(input[type='radio']:focus-visible) {
+  outline: var(--focus-width) solid var(--accent-ink);
+  outline-offset: var(--focus-offset);
+}
+.de-office-dialog .de-dv-opt input[type='radio'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 [data-office-editor] .de-ps-note {
   margin-top: -4px;
+  color: var(--ink-2);
+  font-size: var(--text-ui-callout);
 }
 [data-office-editor] .de-ps-row {
   display: flex;
@@ -1311,12 +1372,17 @@ section[data-setting-id] > [data-setting-highlight]::after {
 [data-office-editor] .de-ps-bad {
   color: var(--danger);
 }
-:is(.de-office-dialog, [data-office-editor] .de-dialog) .de-hfd-tabs {
-  display: flex;
+[data-office-editor] .de-hfd-tabs {
+  display: inline-flex;
+  align-self: flex-start;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--field);
+  box-shadow: var(--shadow-hairline);
 }
-:is(.de-office-dialog, [data-office-editor] .de-dialog) .de-hfd-tabs button {
+[data-office-editor] .de-hfd-tabs button {
   height: var(--spacing-control-xs);
   padding: 0 12px;
   border: 0;
@@ -1324,30 +1390,35 @@ section[data-setting-id] > [data-setting-highlight]::after {
   background: transparent;
   color: var(--ink-2);
   font-size: var(--text-ui-callout);
-  box-shadow: var(--shadow-hairline);
-  cursor: pointer;
-}
-:is(.de-office-dialog, [data-office-editor] .de-dialog) .de-hfd-tabs button.on {
-  background: var(--selected);
-  color: var(--ink);
   font-weight: 500;
-  box-shadow: var(--shadow-hairline-strong);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-duration-fast),
+    color var(--transition-duration-fast);
 }
-:is(.de-office-dialog, [data-office-editor] .de-dialog) .de-details {
+[data-office-editor] .de-hfd-tabs button:hover {
+  color: var(--ink);
+}
+[data-office-editor] .de-hfd-tabs button.on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-hairline);
+}
+[data-office-editor] .de-details {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 6px 16px;
   font-size: var(--text-ui-callout);
 }
-:is(.de-office-dialog, [data-office-editor] .de-dialog) .de-details dt {
+[data-office-editor] .de-details dt {
   color: var(--ink-2);
 }
-:is(.de-office-dialog, [data-office-editor] .de-dialog) .de-details dd {
+[data-office-editor] .de-details dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-:is(.de-office-dialog, [data-office-editor] .de-dialog) .de-details-sep {
+[data-office-editor] .de-details-sep {
   grid-column: 1 / -1;
   height: 1px;
   background: var(--line);
@@ -1358,17 +1429,17 @@ section[data-setting-id] > [data-setting-highlight]::after {
   gap: 8px;
   margin-top: 8px;
 }
-[data-office-editor] .de-dialog-btns .de-btn {
+[data-office-editor] .de-dialog .de-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: var(--spacing-control-sm);
+  height: var(--spacing-control-xs);
   padding: 0 12px;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--ink);
-  font-size: var(--text-ui-button);
+  font-size: var(--text-ui-callout);
   font-weight: 500;
   box-shadow: var(--shadow-btn);
   cursor: pointer;
@@ -1376,11 +1447,15 @@ section[data-setting-id] > [data-setting-highlight]::after {
     scale var(--transition-duration-press) var(--ease-spring),
     background-color var(--transition-duration-fast);
 }
-[data-office-editor] .de-dialog-btns .de-btn:active:not(:disabled) {
+[data-office-editor] .de-dialog .de-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+[data-office-editor] .de-dialog .de-btn:active:not(:disabled) {
   scale: var(--press-scale);
 }
-[data-office-editor] .de-dialog-btns .de-btn:hover:not(:disabled) {
-  background: var(--hover);
+[data-office-editor] .de-dialog-btns .de-btn {
+  height: var(--spacing-control-sm);
+  font-size: var(--text-ui-button);
 }
 [data-office-editor] .de-dialog-btns .de-btn-primary {
   background: var(--accent-fill);
@@ -1394,7 +1469,14 @@ section[data-setting-id] > [data-setting-highlight]::after {
 
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
-    :root[data-wallpaper] [data-office-editor] .de-dialog,
+    :root[data-wallpaper] [data-office-editor] .de-dialog {
+      background-color: var(--wallpaper-glass);
+      backdrop-filter: var(--glass-filter);
+      box-shadow: var(--shadow-overlay);
+    }
+    :root[data-wallpaper] [data-office-editor] .de-hfd-tabs button.on {
+      background: var(--selected);
+    }
     :root[data-wallpaper]
       [data-office-editor]
       :is(
