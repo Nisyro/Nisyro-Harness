@@ -25,6 +25,7 @@ import {
 import type { OfficeDocumentFormat } from '../../contract';
 import { OfficePreview } from '../viewers/OfficePreview';
 import { ReloadDraftButton } from '../tab/ReloadDraftButton';
+import { officeComponents } from './OfficeEngineUi';
 import { OfficeSelectionToolbar } from './OfficeSelectionToolbar';
 import { officeDrafts } from './registry';
 import { OfficeDraft } from './draft';
@@ -65,7 +66,14 @@ const officeTokens: ThemeTokens = {
 };
 
 const excludedSelection =
-  '.de-ebar-host, .de-fx, .de-ctx, .de-dialog-back, .de-outline, .de-thumbs, .de-tab-bar';
+  '.de-ebar-host, .de-fx, .de-ctx, .de-dialog-back, .de-outline, .de-thumbs, .de-tab-bar, .de-cm-panel';
+
+const blockingOverlay =
+  '.de-ctx, .de-dd-pop, .de-tb-pop, .de-size-pop, .de-dialog-back, .de-filtercard, .de-listcard, .de-find';
+
+const externalOverlay = '[data-office-select-pop], [data-slot="dialog-content"]';
+
+const selectionToolbarZone = '[data-office-selection-toolbar], [data-radix-popper-content-wrapper]';
 
 type OfficeSelection = { text: string; rect: DOMRect };
 
@@ -80,6 +88,7 @@ function isDark() {
 }
 
 function readSelection(host: HTMLElement): OfficeSelection | null {
+  if (host.querySelector(blockingOverlay) || document.querySelector(externalOverlay)) return null;
   const body = host.querySelector('.de-body');
   if (!body) return null;
   const active = document.activeElement;
@@ -174,10 +183,34 @@ export default function OfficeEditor({
       if (!selectingRef.current) setSelection(readSelection(node));
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0 || !(event.target instanceof Node) || !node.contains(event.target))
+      const target = event.target;
+      if (target instanceof Element && target.closest(selectionToolbarZone)) return;
+      if (event.button !== 0) {
+        selectingRef.current = false;
+        setSelection(null);
         return;
-      if (event.target instanceof Element && event.target.closest(excludedSelection)) return;
+      }
+      if (
+        !(target instanceof Node) ||
+        !node.contains(target) ||
+        (target instanceof Element && target.closest(excludedSelection))
+      ) {
+        selectingRef.current = false;
+        setSelection(null);
+        return;
+      }
       selectingRef.current = true;
+      setSelection(null);
+    };
+    const onContextMenu = () => {
+      selectingRef.current = false;
+      setSelection(null);
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (node.contains(target)) return;
+      if (target instanceof Element && target.closest(selectionToolbarZone)) return;
       setSelection(null);
     };
     const onPointerEnd = () => {
@@ -186,13 +219,17 @@ export default function OfficeEditor({
       update();
     };
     const onScroll = () => setSelection(null);
-    node.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('contextmenu', onContextMenu, true);
+    document.addEventListener('focusin', onFocusIn);
     node.addEventListener('scroll', onScroll, true);
     document.addEventListener('selectionchange', update);
     document.addEventListener('pointerup', onPointerEnd);
     document.addEventListener('pointercancel', onPointerEnd);
     return () => {
-      node.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('contextmenu', onContextMenu, true);
+      document.removeEventListener('focusin', onFocusIn);
       node.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('selectionchange', update);
       document.removeEventListener('pointerup', onPointerEnd);
@@ -215,7 +252,6 @@ export default function OfficeEditor({
       ref={attachDraft}
       data-office-editor={format}
       className="@container flex min-h-0 min-w-0 flex-1 flex-col"
-      style={{ paddingBottom: 'var(--document-chat-inset, 0px)' }}
       onKeyDownCapture={(event) => {
         if (event.nativeEvent.isComposing) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -304,7 +340,7 @@ export default function OfficeEditor({
       {state.source ? (
         <div
           ref={attachSelection}
-          className="min-h-0 min-w-0 flex-1 px-app pt-2 pb-2"
+          className="min-h-0 min-w-0 flex-1"
           inert={!!state.incoming}
           onInputCapture={draft.schedule}
           onKeyDownCapture={draft.schedule}
@@ -319,6 +355,7 @@ export default function OfficeEditor({
             captureSelectAll={false}
             fileMenu={false}
             controller={ctl}
+            components={officeComponents}
             onDirtyChange={(dirty) => {
               if (dirty) onEdit();
               draft.changed(dirty);
@@ -342,6 +379,7 @@ export default function OfficeEditor({
           docFormat={format}
           visible
           onFormat={applyFormat}
+          onDismiss={() => setSelection(null)}
           onRequestChange={
             onQuote
               ? () => {

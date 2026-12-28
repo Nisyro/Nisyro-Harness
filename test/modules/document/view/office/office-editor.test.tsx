@@ -3,10 +3,11 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { strToU8, zipSync } from 'fflate';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { t } from '../../../../../src/core/protocol/i18n';
 import { word } from '../../../../../src/modules/document/view/office/xml';
 import { officeDrafts } from '../../../../../src/modules/document/view/office/registry';
+import { officeComponents } from '../../../../../src/modules/document/view/office/OfficeEngineUi';
 
 const client = vi.hoisted(() => ({ readOffice: vi.fn(), saveOffice: vi.fn() }));
 const engineState = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ const engineState = vi.hoisted(() => ({
       subscribe: (fn: () => void) => () => void;
       format: (cmd: unknown) => void;
     };
+    components?: unknown;
     onDirtyChange?: (dirty: boolean) => void;
     onSave?: (blob: Blob) => Promise<void>;
   },
@@ -47,6 +49,7 @@ vi.mock('../../../../../src/modules/document/view/viewers/OfficePreview', () => 
   OfficePreview: () => null,
 }));
 vi.mock('@p10node/office-engine', () => ({
+  Icon: ({ name }: { name: string }) => <span data-icon={name} />,
   createViewerController: () => ({
     subscribe: (fn: () => void) => {
       engineState.listeners.add(fn);
@@ -124,7 +127,9 @@ function doc(text: string) {
   });
 }
 
-it('shows formatting and quote controls when selecting text in the document body, and ignores toolbar selections', async () => {
+let originalRect: PropertyDescriptor | undefined;
+
+beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
     'ResizeObserver',
@@ -134,22 +139,47 @@ it('shows formatting and quote controls when selecting text in the document body
       disconnect() {}
     },
   );
-  const originalRect = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
+  originalRect = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
   Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
     configurable: true,
     value: () => new DOMRect(120, 180, 100, 20),
   });
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
-  const queryClient = new QueryClient();
-  const quote = vi.fn();
-  const onEdit = vi.fn();
   engineState.dirty = false;
   engineState.formatCalls = [];
   client.readOffice.mockResolvedValue({ revision: 'r1', bytes: doc('Hello Office') });
   client.saveOffice.mockResolvedValue('r2');
+});
 
+afterEach(() => {
+  officeDrafts.clear();
+  if (originalRect) Object.defineProperty(Range.prototype, 'getBoundingClientRect', originalRect);
+  else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+  vi.unstubAllGlobals();
+});
+
+async function mountEditor(quote = vi.fn(), onEdit = vi.fn()) {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const queryClient = new QueryClient();
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <OfficeEditor
+          id="doc.docx"
+          format="docx"
+          url="nisyro-resource://doc.docx"
+          toolbar={(controls) => controls}
+          onQuote={quote}
+          onEdit={onEdit}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
   const selectNode = (selector: string) =>
     act(async () => {
       const node = container.querySelector(selector)!.firstChild!;
@@ -161,26 +191,22 @@ it('shows formatting and quote controls when selecting text in the document body
       selection.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
     });
+  const floatingToolbar = () =>
+    document.querySelector(`[role="toolbar"][aria-label="${t('document.text_format')}"]`);
+  const cleanup = async () => {
+    await act(async () => root.unmount());
+    queryClient.clear();
+    container.remove();
+  };
+  return { container, quote, onEdit, selectNode, floatingToolbar, cleanup };
+}
 
+it('shows formatting and quote controls when selecting text in the document body, and passes native components', async () => {
+  const { container, quote, onEdit, selectNode, floatingToolbar, cleanup } = await mountEditor();
   try {
-    await act(async () => {
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <OfficeEditor
-            id="doc.docx"
-            format="docx"
-            url="nisyro-resource://doc.docx"
-            toolbar={(controls) => controls}
-            onQuote={quote}
-            onEdit={onEdit}
-          />
-        </QueryClientProvider>,
-      );
-    });
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    expect(engineState.props?.components).toBe(officeComponents);
+    const editorHost = container.querySelector<HTMLElement>('[data-office-editor]')!;
+    expect(editorHost.style.paddingBottom).toBe('');
 
     const saveButton = container.querySelector<HTMLButtonElement>(
       `button[aria-label="${t('document.office_save')}"]`,
@@ -188,14 +214,10 @@ it('shows formatting and quote controls when selecting text in the document body
     expect(saveButton.disabled).toBe(true);
 
     await selectNode('[data-toolbar-text]');
-    expect(
-      document.querySelector('[role="toolbar"][aria-label="' + t('document.text_format') + '"]'),
-    ).toBeNull();
+    expect(floatingToolbar()).toBeNull();
 
     await selectNode('[data-doc-text]');
-    const floating = document.querySelector(
-      `[role="toolbar"][aria-label="${t('document.text_format')}"]`,
-    );
+    const floating = floatingToolbar();
     expect(floating).not.toBeNull();
 
     const boldBtn = floating!.querySelector<HTMLButtonElement>(
@@ -234,12 +256,55 @@ it('shows formatting and quote controls when selecting text in the document body
     expect(client.saveOffice).toHaveBeenCalledOnce();
     expect(quote).toHaveBeenCalledWith('Section 1 · Page 1 of 1', 'Hello Office');
   } finally {
-    await act(async () => root.unmount());
-    officeDrafts.clear();
-    queryClient.clear();
-    container.remove();
-    if (originalRect) Object.defineProperty(Range.prototype, 'getBoundingClientRect', originalRect);
-    else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
-    vi.unstubAllGlobals();
+    await cleanup();
+  }
+});
+
+it('hides the selection toolbar on right-click, toolbar click, Escape, and while overlays are open', async () => {
+  const { container, selectNode, floatingToolbar, cleanup } = await mountEditor();
+  try {
+    await selectNode('[data-doc-text]');
+    expect(floatingToolbar()).not.toBeNull();
+
+    await act(async () => {
+      container
+        .querySelector('[data-doc-text]')!
+        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    expect(floatingToolbar()).toBeNull();
+
+    const ctx = document.createElement('div');
+    ctx.className = 'de-ctx';
+    container.querySelector('.de-root')!.append(ctx);
+    await selectNode('[data-doc-text]');
+    expect(floatingToolbar()).toBeNull();
+    ctx.remove();
+
+    const selectPop = document.createElement('div');
+    selectPop.setAttribute('data-office-select-pop', '');
+    document.body.append(selectPop);
+    await selectNode('[data-doc-text]');
+    expect(floatingToolbar()).toBeNull();
+    selectPop.remove();
+
+    await selectNode('[data-doc-text]');
+    expect(floatingToolbar()).not.toBeNull();
+
+    await act(async () => {
+      container
+        .querySelector('[data-toolbar-text]')!
+        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    });
+    expect(floatingToolbar()).toBeNull();
+
+    await selectNode('[data-doc-text]');
+    expect(floatingToolbar()).not.toBeNull();
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(floatingToolbar()).toBeNull();
+  } finally {
+    await cleanup();
   }
 });

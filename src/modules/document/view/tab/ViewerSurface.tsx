@@ -94,7 +94,7 @@ export function ViewerSurface({
       <section
         ref={watchDisk}
         data-code-scroll-surface=""
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip"
         style={{ '--document-chat-inset': `${bottomInset}px` } as CSSProperties}
         aria-label={i18nT('document.document', { value0: content.title })}
       >

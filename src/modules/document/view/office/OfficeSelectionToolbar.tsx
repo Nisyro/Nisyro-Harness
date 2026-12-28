@@ -48,6 +48,7 @@ export function OfficeSelectionToolbar({
   visible,
   onFormat,
   onRequestChange,
+  onDismiss,
 }: {
   anchor: SelectionAnchor;
   format: TextFormat | null;
@@ -55,6 +56,7 @@ export function OfficeSelectionToolbar({
   visible: boolean;
   onFormat: (cmd: FormatCommand) => void;
   onRequestChange?: () => void;
+  onDismiss: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const options =
@@ -66,11 +68,14 @@ export function OfficeSelectionToolbar({
     <Popover
       open={visible || menuOpen}
       onOpenChange={(open) => {
-        if (!open) setMenuOpen(false);
+        if (open) return;
+        setMenuOpen(false);
+        onDismiss();
       }}
     >
       <PopoverAnchor virtualRef={anchor} />
       <PopoverContent
+        data-office-selection-toolbar=""
         side="top"
         updatePositionStrategy="always"
         hideWhenDetached
