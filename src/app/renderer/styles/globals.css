@@ -1223,6 +1223,9 @@ section[data-setting-id] > [data-setting-highlight]::after {
     background: var(--line);
   }
 }
+[data-office-editor='xlsx'] .de-tab-stats[data-stats-pending='true'] {
+  display: none;
+}
 @container (width < 44rem) {
   [data-office-editor='xlsx'] .de-fx-ref {
     width: 64px;

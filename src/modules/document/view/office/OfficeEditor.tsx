@@ -295,6 +295,39 @@ function nearestSlideFrame(
   return frames[0] ?? null;
 }
 
+function syncXlsxStats(stats: HTMLElement, cache: Map<string, string>) {
+  const entries: { last: ChildNode; label: string; value: string; pending: boolean }[] = [];
+  for (const child of Array.from(stats.children)) {
+    if (child.tagName !== 'SPAN') continue;
+    const last = child.lastChild;
+    if (!last || last.nodeType !== Node.TEXT_NODE) continue;
+    const value = last.nodeValue ?? '';
+    const full = child.textContent ?? '';
+    const colon = full.indexOf(':');
+    if (colon < 0) continue;
+    const label = full.slice(0, colon + 1);
+    const pending = child.childNodes.length === 1 ? value.trimEnd().endsWith('…') : value === '…';
+    entries.push({ last, label, value, pending });
+  }
+  if (!entries.length) return;
+  if (entries.every((entry) => entry.pending)) {
+    if (cache.size === 0) {
+      stats.dataset.statsPending = 'true';
+      return;
+    }
+    delete stats.dataset.statsPending;
+    for (const entry of entries) {
+      const previous = cache.get(entry.label);
+      if (previous !== undefined) entry.last.nodeValue = previous;
+    }
+    return;
+  }
+  delete stats.dataset.statsPending;
+  for (const entry of entries) {
+    if (!entry.pending) cache.set(entry.label, entry.value);
+  }
+}
+
 function subscribeDark(callback: () => void) {
   const observer = new MutationObserver(callback);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
@@ -833,13 +866,33 @@ export default function OfficeEditor({
       clampFrame = requestAnimationFrame(() => clampPopups(node));
     };
     const onResize = () => clampPopups(node);
+    let statsEl: HTMLElement | null = null;
+    const statsCache = new Map<string, string>();
+    const statsObserver = new MutationObserver(() => {
+      if (!statsEl) return;
+      syncXlsxStats(statsEl, statsCache);
+      statsObserver.takeRecords();
+    });
+    const attachStats = () => {
+      if (format !== 'xlsx') return;
+      const next = node.querySelector<HTMLElement>('.de-tab-stats');
+      if (next === statsEl) return;
+      statsObserver.disconnect();
+      statsEl = next;
+      if (!statsEl) return;
+      syncXlsxStats(statsEl, statsCache);
+      statsObserver.takeRecords();
+      statsObserver.observe(statsEl, { childList: true, characterData: true, subtree: true });
+    };
     let bar = node.querySelector<HTMLElement>('.de-ebar-host');
     setEditBar(bar);
+    attachStats();
     const observer = new MutationObserver(() => {
       if (!bar || !node.contains(bar)) {
         bar = node.querySelector<HTMLElement>('.de-ebar-host');
         setEditBar(bar);
       }
+      attachStats();
       scheduleClamp();
     });
     observer.observe(node, { childList: true, subtree: true });
@@ -866,6 +919,7 @@ export default function OfficeEditor({
       pendingSubRef.current?.();
       pendingSubRef.current = null;
       cancelAnimationFrame(clampFrame);
+      statsObserver.disconnect();
       observer.disconnect();
       resizeObserver.disconnect();
       node.removeEventListener('click', onColorAddClick, true);

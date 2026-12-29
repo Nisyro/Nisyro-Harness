@@ -1044,3 +1044,57 @@ it('passes opaque active header and strong border tokens in dark mode', async ()
     document.documentElement.classList.remove('dark');
   }
 });
+
+it('keeps previous xlsx selection stats instead of flashing ellipsis placeholders', async () => {
+  const rawXlsx = readFileSync('src/modules/document/main/templates/welcome-xlsx.base64', 'utf8');
+  client.readOffice.mockResolvedValueOnce({
+    revision: 'r-xlsx',
+    bytes: new Uint8Array(Buffer.from(rawXlsx, 'base64')),
+  });
+  const xlsx = await mountEditor(undefined, undefined, 'xlsx');
+  try {
+    const body = xlsx.container.querySelector<HTMLElement>('.de-body')!;
+    const stats = document.createElement('div');
+    stats.className = 'de-tab-stats';
+    const values: Text[] = [];
+    for (const label of ['求和', '计数', '平均值']) {
+      const span = document.createElement('span');
+      const value = document.createTextNode('…');
+      values.push(value);
+      span.append(label, ': ', value);
+      stats.append(span);
+    }
+
+    await act(async () => {
+      body.append(stats);
+      await Promise.resolve();
+    });
+    expect(stats.dataset.statsPending).toBe('true');
+
+    await act(async () => {
+      values[0]!.nodeValue = '0';
+      values[1]!.nodeValue = '1';
+      values[2]!.nodeValue = '—';
+      await Promise.resolve();
+    });
+    expect(stats.dataset.statsPending).toBeUndefined();
+    expect(values.map((node) => node.nodeValue)).toEqual(['0', '1', '—']);
+
+    await act(async () => {
+      for (const node of values) node.nodeValue = '…';
+      await Promise.resolve();
+    });
+    expect(stats.dataset.statsPending).toBeUndefined();
+    expect(values.map((node) => node.nodeValue)).toEqual(['0', '1', '—']);
+
+    await act(async () => {
+      values[0]!.nodeValue = '42';
+      values[1]!.nodeValue = '2';
+      values[2]!.nodeValue = '21';
+      await Promise.resolve();
+    });
+    expect(values.map((node) => node.nodeValue)).toEqual(['42', '2', '21']);
+  } finally {
+    await xlsx.cleanup();
+  }
+});
