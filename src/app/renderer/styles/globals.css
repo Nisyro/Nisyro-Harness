@@ -1220,6 +1220,9 @@ section[data-setting-id] > [data-setting-highlight]::after {
   padding: 0 8px;
   border-radius: var(--radius-panel) var(--radius-panel) 0 0;
 }
+[data-office-editor] .de-tb-hint {
+  font-size: var(--text-ui-callout);
+}
 [data-office-editor='pptx'] .de-ebar:not(:has(.de-ebar-morewrap)) .de-ebar-it:has(> .de-tb-hint) {
   margin-left: auto;
 }

@@ -11,7 +11,6 @@ import { zhCn } from '@p10node/office-engine/locales/zh-cn';
 import '@p10node/office-engine/styles.css';
 import {
   ArrowPathIcon,
-  ArrowsPointingOutIcon,
   CheckIcon,
   ChatBubbleLeftEllipsisIcon,
   PresentationChartBarIcon,
@@ -19,6 +18,7 @@ import {
 import { getLocale, t } from '../../../../core/protocol/i18n';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { Button } from '../../../../ui/Button';
+import { SlideSizeIcon } from '../../../../ui/SlideSizeIcon';
 import { ColorPickerDialog, normalizeHex, rgbToHex } from '../../../../ui/ColorPicker';
 import {
   DocumentToolbarButton as Tool,
@@ -1032,7 +1032,7 @@ export default function OfficeEditor({
                 disabled={state.saving || !!state.incoming}
                 onClick={openSlideSize}
               >
-                <ArrowsPointingOutIcon />
+                <SlideSizeIcon />
               </Tool>
               <Tool label={t('document.office_present')} onClick={ctl.present}>
                 <PresentationChartBarIcon />
