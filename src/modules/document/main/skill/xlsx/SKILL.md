@@ -8,7 +8,7 @@ description: Create, read, inspect, edit, clean, or fix spreadsheets (.xlsx, .xl
 - **Privacy vs share:** Never save previews, rendered images, PDFs, thumbnails, unpacked directories, or temporary scripts in `chat-share` (shared deliverables). Put all previews and scratch files in `chat-sessions` (private working directory). Put only finished deliverables in `chat-share` or the project directory.
 - **Built-in local tools:** Prefer `nisyro` `office_read` (`outline: true` for sheets & visibility, `sheet`+`range` for values/formulas/`sharedFormulaMaster`, `query`), `office_check` (omit `sheet`/`range` for workbook-wide formula/error scan; pass `sheet` for one sheet; pass both for evaluated cells up to 200), and `office_render` (up to 4 one-based print pages per call + `totalPages`, no upload, no preview files written). Max 32 MiB.
 - **Environment & shell:** Run code via `command` matching the active shell (PowerShell 5.1, cmd, or Bash). Third-party packages and CLIs (`openpyxl`, `pandas`, `markitdown`, LibreOffice) are NOT preinstalled — check availability before use.
-- **Co-editing & uploads:** Edit the designated or starter file in place using atomic writes so Nisyro's live Office editor merges cleanly. Copy read-only uploads before editing.
+- **Starter files, co-editing & uploads:** Before creating a new file in `chat-share`, check whether a starter or referenced `.xlsx` already exists there (e.g. `新电子表格.xlsx` / `New spreadsheet.xlsx`). Update or overwrite it in place (atomically) instead of creating a second file, and if it still has a default placeholder name, you may rename it in place to a fitting `.xlsx` name. Preserve untouched XML and formatting where possible when editing an existing workbook so Nisyro's live Office editor merges cleanly. Copy read-only uploads before editing.
 - **Navigation:** Use `read_skill` with `outline: true`, then `section` to jump straight to a section below.
 
 # XLSX creation, editing, and analysis
@@ -17,7 +17,7 @@ description: Create, read, inspect, edit, clean, or fix spreadsheets (.xlsx, .xl
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Read & inspect**                                | `nisyro` `office_read` + `office_check` (`openpyxl` two-pass when scripting formulas and cached values; `markitdown file.xlsx` only if installed for a quick coordinate-free look) |
 | **Visual print QA**                               | `nisyro` `office_render` (`sheet` + `pages`, up to 4 per call, returns `totalPages`) — skip PDF/`pdftoppm` previews                                                                |
-| **Create or edit** (formulas, formatting, charts) | `openpyxl` (check `python -c "import openpyxl"` first)                                                                                                                             |
+| **Create or edit** (formulas, formatting, charts) | `openpyxl` (check `python -c "import openpyxl"` first); overwrite an existing blank starter `.xlsx` in `chat-share` in place (and rename if it still has a default name)           |
 | **Bulk data** in or out                           | `pandas` (`read_excel`, `to_excel`)                                                                                                                                                |
 
 ## Requirements for every output

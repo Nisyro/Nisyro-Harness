@@ -8,19 +8,19 @@ description: Create, read, inspect, edit, or redline Word documents (.docx) and 
 - **Privacy vs share:** Never save previews, rendered images, PDFs, thumbnails, unpacked directories, or temporary scripts in `chat-share` (shared deliverables). Put all previews and scratch files in `chat-sessions` (private working directory). Put only finished deliverables in `chat-share` or the project directory.
 - **Built-in local tools:** Prefer `nisyro` `office_read` (outline, query, tables, headers/footers, notes, comments, `trackedChanges`), `office_check` (package/XML validation, page setup, header/footer/comment/revision counts), and `office_render` (up to 4 one-based page images per call + `totalPages`, no upload, no preview files written). Max 32 MiB.
 - **Environment & shell:** Run code via `command` matching the active shell (PowerShell 5.1, cmd, or Bash). Third-party packages and CLIs (`docx`, `pandoc`, LibreOffice) are NOT preinstalled — check availability before use. On Windows, use Python `zipfile` instead of POSIX `zip`/`unzip`.
-- **Co-editing & uploads:** Edit the designated or starter file in place using atomic writes, preserving untouched XML parts so Nisyro's live Office editor merges cleanly. Copy read-only uploads before editing.
+- **Starter files, co-editing & uploads:** Before creating a new file in `chat-share`, check whether a starter or referenced `.docx` already exists there (e.g. `新文档.docx` / `New document.docx`). Update or overwrite it in place (atomically) instead of creating a second file, and if it still has a default placeholder name, you may rename it in place to a fitting `.docx` name. Preserve untouched XML parts when editing an existing document so Nisyro's live Office editor merges cleanly. Copy read-only uploads before editing.
 - **Navigation:** Use `read_skill` with `outline: true`, then `section` to jump straight to a workflow below.
 
 # DOCX creation, editing, and analysis
 
 A `.docx` is a ZIP archive of XML parts. Choose your approach by task:
 
-| Task                         | Approach                                                                                                                                                                                             |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Read & diagnose**          | `nisyro` `office_read` + `office_check` (use `document-reading` / `prepare_document` only when the user authorizes uploading to MinerU; `pandoc -t markdown file.docx` only if installed and needed) |
-| **Visual QA**                | `nisyro` `office_render` (up to 4 one-based pages per call, returns `totalPages`)                                                                                                                    |
-| **Create new**               | Write a `docx` (docx-js) Node script (check `node -e "require('docx')"` first)                                                                                                                       |
-| **Edit existing / template** | Unpack to `chat-sessions/unpacked/` with Python `zipfile` → edit `word/document.xml` in place → repack without directory entries (docx-js cannot open existing files)                                |
+| Task                                | Approach                                                                                                                                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Read & diagnose**                 | `nisyro` `office_read` + `office_check` (use `document-reading` / `prepare_document` only when the user authorizes uploading to MinerU; `pandoc -t markdown file.docx` only if installed and needed) |
+| **Visual QA**                       | `nisyro` `office_render` (up to 4 one-based pages per call, returns `totalPages`)                                                                                                                    |
+| **Create new / fill blank starter** | Write a `docx` (docx-js) Node script (check `node -e "require('docx')"` first); overwrite an existing blank starter `.docx` in `chat-share` in place (and rename if it still has a default name)     |
+| **Edit existing / template**        | Unpack to `chat-sessions/unpacked/` with Python `zipfile` → edit `word/document.xml` in place → repack without directory entries (docx-js cannot open existing files)                                |
 
 ## Creating with docx-js — gotchas
 

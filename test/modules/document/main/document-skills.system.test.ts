@@ -106,6 +106,10 @@ it('bundles all four comprehensive built-in skills with valid frontmatter and Ni
     ])
       expect(firstPage).toContain(token);
     expect(firstPage).toContain('NOT preinstalled');
+    if (skill.name !== 'pdf') {
+      expect(firstPage).toContain('starter');
+      expect(firstPage).toContain('rename');
+    }
 
     const outline = JSON.parse(skillPage(entry.content, { outline: true }, 4096).text) as {
       headings: { title: string; line: number }[];
