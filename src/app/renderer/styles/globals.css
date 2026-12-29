@@ -990,6 +990,14 @@ section[data-setting-id] > [data-setting-highlight]::after {
     @apply glass;
   }
 }
+[data-office-editor] .de-ebar-host:has(> [data-office-view-controls]) {
+  display: flex;
+  align-items: center;
+
+  & > .de-ebar {
+    flex: 1;
+  }
+}
 [data-office-editor='xlsx'] .de-root:has(> .de-ebar-host)::before,
 [data-office-editor='xlsx'] .de-root:has(.de-fx):not(:has(> .de-ebar-host))::before {
   content: '';
@@ -1044,6 +1052,9 @@ section[data-setting-id] > [data-setting-highlight]::after {
 [data-office-editor='xlsx'] .de-body:has(> .de-cm-panel) .de-grid {
   margin-right: var(--spacing-app-gap);
 }
+[data-office-editor='xlsx'] :is(.de-fx, .de-tab-bar, .de-tab-stats) {
+  @apply font-sans text-ui-callout tabular-nums;
+}
 [data-office-editor='xlsx'] .de-fx {
   grid-row: 1;
   grid-column: 1;
@@ -1075,7 +1086,6 @@ section[data-setting-id] > [data-setting-highlight]::after {
   padding: 0 10px 0 6px;
   border-right: 0;
   color: var(--ink-2);
-  line-height: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1092,8 +1102,8 @@ section[data-setting-id] > [data-setting-highlight]::after {
   }
 }
 [data-office-editor='xlsx'] .de-fx-val {
-  height: 26px;
-  line-height: 26px;
+  height: var(--spacing-control-xs);
+  line-height: var(--spacing-control-xs);
   padding: 0 8px;
 }
 [data-office-editor='xlsx'] .de-fx-input {
@@ -1136,6 +1146,7 @@ section[data-setting-id] > [data-setting-highlight]::after {
 }
 [data-office-editor='xlsx'] .de-tabs {
   height: 100%;
+  scroll-behavior: smooth;
   padding: 0 2px;
   gap: 2px;
   border: none;
@@ -1144,14 +1155,14 @@ section[data-setting-id] > [data-setting-highlight]::after {
   scrollbar-width: none;
 }
 [data-office-editor='xlsx'] .de-tab {
-  height: 26px;
+  height: var(--spacing-control-xs);
   margin: 0;
   padding: 0 10px;
   border-radius: var(--radius-pill);
   color: var(--ink-2);
 }
 [data-office-editor='xlsx'] .de-tab.de-tab-add {
-  width: 26px;
+  width: var(--spacing-control-xs);
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -1164,7 +1175,7 @@ section[data-setting-id] > [data-setting-highlight]::after {
   box-shadow: var(--shadow-card);
 }
 [data-office-editor='xlsx'] .de-tab-input {
-  height: 24px;
+  height: var(--spacing-control-xs);
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-control);
@@ -1177,6 +1188,9 @@ section[data-setting-id] > [data-setting-highlight]::after {
 [data-office-editor='xlsx'] .de-tab-stats {
   position: relative;
   flex: none;
+  max-width: min(35cqw, 24rem);
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 10px;
   padding: 0 4px 0 12px;
   border-left: 0;
@@ -1198,10 +1212,15 @@ section[data-setting-id] > [data-setting-highlight]::after {
   [data-office-editor='xlsx'] .de-fx-ref {
     width: 64px;
   }
+  [data-office-editor='xlsx'] .de-tab-bar {
+    max-width: 64cqw;
+  }
+  [data-office-editor='xlsx'] .de-tab {
+    padding-inline: calc(1.5 * var(--spacing));
+  }
   [data-office-editor='xlsx'] .de-tab-stats {
     gap: 8px;
     padding-left: 10px;
-    font-size: 11px;
   }
 }
 @container (width < 32rem) {

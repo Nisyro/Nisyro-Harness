@@ -21,6 +21,7 @@ const client = vi.hoisted(() => ({ readOffice: vi.fn(), saveOffice: vi.fn() }));
 const engineState = vi.hoisted(() => ({
   dirty: false,
   props: null as null | {
+    name?: string;
     controller: {
       snapshot: () => {
         dirty: boolean;
@@ -32,7 +33,7 @@ const engineState = vi.hoisted(() => ({
       subscribe: (fn: () => void) => () => void;
       format: (cmd: unknown) => void;
     };
-    components?: unknown;
+    components?: typeof officeComponents;
     onDirtyChange?: (dirty: boolean) => void;
     onSave?: (blob: Blob) => Promise<void>;
     onLoad?: (client?: unknown) => void;
@@ -46,7 +47,7 @@ const engineState = vi.hoisted(() => ({
   present: vi.fn(),
   gotoPage: vi.fn(),
   page: null as { current: number; count: number } | null,
-  zoom: { value: 1 as const, effective: 1 },
+  zoom: { value: 1, effective: 1 } as { value: number; effective: number } | null,
   currentFormat: {
     bold: true,
     italic: false,
@@ -122,10 +123,19 @@ vi.mock('@p10node/office-engine', () => ({
   SlideView: ({ model }: { model: { index: number } }) => <div data-present-slide={model.index} />,
   DocViewer: (props: typeof engineState.props) => {
     engineState.props = props;
+    const Select = props?.components?.Select;
     return (
       <div className="de-root">
         <div className="de-ebar-host">
           <span data-toolbar-text="">Toolbar label</span>
+          {Select && props?.name?.endsWith('.pptx') && (
+            <Select
+              title="Slides"
+              icon="slideAdd"
+              options={[{ value: 'add', label: 'Add' }]}
+              onChange={vi.fn()}
+            />
+          )}
         </div>
         <div className="de-body">
           <p data-doc-text="">Hello Office</p>
@@ -191,6 +201,7 @@ async function mountEditor(
   quote = vi.fn(),
   onEdit = vi.fn(),
   format: 'docx' | 'xlsx' | 'pptx' = 'docx',
+  tabbed = false,
 ) {
   const container = document.createElement('div');
   document.body.append(container);
@@ -202,6 +213,7 @@ async function mountEditor(
         <OfficeEditor
           id={`doc.${format}`}
           format={format}
+          tabbed={tabbed}
           url={`nisyro-resource://doc.${format}`}
           toolbar={(controls) => controls}
           onQuote={quote}
@@ -497,6 +509,37 @@ it('handles common Office keyboard shortcuts and leaves Ctrl+R free in xlsx', as
   }
 });
 
+it('centers a clicked worksheet inside its tab strip without scrolling the editor', async () => {
+  const raw = readFileSync('src/modules/document/main/templates/welcome-xlsx.base64', 'utf8');
+  client.readOffice.mockResolvedValueOnce({
+    revision: 'r1',
+    bytes: new Uint8Array(Buffer.from(raw, 'base64')),
+  });
+  const { container, cleanup } = await mountEditor(vi.fn(), vi.fn(), 'xlsx', true);
+  try {
+    const tabs = document.createElement('div');
+    tabs.className = 'de-tabs';
+    const tab = document.createElement('button');
+    tab.setAttribute('role', 'tab');
+    const add = document.createElement('button');
+    add.className = 'de-tab-add';
+    const scroll = vi.fn();
+    tab.scrollIntoView = add.scrollIntoView = scroll;
+    tabs.append(add, tab);
+    container.querySelector('.de-body')!.append(tabs);
+    await act(async () => add.click());
+    expect(scroll).not.toHaveBeenCalled();
+    await act(async () => tab.click());
+    expect(scroll).toHaveBeenCalledWith({
+      block: 'nearest',
+      inline: 'center',
+      container: 'nearest',
+    });
+  } finally {
+    await cleanup();
+  }
+});
+
 it('clamps overflowing toolbar popups and context menus off the editor edges', async () => {
   const { container, cleanup } = await mountEditor();
   try {
@@ -573,26 +616,94 @@ it('intercepts native color picker buttons with Nisyro ColorPickerDialog', async
   }
 });
 
-it('shows the Slide Size button for pptx and opens SlideSizeDialog', async () => {
-  const rawPptx = readFileSync('src/modules/document/main/templates/welcome-pptx.base64', 'utf8');
-  client.readOffice.mockResolvedValueOnce({
-    revision: 'r-pptx',
-    bytes: new Uint8Array(Buffer.from(rawPptx, 'base64')),
-  });
-  const pptx = await mountEditor(vi.fn(), vi.fn(), 'pptx');
-  try {
-    const sizeBtn = pptx.container.querySelector<HTMLButtonElement>(
-      `button[aria-label="${t('document.office_slide_size')}"]`,
-    )!;
-    expect(sizeBtn).not.toBeNull();
-    await act(async () => sizeBtn.click());
-    const dialog = document.querySelector('[data-slot="dialog-content"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog!.textContent).toContain(t('document.office_slide_size'));
-  } finally {
-    await pptx.cleanup();
-  }
-});
+it.each(['docx', 'pptx', 'xlsx'] as const)(
+  'merges only supported view controls into the %s tab toolbar',
+  async (format) => {
+    const raw = readFileSync(
+      `src/modules/document/main/templates/welcome-${format}.base64`,
+      'utf8',
+    );
+    client.readOffice.mockResolvedValueOnce({
+      revision: 'r1',
+      bytes: new Uint8Array(Buffer.from(raw, 'base64')),
+    });
+    if (format === 'xlsx') engineState.zoom = null;
+    const { container, cleanup } = await mountEditor(vi.fn(), vi.fn(), format, true);
+    try {
+      const bar = container.querySelector('.de-ebar-host')!;
+      for (const label of [
+        t('document.office_refresh'),
+        t('document.office_save'),
+        t('document.submit_a_modification_request'),
+        t('document.office_present'),
+      ]) {
+        expect(container.querySelector(`button[aria-label="${label}"]`)).toBeNull();
+      }
+      const size = bar.querySelector<HTMLButtonElement>(
+        `button[aria-label="${t('document.office_slide_size')}"]`,
+      );
+      expect(size).toBeNull();
+      const zoom = bar.querySelector<HTMLButtonElement>(
+        `button[aria-label="${t('document.office_zoom')}"]`,
+      );
+      if (format === 'xlsx') {
+        expect(zoom).toBeNull();
+        expect(bar.querySelector('[data-office-view-controls]')).toBeNull();
+        return;
+      }
+      expect(zoom?.textContent).toContain('100%');
+      const pick = async (label: string) => {
+        await act(async () => {
+          zoom!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        });
+        const item = [
+          ...document.querySelectorAll<HTMLElement>('[data-office-select-pop] [role=option]'),
+        ].find((node) => node.textContent === label);
+        await act(async () => item!.click());
+      };
+      await pick('125%');
+      expect(engineState.setZoom).toHaveBeenCalledWith(1.25);
+      await pick(t('ui.fit_width'));
+      expect(engineState.setZoom).toHaveBeenCalledWith('fit');
+      await pick(t('ui.zoom_in'));
+      await pick(t('ui.zoom_out'));
+      expect(engineState.zoomIn).toHaveBeenCalledOnce();
+      expect(engineState.zoomOut).toHaveBeenCalledOnce();
+    } finally {
+      await cleanup();
+    }
+  },
+);
+
+it.each([true, false])(
+  'opens Slide Size from the engine slide menu (tabbed %s)',
+  async (tabbed) => {
+    const rawPptx = readFileSync('src/modules/document/main/templates/welcome-pptx.base64', 'utf8');
+    client.readOffice.mockResolvedValueOnce({
+      revision: 'r-pptx',
+      bytes: new Uint8Array(Buffer.from(rawPptx, 'base64')),
+    });
+    const pptx = await mountEditor(vi.fn(), vi.fn(), 'pptx', tabbed);
+    try {
+      const trigger = pptx.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Slides"]',
+      )!;
+      await act(async () => {
+        trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+      const size = [
+        ...document.querySelectorAll<HTMLElement>('[data-office-select-pop] [role=option]'),
+      ].find((node) => node.textContent === t('document.office_slide_size'));
+      expect(size?.querySelector('svg')).toBeTruthy();
+      await act(async () => size!.click());
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      expect(dialog).not.toBeNull();
+      expect(dialog!.textContent).toContain(t('document.office_slide_size'));
+    } finally {
+      await pptx.cleanup();
+    }
+  },
+);
 
 it('reorders pptx slides on thumbnail pointer drag and ignores simple clicks', async () => {
   const deck = zipSync({

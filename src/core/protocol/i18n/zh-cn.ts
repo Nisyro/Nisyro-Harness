@@ -1956,6 +1956,7 @@ export const messages: Record<string, string> = {
   'document.office_present': '演示幻灯片',
   'document.office_present_end': '放映结束',
   'document.office_present_exit': '单击退出放映',
+  'document.office_zoom': '缩放',
   'document.office_slide_size': '幻灯片大小',
   'document.office_slide_size_desc': '适用于当前演示文稿中的所有幻灯片。',
   'document.office_slide_preset': '尺寸预设',

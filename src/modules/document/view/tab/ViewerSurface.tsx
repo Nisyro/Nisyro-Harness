@@ -126,9 +126,10 @@ export function ViewerSurface({
           />
         )}
         {editMode && entryId && office && (
-          <Suspense fallback={toolbar()}>
+          <Suspense fallback={host.onClose ? toolbar() : null}>
             <OfficeEditor
               key={entryId}
+              tabbed={!host.onClose}
               id={entryId}
               format={branch}
               onEdit={() => host.keepDocument?.(entryId)}

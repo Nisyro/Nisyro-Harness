@@ -6,7 +6,11 @@ import {
   type SelectProps,
   type ToastProps,
   type UIComponents,
+  type ViewerController,
+  type ViewerState,
 } from '@p10node/office-engine';
+import { t } from '../../../../core/protocol/i18n';
+import { SlideSizeIcon } from '../../../../ui/SlideSizeIcon';
 import { Button } from '../../../../ui/Button';
 import { cn } from '../../../../ui/cn';
 import {
@@ -20,7 +24,10 @@ import {
 import { Popover, PopoverAnchor, PopoverContent } from '../../../../ui/Popover';
 import { showToast } from '../../../../ui/Toast';
 
-export const OfficePresentContext = createContext<((fromStart: boolean) => void) | null>(null);
+export const OfficeSlideContext = createContext<{
+  present: (fromStart: boolean) => void;
+  resize?: () => void;
+} | null>(null);
 
 function scrollListOption(list: HTMLDivElement, option: HTMLElement) {
   const listRect = list.getBoundingClientRect();
@@ -32,7 +39,7 @@ function scrollListOption(list: HTMLDivElement, option: HTMLElement) {
 
 function OfficeSelect({
   title,
-  options,
+  options: items,
   onChange,
   value,
   placeholder,
@@ -46,7 +53,17 @@ function OfficeSelect({
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
-  const present = useContext(OfficePresentContext);
+  const slides = useContext(OfficeSlideContext);
+  const sizeOption: DropOption<string> | null =
+    slides && icon === 'slideAdd'
+      ? {
+          value: 'slideSize',
+          label: t('document.office_slide_size'),
+          sep: true,
+          disabled: !slides.resize,
+        }
+      : null;
+  const options = sizeOption ? [...items, sizeOption] : items;
   const [collision, setCollision] = useState<{ boundary: HTMLElement | null; pad: number }>({
     boundary: null,
     pad: 24,
@@ -75,13 +92,17 @@ function OfficeSelect({
   const pick = (option: DropOption<string | number>) => {
     if (option.disabled) return;
     setOpen(false);
+    if (option === sizeOption) {
+      slides?.resize?.();
+      return;
+    }
     if (
-      present &&
+      slides &&
       options.length === 2 &&
       options[0]?.value === 'cur' &&
       options[1]?.value === 'start'
     ) {
-      present(option.value === 'start');
+      slides.present(option.value === 'start');
       return;
     }
     onChange(option.value);
@@ -224,6 +245,7 @@ function OfficeSelect({
                   {index === selectedIndex && <Icon name="check" size={14} />}
                 </span>
               )}
+              {option === sizeOption && <SlideSizeIcon className="size-4 shrink-0" />}
               {option.icon && <Icon name={option.icon} size={16} />}
               <span className="min-w-0 flex-1 truncate" style={option.style}>
                 {option.label}
@@ -238,6 +260,41 @@ function OfficeSelect({
         ))}
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function OfficeZoomMenu({
+  zoom,
+  controller,
+}: {
+  zoom: NonNullable<ViewerState['zoom']>;
+  controller: ViewerController;
+}) {
+  return (
+    <OfficeSelect
+      title={t('document.office_zoom')}
+      label={
+        <span className="inline-block min-w-9 text-right tabular-nums">
+          {Math.round(zoom.effective * 100)}%
+        </span>
+      }
+      value={zoom.value}
+      alignRight
+      options={[
+        { value: 'in', label: t('ui.zoom_in') },
+        { value: 'out', label: t('ui.zoom_out') },
+        { value: 'fit', label: t('ui.fit_width'), sep: true },
+        ...[50, 75, 100, 125, 150, 200].map((percent) => ({
+          value: percent / 100,
+          label: `${percent}%`,
+        })),
+      ]}
+      onChange={(value) => {
+        if (value === 'in') controller.zoomIn();
+        else if (value === 'out') controller.zoomOut();
+        else if (value === 'fit' || typeof value === 'number') controller.setZoom(value);
+      }}
+    />
   );
 }
 

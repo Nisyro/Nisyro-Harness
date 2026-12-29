@@ -1,4 +1,5 @@
 ﻿import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useStore } from 'zustand';
 import {
@@ -21,17 +22,18 @@ import {
 import { getLocale, t } from '../../../../core/protocol/i18n';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { Button } from '../../../../ui/Button';
-import { SlideSizeIcon } from '../../../../ui/SlideSizeIcon';
+import { cn } from '../../../../ui/cn';
 import { ColorPickerDialog, normalizeHex, rgbToHex } from '../../../../ui/ColorPicker';
 import {
   DocumentToolbarButton as Tool,
+  DocumentToolbarDivider,
   DocumentZoomControls,
 } from '../../../../ui/DocumentToolbar';
 import type { OfficeDocumentFormat } from '../../contract';
 import { OfficePreview } from '../viewers/OfficePreview';
 import { wheelZoomFactor } from '../viewers/use-pinch-zoom';
 import { ReloadDraftButton } from '../tab/ReloadDraftButton';
-import { OfficePresentContext, officeComponents } from './OfficeEngineUi';
+import { OfficeSlideContext, OfficeZoomMenu, officeComponents } from './OfficeEngineUi';
 import { OfficePresenter } from './OfficePresenter';
 import { OfficeSelectionToolbar } from './OfficeSelectionToolbar';
 import { officeDrafts } from './registry';
@@ -96,6 +98,7 @@ const blockingOverlay =
 const externalOverlay = '[data-office-select-pop], [data-slot="dialog-content"]';
 
 const selectionToolbarZone = '[data-office-selection-toolbar], [data-radix-popper-content-wrapper]';
+const sheetTabScroll = { block: 'nearest', inline: 'center', container: 'nearest' } as const;
 
 const clampedPopup =
   '.de-tb-pop, .de-dd-pop, .de-size-pop, .de-ctx, .de-filtercard, .de-listcard, .de-linkcard, .de-fassist-at';
@@ -325,6 +328,7 @@ export default function OfficeEditor({
   id,
   format,
   url,
+  tabbed = false,
   toolbar,
   onQuote,
   onEdit,
@@ -332,6 +336,7 @@ export default function OfficeEditor({
   id: string;
   format: OfficeDocumentFormat;
   url: string;
+  tabbed?: boolean;
   toolbar: (controls?: ReactNode) => ReactNode;
   onQuote?: (location: string, text: string) => void;
   onEdit: () => void;
@@ -352,6 +357,7 @@ export default function OfficeEditor({
   const [selection, setSelection] = useState<OfficeSelection | null>(null);
   const [colorPickerInitial, setColorPickerInitial] = useState<string | null>(null);
   const [slideSize, setSlideSize] = useState<SlideSizeInfo | null>(null);
+  const [editBar, setEditBar] = useState<HTMLElement | null>(null);
   const [presentation, setPresentation] = useState<{
     client: DocumentClient;
     meta: PresentationMeta;
@@ -813,7 +819,15 @@ export default function OfficeEditor({
       clampFrame = requestAnimationFrame(() => clampPopups(node));
     };
     const onResize = () => clampPopups(node);
-    const observer = new MutationObserver(scheduleClamp);
+    let bar = node.querySelector<HTMLElement>('.de-ebar-host');
+    setEditBar(bar);
+    const observer = new MutationObserver(() => {
+      if (!bar || !node.contains(bar)) {
+        bar = node.querySelector<HTMLElement>('.de-ebar-host');
+        setEditBar(bar);
+      }
+      scheduleClamp();
+    });
     observer.observe(node, { childList: true, subtree: true });
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(node);
@@ -871,7 +885,7 @@ export default function OfficeEditor({
     <div
       ref={attachDraft}
       data-office-editor={format}
-      className="@container flex min-h-0 min-w-0 flex-1 flex-col"
+      className={cn('@container flex min-h-0 min-w-0 flex-1 flex-col', tabbed && 'pt-1')}
       onKeyDownCapture={(event) => {
         if (event.nativeEvent.isComposing) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -1043,28 +1057,31 @@ export default function OfficeEditor({
         }
       }}
     >
-      {toolbar(
-        <>
-          {view.zoom && (
-            <div className="hidden items-center @lg:flex">
-              <DocumentZoomControls
-                zoom={view.zoom.effective}
-                onZoomOut={ctl.zoomOut}
-                onZoomIn={ctl.zoomIn}
-                onReset={() => ctl.setZoom(1)}
-                onFit={() => ctl.setZoom('fit')}
-              />
-            </div>
-          )}
-          {format === 'pptx' && (
-            <>
-              <Tool
-                label={t('document.office_slide_size')}
-                disabled={state.saving || !!state.incoming}
-                onClick={openSlideSize}
-              >
-                <SlideSizeIcon />
-              </Tool>
+      {tabbed &&
+        editBar &&
+        view.zoom &&
+        createPortal(
+          <div data-office-view-controls="" className="order-last flex shrink-0 items-center pr-2">
+            <DocumentToolbarDivider />
+            <OfficeZoomMenu zoom={view.zoom} controller={ctl} />
+          </div>,
+          editBar,
+        )}
+      {!tabbed &&
+        toolbar(
+          <>
+            {view.zoom && (
+              <div className="hidden items-center @lg:flex">
+                <DocumentZoomControls
+                  zoom={view.zoom.effective}
+                  onZoomOut={ctl.zoomOut}
+                  onZoomIn={ctl.zoomIn}
+                  onReset={() => ctl.setZoom(1)}
+                  onFit={() => ctl.setZoom('fit')}
+                />
+              </div>
+            )}
+            {format === 'pptx' && (
               <Tool
                 label={t('document.office_present')}
                 disabled={!view.page}
@@ -1072,35 +1089,34 @@ export default function OfficeEditor({
               >
                 <PresentationChartBarIcon />
               </Tool>
-            </>
-          )}
-          {onQuote && (
+            )}
+            {onQuote && (
+              <Tool
+                label={t('document.submit_a_modification_request')}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => quote(event.currentTarget)}
+              >
+                <ChatBubbleLeftEllipsisIcon />
+              </Tool>
+            )}
             <Tool
-              label={t('document.submit_a_modification_request')}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => quote(event.currentTarget)}
+              label={t('document.office_refresh')}
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
             >
-              <ChatBubbleLeftEllipsisIcon />
+              <ArrowPathIcon />
             </Tool>
-          )}
-          <Tool
-            label={t('document.office_refresh')}
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            <ArrowPathIcon />
-          </Tool>
-          <Tool
-            label={t('document.office_save')}
-            disabled={!state.dirty || state.saving || !!state.incoming}
-            onClick={() => void draft.save()}
-            className="w-auto gap-1 px-2"
-          >
-            <CheckIcon />
-            <span className="hidden text-ui-caption @sm:inline">{status}</span>
-          </Tool>
-        </>,
-      )}
+            <Tool
+              label={t('document.office_save')}
+              disabled={!state.dirty || state.saving || !!state.incoming}
+              onClick={() => void draft.save()}
+              className="w-auto gap-1 px-2"
+            >
+              <CheckIcon />
+              <span className="hidden text-ui-caption @sm:inline">{status}</span>
+            </Tool>
+          </>,
+        )}
       {state.merged && (
         <span role="status" className="px-app text-ui-caption text-ink-2">
           {t('document.office_status')}
@@ -1139,11 +1155,25 @@ export default function OfficeEditor({
           inert={!!state.incoming}
           onInputCapture={draft.schedule}
           onKeyDownCapture={draft.schedule}
+          onClick={(event) => {
+            if (format !== 'xlsx' || !(event.target instanceof Element)) return;
+            const tab = event.target.closest('.de-tabs > [role="tab"]');
+            tab?.scrollIntoView(sheetTabScroll);
+          }}
           onPointerDownCapture={() => {
             onEditRef.current = onEdit;
           }}
         >
-          <OfficePresentContext.Provider value={startPresent}>
+          <OfficeSlideContext.Provider
+            value={
+              format === 'pptx'
+                ? {
+                    present: startPresent,
+                    resize: state.saving || state.incoming ? undefined : openSlideSize,
+                  }
+                : null
+            }
+          >
             <DocViewer
               src={state.source}
               name={id.split(/[\\/]/).pop()}
@@ -1192,7 +1222,7 @@ export default function OfficeEditor({
               worker={false}
               zoom="fit"
             />
-          </OfficePresentContext.Provider>
+          </OfficeSlideContext.Provider>
         </div>
       ) : (
         <p className="p-4 text-ui-callout text-ink-2">{t('document.loading_documents')}</p>

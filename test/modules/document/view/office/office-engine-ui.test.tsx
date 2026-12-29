@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
-  OfficePresentContext,
+  OfficeSlideContext,
   officeComponents,
 } from '../../../../../src/modules/document/view/office/OfficeEngineUi';
 import { toasts, dismissToast } from '../../../../../src/ui/Toast';
@@ -91,7 +91,7 @@ it('OfficeSelect routes the slideshow options to the host present handler', asyn
   try {
     await act(async () => {
       root.render(
-        <OfficePresentContext.Provider value={onPresent}>
+        <OfficeSlideContext.Provider value={{ present: onPresent }}>
           <Select
             title="Present"
             options={[
@@ -100,7 +100,7 @@ it('OfficeSelect routes the slideshow options to the host present handler', asyn
             ]}
             onChange={onChange}
           />
-        </OfficePresentContext.Provider>,
+        </OfficeSlideContext.Provider>,
       );
     });
 
