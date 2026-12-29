@@ -2,6 +2,7 @@ import { t as i18nT } from '../../../core/protocol/i18n';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { adaptOfficeSkill } from './office-skills';
 import { cp, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostPorts } from '../../../core/ports';
@@ -14,6 +15,19 @@ const SHA256 = '062674b4487dead9dd9b4a3689129bed7fe967d5e63a688672cbb34f2d8758d8
 let installation: Promise<void> | undefined;
 let controller: AbortController | undefined;
 let state: SkillDependency = { status: 'missing' };
+
+const source = `https://github.com/anthropics/skills\nRevision: ${REVISION}\n`;
+
+export function upgradeDocumentSkills() {
+  for (const name of DOCUMENT_SKILLS) {
+    if (name === 'pdf') continue;
+    const target = join(builtinSkillsDirectory(), name);
+    try {
+      if (readFileSync(join(target, 'SOURCE.txt'), 'utf8') === source)
+        adaptOfficeSkill(target, name);
+    } catch {}
+  }
+}
 
 export function documentSkillsDependency(): SkillDependency {
   if (installation) return { ...state };
@@ -123,10 +137,8 @@ export function installDocumentSkills(): Promise<void> {
           join(staging, prefix, 'THIRD_PARTY_NOTICES.md'),
           join(target, 'THIRD_PARTY_NOTICES.md'),
         );
-        await writeFile(
-          join(target, 'SOURCE.txt'),
-          `https://github.com/anthropics/skills\nRevision: ${REVISION}\n`,
-        );
+        if (name !== 'pdf') adaptOfficeSkill(target, name, true);
+        await writeFile(join(target, 'SOURCE.txt'), source);
       }
       signal.throwIfAborted();
       state = { status: 'ready' };

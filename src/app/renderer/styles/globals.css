@@ -1223,6 +1223,44 @@ section[data-setting-id] > [data-setting-highlight]::after {
 [data-office-editor] .de-tb-hint {
   font-size: var(--text-ui-callout);
 }
+.office-present {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-tooltip);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--de-present-bg, #000);
+  outline: none;
+  cursor: none;
+}
+.office-present[data-ended='true'] {
+  cursor: default;
+}
+.office-present-n {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  color: var(--de-present-ink, rgb(255 255 255 / 50%));
+  font: 12px var(--font-sans);
+  pointer-events: none;
+}
+.office-present-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--de-present-ink, rgb(255 255 255 / 50%));
+  text-align: center;
+}
+.office-present-end-title {
+  color: rgb(255 255 255 / 80%);
+  font-size: var(--text-ui-title-3);
+  font-weight: 600;
+}
+.office-present-end-hint {
+  font-size: var(--text-ui-callout);
+}
 [data-office-editor='pptx'] .de-ebar:not(:has(.de-ebar-morewrap)) .de-ebar-it:has(> .de-tb-hint) {
   margin-left: auto;
 }

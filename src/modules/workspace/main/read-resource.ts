@@ -25,7 +25,7 @@ export function documentHint(ref: ResourceRef, title: string, format: string) {
     readable: false,
     totalCharacters: null,
     nextOffset: null,
-    hint: 'Use the document-reading skill. Run nisyro prepare_document to parse the document with MinerU, then read the returned Markdown and images. If the MinerU token is missing, configure it in Settings › Skills.',
+    hint: 'For Office edits or exact cells, use the matching format skill on the original file when accessible. For authorized extraction, use the document-reading skill with this ref. nisyro prepare_document uploads the original to MinerU.',
   };
 }
 

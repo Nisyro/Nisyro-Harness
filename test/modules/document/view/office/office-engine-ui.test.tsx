@@ -2,7 +2,10 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { officeComponents } from '../../../../../src/modules/document/view/office/OfficeEngineUi';
+import {
+  OfficePresentContext,
+  officeComponents,
+} from '../../../../../src/modules/document/view/office/OfficeEngineUi';
 import { toasts, dismissToast } from '../../../../../src/ui/Toast';
 
 vi.mock('@p10node/office-engine', () => ({
@@ -71,6 +74,49 @@ it('OfficeSelect opens in a portal without stealing focus and supports keyboard 
 
     expect(onChange).toHaveBeenCalledWith(1.5);
     expect(document.querySelector('[data-office-select-pop]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it('OfficeSelect routes the slideshow options to the host present handler', async () => {
+  const Select = officeComponents.Select!;
+  const onChange = vi.fn();
+  const onPresent = vi.fn();
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        <OfficePresentContext.Provider value={onPresent}>
+          <Select
+            title="Present"
+            options={[
+              { value: 'cur', label: 'From current slide' },
+              { value: 'start', label: 'From beginning' },
+            ]}
+            onChange={onChange}
+          />
+        </OfficePresentContext.Provider>,
+      );
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Present"]')!;
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+    expect(options.map((option) => option.textContent)).toEqual([
+      'From current slide',
+      'From beginning',
+    ]);
+    await act(async () => options[1]!.click());
+
+    expect(onPresent).toHaveBeenCalledWith(true);
+    expect(onChange).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();

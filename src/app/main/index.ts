@@ -310,12 +310,14 @@ async function createWindow(): Promise<void> {
     }
   });
   const session = window.webContents.session;
-  const allowClipboard = (_contents: unknown, permission: string) =>
-    permission === 'clipboard-sanitized-write' || permission === 'clipboard-read';
+  const allowPermission = (contents: Electron.WebContents | null, permission: string) =>
+    permission === 'clipboard-sanitized-write' ||
+    permission === 'clipboard-read' ||
+    (contents === window.webContents && permission === 'fullscreen');
   session.setPermissionRequestHandler((contents, permission, callback) =>
-    callback(allowClipboard(contents, permission)),
+    callback(allowPermission(contents, permission)),
   );
-  session.setPermissionCheckHandler(allowClipboard);
+  session.setPermissionCheckHandler(allowPermission);
 
   const sendWindowState = () => {
     sendToRenderer(window.webContents, 'window:state', { maximized: window.isMaximized() });

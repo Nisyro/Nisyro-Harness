@@ -1954,6 +1954,8 @@ export const messages: Record<string, string> = {
   'document.office_limit': '编辑支持 32 MB 以内的文件。',
   'document.office_invalid': '无法编辑此文件。请检查文件格式、大小或保护设置。',
   'document.office_present': '演示幻灯片',
+  'document.office_present_end': '放映结束',
+  'document.office_present_exit': '单击退出放映',
   'document.office_slide_size': '幻灯片大小',
   'document.office_slide_size_desc': '适用于当前演示文稿中的所有幻灯片。',
   'document.office_slide_preset': '尺寸预设',

@@ -4,7 +4,10 @@ import { useStore } from 'zustand';
 import {
   DocViewer,
   useViewerState,
+  type DocumentClient,
   type FormatCommand,
+  type PresentationMeta,
+  type Theme,
   type ThemeTokens,
 } from '@p10node/office-engine';
 import { zhCn } from '@p10node/office-engine/locales/zh-cn';
@@ -28,7 +31,8 @@ import type { OfficeDocumentFormat } from '../../contract';
 import { OfficePreview } from '../viewers/OfficePreview';
 import { wheelZoomFactor } from '../viewers/use-pinch-zoom';
 import { ReloadDraftButton } from '../tab/ReloadDraftButton';
-import { officeComponents } from './OfficeEngineUi';
+import { OfficePresentContext, officeComponents } from './OfficeEngineUi';
+import { OfficePresenter } from './OfficePresenter';
 import { OfficeSelectionToolbar } from './OfficeSelectionToolbar';
 import { officeDrafts } from './registry';
 import { OfficeDraft } from './draft';
@@ -342,11 +346,19 @@ export default function OfficeEditor({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const colorInputRef = useRef<HTMLInputElement | null>(null);
   const onEditRef = useRef(onEdit);
+  const clientRef = useRef<DocumentClient | null>(null);
   const pendingSlideRef = useRef<number | null>(null);
   const pendingSubRef = useRef<(() => void) | null>(null);
   const [selection, setSelection] = useState<OfficeSelection | null>(null);
   const [colorPickerInitial, setColorPickerInitial] = useState<string | null>(null);
   const [slideSize, setSlideSize] = useState<SlideSizeInfo | null>(null);
+  const [presentation, setPresentation] = useState<{
+    client: DocumentClient;
+    meta: PresentationMeta;
+    start: number;
+  } | null>(null);
+  const [closePresentation] = useState(() => () => setPresentation(null));
+  const officeTheme: Theme = { mode: dark ? 'dark' : 'light', tokens: officeTokens };
   const query = useQuery({
     queryKey: ['office', id, url],
     queryFn: draft.refresh,
@@ -392,6 +404,18 @@ export default function OfficeEditor({
   const applyFormat = (cmd: FormatCommand) => {
     ctl.format(cmd);
     draft.schedule();
+  };
+  const startPresent = (fromStart: boolean) => {
+    const client = clientRef.current;
+    const meta = client?.info.pptx;
+    if (!client || !meta) return;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const current = ctl.snapshot().page?.current ?? 1;
+    setPresentation({
+      client,
+      meta,
+      start: fromStart ? 0 : Math.max(0, current - 1),
+    });
   };
   const [attachSelection] = useState(() => (node: HTMLDivElement | null) => {
     hostRef.current = node;
@@ -854,6 +878,21 @@ export default function OfficeEditor({
           event.preventDefault();
           event.stopPropagation();
           void draft.save();
+          return;
+        }
+        if (
+          format === 'pptx' &&
+          event.key === 'F5' &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
+          const target = event.target instanceof HTMLElement ? event.target : null;
+          if (!target?.closest('input, textarea, select, [contenteditable="true"]')) {
+            event.preventDefault();
+            event.stopPropagation();
+            startPresent(event.shiftKey);
+          }
         }
       }}
       onKeyDown={(event) => {
@@ -889,14 +928,6 @@ export default function OfficeEditor({
             }
           }
           return;
-        }
-        if (format === 'pptx' && event.key === 'F5' && !mod && !event.altKey && !inField) {
-          if (!target?.closest('[contenteditable="true"]')) {
-            event.preventDefault();
-            event.stopPropagation();
-            ctl.present();
-            return;
-          }
         }
         if (!mod || inField) return;
         const snapshot = ctl.snapshot();
@@ -1034,7 +1065,11 @@ export default function OfficeEditor({
               >
                 <SlideSizeIcon />
               </Tool>
-              <Tool label={t('document.office_present')} onClick={ctl.present}>
+              <Tool
+                label={t('document.office_present')}
+                disabled={!view.page}
+                onClick={() => startPresent(false)}
+              >
                 <PresentationChartBarIcon />
               </Tool>
             </>
@@ -1108,56 +1143,69 @@ export default function OfficeEditor({
             onEditRef.current = onEdit;
           }}
         >
-          <DocViewer
-            src={state.source}
-            name={id.split(/[\\/]/).pop()}
-            editable
-            allowEdit={false}
-            allowDownload={false}
-            allowOpen={false}
-            captureSelectAll={false}
-            fileMenu={false}
-            controller={ctl}
-            components={officeComponents}
-            onLoad={() => {
-              const target = pendingSlideRef.current;
-              if (target === null) return;
-              pendingSlideRef.current = null;
-              pendingSubRef.current?.();
-              let done = false;
-              const tryGo = () => {
-                if (done) return false;
-                const snapshot = ctl.snapshot();
-                if (snapshot.loading || (snapshot.page?.count ?? 0) < target) return false;
-                done = true;
-                unsubscribe();
-                pendingSubRef.current = null;
-                requestAnimationFrame(() => ctl.gotoPage(target));
-                return true;
-              };
-              const unsubscribe = ctl.subscribe(tryGo);
-              pendingSubRef.current = unsubscribe;
-              if (!tryGo()) {
-                requestAnimationFrame(() => {
-                  tryGo();
-                });
-              }
-            }}
-            onDirtyChange={(dirty) => {
-              if (dirty) onEdit();
-              draft.changed(dirty);
-            }}
-            onError={draft.fail}
-            onSave={draft.capture}
-            injectStyles={false}
-            theme={{ mode: dark ? 'dark' : 'light', tokens: officeTokens }}
-            strings={getLocale() === 'zh-CN' ? zhCn : undefined}
-            worker={false}
-            zoom="fit"
-          />
+          <OfficePresentContext.Provider value={startPresent}>
+            <DocViewer
+              src={state.source}
+              name={id.split(/[\\/]/).pop()}
+              editable
+              allowEdit={false}
+              allowDownload={false}
+              allowOpen={false}
+              captureSelectAll={false}
+              fileMenu={false}
+              controller={ctl}
+              components={officeComponents}
+              onLoad={(loaded) => {
+                clientRef.current = loaded;
+                const target = pendingSlideRef.current;
+                if (target === null) return;
+                pendingSlideRef.current = null;
+                pendingSubRef.current?.();
+                let done = false;
+                const tryGo = () => {
+                  if (done) return false;
+                  const snapshot = ctl.snapshot();
+                  if (snapshot.loading || (snapshot.page?.count ?? 0) < target) return false;
+                  done = true;
+                  unsubscribe();
+                  pendingSubRef.current = null;
+                  requestAnimationFrame(() => ctl.gotoPage(target));
+                  return true;
+                };
+                const unsubscribe = ctl.subscribe(tryGo);
+                pendingSubRef.current = unsubscribe;
+                if (!tryGo()) {
+                  requestAnimationFrame(() => {
+                    tryGo();
+                  });
+                }
+              }}
+              onDirtyChange={(dirty) => {
+                if (dirty) onEdit();
+                draft.changed(dirty);
+              }}
+              onError={draft.fail}
+              onSave={draft.capture}
+              injectStyles={false}
+              theme={officeTheme}
+              strings={getLocale() === 'zh-CN' ? zhCn : undefined}
+              worker={false}
+              zoom="fit"
+            />
+          </OfficePresentContext.Provider>
         </div>
       ) : (
         <p className="p-4 text-ui-callout text-ink-2">{t('document.loading_documents')}</p>
+      )}
+      {presentation && (
+        <OfficePresenter
+          deckId={id}
+          client={presentation.client}
+          meta={presentation.meta}
+          start={presentation.start}
+          theme={officeTheme}
+          onClose={closePresentation}
+        />
       )}
       {selection && !state.incoming && (view.format || onQuote) && (
         <OfficeSelectionToolbar

@@ -1,7 +1,11 @@
 import { t as i18nT } from '../../core/protocol/i18n';
 import { defineModule } from '../../app/module';
 import { registerBuiltinSkill, registerCommandDomain } from '../../core/capabilities/commands';
-import { DOCUMENT_SKILLS, documentSkillsDependency } from './main/document-skills';
+import {
+  DOCUMENT_SKILLS,
+  documentSkillsDependency,
+  upgradeDocumentSkills,
+} from './main/document-skills';
 export {
   DOCUMENT_SKILLS,
   documentSkillsDependency,
@@ -74,6 +78,7 @@ export const documentModule = defineModule({
       ),
   }),
   register() {
+    upgradeDocumentSkills();
     for (const name of DOCUMENT_SKILLS) registerBuiltinSkill({ name, files: [] });
     registerCommandDomain(documentDomain);
     registerSecretLabel(MINERU_TOKEN, 'MinerU Token');

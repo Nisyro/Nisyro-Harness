@@ -35,7 +35,7 @@ const engineState = vi.hoisted(() => ({
     components?: unknown;
     onDirtyChange?: (dirty: boolean) => void;
     onSave?: (blob: Blob) => Promise<void>;
-    onLoad?: () => void;
+    onLoad?: (client?: unknown) => void;
   },
   formatCalls: [] as unknown[],
   setZoom: vi.fn(),
@@ -118,6 +118,8 @@ vi.mock('@p10node/office-engine', () => ({
     toggleComments: vi.fn(),
   }),
   useViewerState: (ctl: { snapshot: () => unknown }) => ctl.snapshot(),
+  useThemeRoot: () => ({ className: 'de-root', style: {}, dark: false }),
+  SlideView: ({ model }: { model: { index: number } }) => <div data-present-slide={model.index} />,
   DocViewer: (props: typeof engineState.props) => {
     engineState.props = props;
     return (
@@ -457,12 +459,39 @@ it('handles common Office keyboard shortcuts and leaves Ctrl+R free in xlsx', as
   const pptx = await mountEditor(vi.fn(), vi.fn(), 'pptx');
   try {
     const body = pptx.container.querySelector<HTMLElement>('.de-body')!;
+    const meta = {
+      w: 960,
+      h: 540,
+      count: 2,
+      slides: [
+        { index: 0, path: 'ppt/slides/slide1.xml', hidden: false },
+        { index: 1, path: 'ppt/slides/slide2.xml', hidden: false },
+      ],
+    };
+    const presented = {
+      info: { pptx: meta },
+      call: vi.fn(async (_method: string, index: number) => ({ index, w: 960, h: 540, els: [] })),
+    };
+    await act(async () => engineState.props?.onLoad?.(presented));
     await act(async () => {
       body.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'F5', bubbles: true, cancelable: true }),
       );
     });
-    expect(engineState.present).toHaveBeenCalledOnce();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(engineState.present).not.toHaveBeenCalled();
+    const overlay = document.body.querySelector<HTMLElement>('.office-present');
+    expect(overlay).not.toBeNull();
+    const counter = () => overlay!.querySelector('.office-present-n')?.textContent;
+    expect(counter()).toBe('1 / 2');
+    await act(async () => overlay!.click());
+    expect(counter()).toBe('2 / 2');
+    await act(async () => overlay!.click());
+    expect(overlay!.textContent).toContain(t('document.office_present_end'));
+    await act(async () => overlay!.click());
+    expect(document.body.querySelector('.office-present')).toBeNull();
   } finally {
     await pptx.cleanup();
   }

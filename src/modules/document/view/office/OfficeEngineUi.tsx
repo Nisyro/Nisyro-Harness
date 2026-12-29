@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import {
   Icon,
   type DialogProps,
@@ -19,6 +19,8 @@ import {
 } from '../../../../ui/Dialog';
 import { Popover, PopoverAnchor, PopoverContent } from '../../../../ui/Popover';
 import { showToast } from '../../../../ui/Toast';
+
+export const OfficePresentContext = createContext<((fromStart: boolean) => void) | null>(null);
 
 function scrollListOption(list: HTMLDivElement, option: HTMLElement) {
   const listRect = list.getBoundingClientRect();
@@ -44,6 +46,7 @@ function OfficeSelect({
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
+  const present = useContext(OfficePresentContext);
   const [collision, setCollision] = useState<{ boundary: HTMLElement | null; pad: number }>({
     boundary: null,
     pad: 24,
@@ -72,6 +75,15 @@ function OfficeSelect({
   const pick = (option: DropOption<string | number>) => {
     if (option.disabled) return;
     setOpen(false);
+    if (
+      present &&
+      options.length === 2 &&
+      options[0]?.value === 'cur' &&
+      options[1]?.value === 'start'
+    ) {
+      present(option.value === 'start');
+      return;
+    }
     onChange(option.value);
   };
 

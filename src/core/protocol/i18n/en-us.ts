@@ -2179,6 +2179,8 @@ export const messages: Record<string, string> = {
   'document.office_invalid':
     'Cannot edit this file. Check the file format, size or protection settings.',
   'document.office_present': 'Present slides',
+  'document.office_present_end': 'End of slide show',
+  'document.office_present_exit': 'Click to exit',
   'document.office_slide_size': 'Slide size',
   'document.office_slide_size_desc': 'Applies to all slides in this presentation.',
   'document.office_slide_preset': 'Preset',
