@@ -31,17 +31,10 @@ import {
   listSkills,
   readSkill,
   revealSkill,
-  setGlobalSkillEnabled,
   setSkillEnabled,
   skillDirectory,
 } from '../../core/capabilities/skills';
-import {
-  DOCUMENT_SKILL,
-  DOCUMENT_SKILLS,
-  documentSkillsDependency,
-  installDocumentSkills,
-  cancelDocumentSkillsInstallation,
-} from '../../modules/document';
+import { DOCUMENT_SKILL } from '../../modules/document';
 import { remoteById, targetOf } from '../../modules/remotes';
 import { uploadSkillToRemote } from '../../core/remote/context';
 import { remoteProjectOf } from '../../modules/remotes';
@@ -124,19 +117,6 @@ const llm = implement(llmContract, {
 
 const capabilities = implement(capabilitiesContract, {
   listSkills: () => listSkills(),
-  installSkillDependencies: (skill) => {
-    z.literal('document-skills').parse(skill);
-    return invalidating(async () => {
-      await installDocumentSkills();
-      if (documentSkillsDependency().status === 'ready')
-        for (const name of DOCUMENT_SKILLS) await setGlobalSkillEnabled(name, true);
-      return listSkills();
-    });
-  },
-  cancelSkillInstallation: (skill) => {
-    z.literal('document-skills').parse(skill);
-    cancelDocumentSkillsInstallation();
-  },
   setSkillEnabled: ({ id, enabled }) => invalidating(() => setSkillEnabled(id, enabled)),
   readSkill,
   revealSkill,

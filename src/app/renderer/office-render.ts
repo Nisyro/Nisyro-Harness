@@ -2,6 +2,18 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 declare const __PDF_ASSET_DIR__: string;
 type Request = { pages: number[]; maxEdge: number } & ({ drawings: string[] } | { pdf: string });
+type PdfReadInput = {
+  outline: boolean;
+  page?: number;
+  query?: string;
+  offset: number;
+  textOffset: number;
+  limit: number;
+};
+type PdfReadRequest = { pdf: string; input: PdfReadInput };
+type PdfCheckRequest = { pdf: string };
+type PdfOutlineItem = { title?: string; items?: PdfOutlineItem[] | null };
+type PdfItem = { id: string; text: string; page?: number; level?: number };
 
 function surface(width: number, height: number, maxEdge: number) {
   if (!(width > 0 && height > 0) || Math.max(width, height) > 200 * Math.min(width, height))
@@ -56,7 +68,7 @@ async function renderDrawing(svg: string, page: number, maxEdge: number) {
   }
 }
 
-async function renderPdf(pdf: string, pages: number[], maxEdge: number) {
+async function openPdfDocument(pdf: string) {
   const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist');
   GlobalWorkerOptions.workerSrc = workerUrl;
   const base = new URL(
@@ -75,8 +87,93 @@ async function renderPdf(pdf: string, pages: number[], maxEdge: number) {
     maxImageSize: 32000000,
     canvasMaxAreaInBytes: 64000000,
   });
+  const doc = await task.promise;
+  return { task, doc };
+}
+
+function collector(input: PdfReadInput, initialTotal = 0) {
+  const found: (PdfItem & { textOffset?: number; totalCharacters?: number })[] = [];
+  let total = initialTotal;
+  let length = 0;
+  let nextTextOffset: number | undefined;
+  const query = input.query?.toLowerCase();
+  function add(item: PdfItem) {
+    if (query && !item.text.toLowerCase().includes(query)) return;
+    if (
+      total++ < input.offset ||
+      found.length >= input.limit ||
+      length >= 12000 ||
+      nextTextOffset !== undefined
+    )
+      return;
+    const start = found.length ? 0 : input.textOffset;
+    if (start && (start >= item.text.length || /[\uDC00-\uDFFF]/.test(item.text[start]!)))
+      throw new Error('Invalid textOffset.');
+    let end = Math.min(item.text.length, start + 6000);
+    if (end < item.text.length && /[\uDC00-\uDFFF]/.test(item.text[end]!)) end--;
+    if (end < item.text.length) nextTextOffset = end;
+    const value =
+      start || end < item.text.length
+        ? {
+            ...item,
+            text: item.text.slice(start, end),
+            textOffset: start,
+            totalCharacters: item.text.length,
+          }
+        : item;
+    found.push(value);
+    length += JSON.stringify(value).length;
+  }
+  function canStop() {
+    return found.length >= input.limit || length >= 12000 || nextTextOffset !== undefined;
+  }
+  function result(overrideTotal?: number) {
+    const count = overrideTotal ?? total;
+    if (input.offset > count) throw new Error('Offset exceeds matching items (' + count + ').');
+    const end = input.offset + found.length;
+    return {
+      items: found,
+      total: count,
+      nextOffset: nextTextOffset !== undefined ? end - 1 : end < count ? end : null,
+      ...(nextTextOffset !== undefined && { nextTextOffset }),
+    };
+  }
+  return { add, canStop, result };
+}
+
+function flattenOutline(
+  nodes: PdfOutlineItem[] | null | undefined,
+  level = 1,
+  out: PdfItem[] = [],
+) {
+  if (!nodes) return out;
+  for (const node of nodes) {
+    const title = typeof node.title === 'string' ? node.title.trim() : '';
+    if (title) out.push({ id: 'outline' + (out.length + 1), level, text: title });
+    if (node.items?.length) flattenOutline(node.items, level + 1, out);
+  }
+  return out;
+}
+
+function extractPageText(items: readonly unknown[]) {
+  const parts: string[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || !('str' in item) || typeof item.str !== 'string')
+      continue;
+    parts.push(item.str);
+    parts.push('hasEOL' in item && item.hasEOL ? '\n' : ' ');
+  }
+  return parts
+    .join('')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/g, ''))
+    .join('\n')
+    .trim();
+}
+
+async function renderPdf(pdf: string, pages: number[], maxEdge: number) {
+  const { task, doc } = await openPdfDocument(pdf);
   try {
-    const doc = await task.promise;
     const images = [];
     for (const page of pages) {
       if (page > doc.numPages)
@@ -94,6 +191,137 @@ async function renderPdf(pdf: string, pages: number[], maxEdge: number) {
   }
 }
 
+async function readPdf(request: PdfReadRequest) {
+  const { input } = request;
+  const { task, doc } = await openPdfDocument(request.pdf);
+  try {
+    const output = collector(input);
+    if (input.outline) {
+      const outline = flattenOutline(await doc.getOutline());
+      for (const item of outline) output.add(item);
+      return {
+        scope: 'PDF bookmarks (outline) in document order.',
+        pages: doc.numPages,
+        ...output.result(),
+      };
+    }
+    if (input.page) {
+      if (input.page > doc.numPages)
+        throw new Error('Page ' + input.page + ' exceeds PDF page count (' + doc.numPages + ').');
+      const source = await doc.getPage(input.page);
+      try {
+        const content = await source.getTextContent();
+        output.add({
+          id: 'page' + input.page,
+          page: input.page,
+          text: extractPageText(content.items),
+        });
+      } finally {
+        source.cleanup();
+      }
+      return {
+        scope: 'Extracted text layer for the requested PDF page. Scanned pages may be empty.',
+        pages: doc.numPages,
+        ...output.result(),
+      };
+    }
+    if (!input.query) {
+      if (input.offset > doc.numPages)
+        throw new Error('Offset exceeds matching items (' + doc.numPages + ').');
+      const pagedOutput = collector(input, input.offset);
+      const startPage = input.offset + 1;
+      for (let page = startPage; page <= doc.numPages; page++) {
+        if (pagedOutput.canStop()) break;
+        const source = await doc.getPage(page);
+        try {
+          const content = await source.getTextContent();
+          pagedOutput.add({
+            id: 'page' + page,
+            page,
+            text: extractPageText(content.items),
+          });
+        } finally {
+          source.cleanup();
+        }
+      }
+      return {
+        scope: 'Extracted PDF text layer by page. Scanned pages may be empty.',
+        pages: doc.numPages,
+        ...pagedOutput.result(doc.numPages),
+      };
+    }
+    for (let page = 1; page <= doc.numPages; page++) {
+      const source = await doc.getPage(page);
+      try {
+        const content = await source.getTextContent();
+        output.add({
+          id: 'page' + page,
+          page,
+          text: extractPageText(content.items),
+        });
+      } finally {
+        source.cleanup();
+      }
+    }
+    return {
+      scope: 'PDF pages whose extracted text layer matches query. Scanned pages may be empty.',
+      pages: doc.numPages,
+      ...output.result(),
+    };
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function checkPdf(request: PdfCheckRequest) {
+  const { task, doc } = await openPdfDocument(request.pdf);
+  try {
+    const pages = doc.numPages;
+    const outline = flattenOutline(await doc.getOutline());
+    const fields = await doc.getFieldObjects();
+    const fillableFieldCount = fields ? Object.keys(fields).length : 0;
+    const metadataRaw = await doc.getMetadata().catch(() => null);
+    const info =
+      metadataRaw && typeof metadataRaw.info === 'object' && metadataRaw.info
+        ? Object.entries(metadataRaw.info)
+        : [];
+    const metadata: Record<string, string> = {};
+    for (const [key, value] of info) {
+      if (typeof value === 'string' && value.trim()) metadata[key] = value.trim().slice(0, 400);
+    }
+    const sampledPages = Math.min(pages, 3);
+    let sampledTextCharacters = 0;
+    for (let page = 1; page <= sampledPages; page++) {
+      const source = await doc.getPage(page);
+      try {
+        const content = await source.getTextContent();
+        sampledTextCharacters += extractPageText(content.items).length;
+      } finally {
+        source.cleanup();
+      }
+    }
+    const hasTextLayer = sampledTextCharacters > 0;
+    const warnings: string[] = [];
+    if (!hasTextLayer)
+      warnings.push(
+        'No text layer detected in the sampled pages. Use office_render for visual reading or MinerU with user consent.',
+      );
+    return {
+      opened: true,
+      pages,
+      hasTextLayer,
+      sampledPages,
+      sampledTextCharacters,
+      outlineCount: outline.length,
+      fillableFieldCount,
+      metadata,
+      warnings,
+    };
+  } finally {
+    await task.destroy();
+  }
+}
+
 async function renderPages(request: Request) {
   if ('pdf' in request) return renderPdf(request.pdf, request.pages, request.maxEdge);
   const images = [];
@@ -102,4 +330,4 @@ async function renderPages(request: Request) {
   return { images };
 }
 
-Object.assign(window, { renderPages });
+Object.assign(window, { renderPages, readPdf, checkPdf });

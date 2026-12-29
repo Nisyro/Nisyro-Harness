@@ -1,171 +1,56 @@
-import { t as i18nT } from '../../../core/protocol/i18n';
-import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { adaptOfficeSkill } from './office-skills';
-import { cp, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { hostPorts } from '../../../core/ports';
+import type { BuiltinSkill } from '../../../core/capabilities/commands';
 import { builtinSkillsDirectory } from '../../../core/capabilities/skills';
 import { logEvent } from '../../../core/data/diagnostics/health';
-import type { SkillDependency } from '../../../core/protocol/capabilities';
+import docxSkill from './skill/docx/SKILL.md?raw';
+import pptxSkill from './skill/pptx/SKILL.md?raw';
+import xlsxSkill from './skill/xlsx/SKILL.md?raw';
+import pdfSkill from './skill/pdf/SKILL.md?raw';
 
 export const DOCUMENT_SKILLS = ['docx', 'pptx', 'xlsx', 'pdf'] as const;
-const REVISION = 'c82f95bc9d46711013adb11f692bcd915f559ce0';
-const SHA256 = '062674b4487dead9dd9b4a3689129bed7fe967d5e63a688672cbb34f2d8758d8';
-let installation: Promise<void> | undefined;
-let controller: AbortController | undefined;
-let state: SkillDependency = { status: 'missing' };
 
-const source = `https://github.com/anthropics/skills\nRevision: ${REVISION}\n`;
+const LEGACY_SOURCE_PREFIX = 'https://github.com/anthropics/skills';
+const LEGACY_ARTIFACTS = [
+  'UPSTREAM.md',
+  'NISYRO.sha256',
+  'SOURCE.txt',
+  'LICENSE.txt',
+  'THIRD_PARTY_NOTICES.md',
+  'FORMS.md',
+  'REFERENCE.md',
+  'scripts',
+] as const;
 
-export function upgradeDocumentSkills() {
+const SKILL_CONTENTS: Record<(typeof DOCUMENT_SKILLS)[number], string> = {
+  docx: docxSkill,
+  pptx: pptxSkill,
+  xlsx: xlsxSkill,
+  pdf: pdfSkill,
+};
+
+export function documentBuiltinSkills(): BuiltinSkill[] {
+  return DOCUMENT_SKILLS.map((name) => ({
+    name,
+    files: [{ path: 'SKILL.md', content: SKILL_CONTENTS[name] }],
+  }));
+}
+
+export function cleanupLegacyDocumentSkills(): void {
+  const root = builtinSkillsDirectory();
   for (const name of DOCUMENT_SKILLS) {
-    if (name === 'pdf') continue;
-    const target = join(builtinSkillsDirectory(), name);
+    const directory = join(root, name);
+    const sourceFile = join(directory, 'SOURCE.txt');
     try {
-      if (readFileSync(join(target, 'SOURCE.txt'), 'utf8') === source)
-        adaptOfficeSkill(target, name);
+      if (!existsSync(sourceFile)) continue;
+      if (!readFileSync(sourceFile, 'utf8').startsWith(LEGACY_SOURCE_PREFIX)) continue;
+      for (const entry of LEGACY_ARTIFACTS) {
+        rmSync(join(directory, entry), { recursive: true, force: true });
+      }
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
-        logEvent('warn', 'document', 'office-skill-upgrade-failed', { error, data: { name } });
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+        logEvent('warn', 'document', 'office-skill-cleanup-failed', { error, data: { name } });
+      }
     }
   }
-}
-
-export function documentSkillsDependency(): SkillDependency {
-  if (installation) return { ...state };
-  try {
-    if (
-      DOCUMENT_SKILLS.every(
-        (name) =>
-          existsSync(join(builtinSkillsDirectory(), name, 'SKILL.md')) &&
-          readFileSync(join(builtinSkillsDirectory(), name, 'SOURCE.txt'), 'utf8').includes(
-            REVISION,
-          ),
-      )
-    )
-      return { status: 'ready' };
-  } catch {}
-  return state.status === 'error' ? { ...state } : { status: 'missing' };
-}
-
-export function cancelDocumentSkillsInstallation(): void {
-  controller?.abort();
-}
-
-export function installDocumentSkills(): Promise<void> {
-  if (installation) return installation;
-  if (documentSkillsDependency().status === 'ready') return Promise.resolve();
-  controller = new AbortController();
-  const signal = controller.signal;
-  state = { status: 'installing', phase: i18nT('document.download_document_skills') };
-  installation = (async () => {
-    const staging = await mkdtemp(join(hostPorts().paths.temp(), 'nisyro-document-skills-'));
-    const installed: string[] = [];
-    try {
-      const response = await hostPorts().network.fetch(
-        `https://codeload.github.com/anthropics/skills/tar.gz/${REVISION}`,
-        { signal },
-      );
-      if (!response.ok || !response.body)
-        throw new Error(
-          i18nT('document.skill_download_failed_http', {
-            value0: response.status,
-          }),
-        );
-      const total = Number(response.headers.get('content-length')) || undefined;
-      const archive = join(staging, 'skills.tar.gz');
-      const file = await open(archive, 'wx');
-      const digest = createHash('sha256');
-      let received = 0;
-      try {
-        for await (const chunk of response.body) {
-          await file.writeFile(chunk);
-          digest.update(chunk);
-          received += chunk.length;
-          state = {
-            status: 'installing',
-            phase: i18nT('document.download_document_skills'),
-            received,
-            total,
-          };
-        }
-      } finally {
-        await file.close();
-      }
-      if (digest.digest('hex') !== SHA256)
-        throw new Error(i18nT('document.skill_download_verification_failed'));
-      signal.throwIfAborted();
-      state = {
-        status: 'installing',
-        phase: i18nT('document.install_document_editing_skills'),
-      };
-      const prefix = `skills-${REVISION}`;
-      await new Promise<void>((resolve, reject) => {
-        const child = spawn(
-          process.platform === 'win32'
-            ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
-            : '/usr/bin/tar',
-          [
-            '-xf',
-            archive,
-            '-C',
-            staging,
-            ...DOCUMENT_SKILLS.map((name) => `${prefix}/skills/${name}`),
-            `${prefix}/THIRD_PARTY_NOTICES.md`,
-          ],
-
-          { windowsHide: true, signal, stdio: 'ignore' },
-        );
-        child.once('error', reject);
-        child.once('close', (code) =>
-          code === 0
-            ? resolve()
-            : reject(new Error(i18nT('document.skill_decompression_failed_please'))),
-        );
-      });
-      for (const name of DOCUMENT_SKILLS) {
-        if (existsSync(join(builtinSkillsDirectory(), name)))
-          throw new Error(i18nT('document.the_directory_already_exists', { value0: name }));
-        if (!existsSync(join(staging, prefix, 'skills', name, 'SKILL.md')))
-          throw new Error(i18nT('document.skill_pack_is_missing', { value0: name }));
-      }
-      await mkdir(builtinSkillsDirectory(), { recursive: true });
-      for (const name of DOCUMENT_SKILLS) {
-        signal.throwIfAborted();
-        const target = join(builtinSkillsDirectory(), name);
-        installed.push(target);
-        await cp(join(staging, prefix, 'skills', name), target, { recursive: true });
-        await cp(
-          join(staging, prefix, 'THIRD_PARTY_NOTICES.md'),
-          join(target, 'THIRD_PARTY_NOTICES.md'),
-        );
-        if (name !== 'pdf') adaptOfficeSkill(target, name, true);
-        await writeFile(join(target, 'SOURCE.txt'), source);
-      }
-      signal.throwIfAborted();
-      state = { status: 'ready' };
-    } catch (error) {
-      for (const path of installed) await rm(path, { recursive: true, force: true });
-      throw error;
-    } finally {
-      await rm(staging, { recursive: true, force: true });
-    }
-  })()
-    .catch((error: unknown) => {
-      state = signal.aborted
-        ? { status: 'missing' }
-        : {
-            status: 'error',
-            error:
-              error instanceof Error ? error.message : i18nT('document.skill_installation_failed'),
-          };
-      if (!signal.aborted) throw error;
-    })
-    .finally(() => {
-      installation = undefined;
-      controller = undefined;
-    });
-  return installation;
 }

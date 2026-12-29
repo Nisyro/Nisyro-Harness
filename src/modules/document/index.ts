@@ -1,17 +1,8 @@
 import { t as i18nT } from '../../core/protocol/i18n';
 import { defineModule } from '../../app/module';
 import { registerBuiltinSkill, registerCommandDomain } from '../../core/capabilities/commands';
-import {
-  DOCUMENT_SKILLS,
-  documentSkillsDependency,
-  upgradeDocumentSkills,
-} from './main/document-skills';
-export {
-  DOCUMENT_SKILLS,
-  documentSkillsDependency,
-  installDocumentSkills,
-  cancelDocumentSkillsInstallation,
-} from './main/document-skills';
+import { cleanupLegacyDocumentSkills, documentBuiltinSkills } from './main/document-skills';
+export { DOCUMENT_SKILLS } from './main/document-skills';
 import { registerDocumentReader } from '../../core/capabilities/documents';
 import { emit, registerSecretLabel } from '../../core/ports';
 import { setGlobalSkillEnabled } from '../../core/capabilities/skills';
@@ -54,7 +45,6 @@ export const documentModule = defineModule({
     stageRegionImage: (bytes) =>
       stageChatMedia(i18nT('document.document_selection_png'), Buffer.from(bytes)),
     createOffice: createOfficeDocument,
-    skillsDependency: documentSkillsDependency,
     saveReaderToken: async (token) => {
       await saveDocumentToken(token);
       await setGlobalSkillEnabled(DOCUMENT_SKILL, true);
@@ -79,8 +69,8 @@ export const documentModule = defineModule({
       ),
   }),
   register() {
-    upgradeDocumentSkills();
-    for (const name of DOCUMENT_SKILLS) registerBuiltinSkill({ name, files: [] });
+    cleanupLegacyDocumentSkills();
+    for (const skill of documentBuiltinSkills()) registerBuiltinSkill(skill);
     registerCommandDomain(documentDomain);
     registerCommandDomain(officeDomain);
     registerSecretLabel(MINERU_TOKEN, 'MinerU Token');

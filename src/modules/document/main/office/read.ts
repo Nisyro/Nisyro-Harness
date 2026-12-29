@@ -14,6 +14,7 @@ interface Item {
   id: string;
   text: string;
   formula?: string;
+  sharedFormula?: string;
   [key: string]: unknown;
 }
 
@@ -27,7 +28,8 @@ function collect(input: ReadInput) {
     if (
       query &&
       !item.text.toLowerCase().includes(query) &&
-      !item.formula?.toLowerCase().includes(query)
+      !item.formula?.toLowerCase().includes(query) &&
+      !item.sharedFormula?.toLowerCase().includes(query)
     )
       return;
     if (
@@ -71,20 +73,45 @@ function collect(input: ReadInput) {
   return { add, result };
 }
 
+const headerFooterKeys = [
+  'header',
+  'footer',
+  'firstHeader',
+  'firstFooter',
+  'evenHeader',
+  'evenFooter',
+] as const;
+
 export async function readWord(doc: DocxDocument, input: ReadInput) {
   const output = collect(input);
   let paragraphs = 0;
   let tables = 0;
-  function visit(blocks: Block[], tableCell?: { table: number; row: number; cell: number }) {
+  let insertions = 0;
+  let deletions = 0;
+  function visit(
+    blocks: Block[],
+    tableCell?: { table: number; row: number; cell: number },
+    prefix?: string,
+    extraCounter?: { count: number; tables: number },
+    part?: string,
+  ) {
     for (const block of blocks) {
       if (block.t === 'tbl') {
-        const table = ++tables;
+        const table = extraCounter ? ++extraCounter.tables : ++tables;
         block.rows.forEach((row, r) =>
-          row.cells.forEach((cell, c) => visit(cell.blocks, { table, row: r + 1, cell: c + 1 })),
+          row.cells.forEach((cell, c) =>
+            visit(cell.blocks, { table, row: r + 1, cell: c + 1 }, prefix, extraCounter, part),
+          ),
         );
       }
       if (block.t !== 'p') continue;
-      const id = 'p' + ++paragraphs;
+      const id = prefix ? prefix + '.p' + ++extraCounter!.count : 'p' + ++paragraphs;
+      if (!prefix) {
+        for (const run of block.runs) {
+          if (run.tc?.k === 'ins') insertions++;
+          else if (run.tc?.k === 'del') deletions++;
+        }
+      }
       const runs = block.runs.filter((run) => run.tc?.k !== 'del');
       if (
         !input.outline ||
@@ -92,18 +119,60 @@ export async function readWord(doc: DocxDocument, input: ReadInput) {
         (block.ps.outline ?? 9) < 9
       ) {
         const text = runs.map((run) => ('text' in run ? run.text : '')).join('');
-        output.add({ id, text, style: block.sid, tableCell });
+        output.add({
+          id,
+          text,
+          style: block.sid,
+          ...(block.lst && { list: block.lst }),
+          ...(block.marker?.text && { marker: block.marker.text }),
+          ...(part && { part }),
+          tableCell,
+        });
       }
-      for (const run of runs) if (run.t === 'box') visit(run.blocks, tableCell);
+      for (const run of runs)
+        if (run.t === 'box') visit(run.blocks, tableCell, prefix, extraCounter, part);
     }
   }
-  await doc.stream({ onBlocks: visit, onMeta: () => undefined });
+  await doc.stream({ onBlocks: (blocks) => visit(blocks), onMeta: () => undefined });
+  const comments = doc.comments.list();
+  if (!input.outline) {
+    const headers = await doc.headers();
+    if (headers) {
+      for (const key of headerFooterKeys) {
+        const blocks = headers[key];
+        if (!blocks?.length) continue;
+        visit(blocks, undefined, key, { count: 0, tables: 0 }, key);
+      }
+    }
+    for (const [kind, partName] of [
+      ['foot', 'footnote'],
+      ['end', 'endnote'],
+    ] as const) {
+      const notes = await doc.notes(kind);
+      for (const [noteId, blocks] of notes) {
+        if (!blocks.length) continue;
+        visit(blocks, undefined, partName + '.' + noteId, { count: 0, tables: 0 }, partName);
+      }
+    }
+    for (const comment of comments) {
+      output.add({
+        id: 'comment.' + comment.id,
+        part: 'comment',
+        author: comment.author.name,
+        ...(comment.parent && { parentId: comment.parent }),
+        ...(comment.done && { resolved: true }),
+        text: comment.text,
+      });
+    }
+  }
   return {
     scope: input.outline
       ? 'Title, heading styles and outline levels.'
-      : 'Body paragraphs including tables in editor order. Headers and footers excluded.',
+      : 'Body paragraphs (including tables), headers, footers, footnotes, endnotes and comments in editor order. Deleted tracked-change runs excluded.',
     paragraphs,
     tables,
+    commentCount: comments.length,
+    trackedChanges: { insertions, deletions },
     ...output.result(),
   };
 }
@@ -112,6 +181,16 @@ export async function readDeck(deck: PptxPresentation, input: ReadInput) {
   const slides = deck.meta.count;
   check(!input.slide || input.slide <= slides, 'Slide number exceeds ' + slides + '.');
   const output = collect(input);
+  const allComments = deck.comments.list();
+  const commentById = new Map(allComments.map((item) => [item.id, item]));
+  const rootSlideOf = (comment: (typeof allComments)[number]) => {
+    let current: (typeof allComments)[number] | undefined = comment;
+    for (let depth = 0; current && depth < 16; depth++) {
+      if (current.at && 'slide' in current.at) return current.at.slide;
+      current = current.parent ? commentById.get(current.parent) : undefined;
+    }
+    return undefined;
+  };
   for (let slide = input.slide ?? 1; slide <= (input.slide ?? slides); slide++) {
     const model = await deck.slide(slide - 1);
     const lines = model.els
@@ -138,17 +217,53 @@ export async function readDeck(deck: PptxPresentation, input: ReadInput) {
     lines.forEach((text, i) =>
       output.add({ id: 'slide' + slide + '.p' + (i + 1), text, slide, notes: false }),
     );
+    let chartIndex = 0;
+    for (const el of model.els) {
+      if (el.t !== 'chart') continue;
+      const chart = el.model;
+      const title = chart.title?.text?.trim();
+      const series = chart.groups
+        .flatMap((group) => group.series.map((item) => item.name.trim()))
+        .filter(Boolean);
+      const summary = [
+        ...(title ? [title] : []),
+        ...(series.length ? ['Series: ' + series.join(', ')] : []),
+      ].join(' — ');
+      if (!summary) continue;
+      output.add({
+        id: 'slide' + slide + '.chart' + ++chartIndex,
+        slide,
+        kind: 'chart',
+        text: summary,
+      });
+    }
     model.notes
       ?.split('\n')
       .forEach((text, i) =>
         output.add({ id: 'notes' + slide + '.p' + (i + 1), text, slide, notes: true }),
       );
+    const slidePath = deck.meta.slides[slide - 1]?.path;
+    if (slidePath) {
+      for (const comment of allComments) {
+        if (rootSlideOf(comment) !== slidePath) continue;
+        output.add({
+          id: 'comment.' + comment.id,
+          slide,
+          kind: 'comment',
+          author: comment.author.name,
+          ...(comment.parent && { parentId: comment.parent }),
+          ...(comment.done && { resolved: true }),
+          text: comment.text,
+        });
+      }
+    }
   }
   return {
     scope: input.outline
       ? 'First non-empty paragraph per slide in presentation order.'
-      : 'Slide and speaker-note paragraphs including hidden slides. Excludes charts and images.',
+      : 'Slide text, chart summaries, speaker notes and slide comments including hidden slides. Excludes images.',
     slides,
+    commentCount: allComments.length,
     ...output.result(),
   };
 }
@@ -195,7 +310,12 @@ function richText(node: XEl) {
     .replace(/_x([\da-f]{4})_/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
 }
 
-function readCell(cell: XEl, strings: string[]) {
+function readCell(
+  cell: XEl,
+  strings: string[],
+  ref: string,
+  sharedMasters: Map<string, { ref: string; formula: string }>,
+) {
   const raw = cell.c.find((child) => child.n === 'v')?.t;
   const f = cell.c.find((child) => child.n === 'f');
   const inline = cell.c.find((child) => child.n === 'is');
@@ -212,14 +332,19 @@ function readCell(cell: XEl, strings: string[]) {
     check(inline, 'Missing inline text.');
     text = richText(inline);
   } else if (type === 'b') text = raw === '1' || raw === 'true' ? 'TRUE' : 'FALSE';
+  const isShared = f?.a.t === 'shared' && Boolean(f.a.si);
+  const formula = f?.t ? '=' + f.t : undefined;
+  if (isShared && formula) sharedMasters.set(f!.a.si!, { ref, formula });
+  const master = isShared && !formula ? sharedMasters.get(f!.a.si!) : undefined;
   return {
     type,
     text,
     style: cell.a.s,
     ...(f && {
-      formula: f.t ? '=' + f.t : undefined,
+      formula,
       formulaType: f.a.t ?? 'normal',
       sharedIndex: f.a.si,
+      ...(master && { sharedFormulaMaster: master.ref, sharedFormula: master.formula }),
       cached: raw !== undefined,
     }),
   };
@@ -260,6 +385,7 @@ export async function readBook(book: XlsxWorkbook, input: ReadInput) {
     const root = await pkg.xml(sheet.path, false);
     const data = root?.c.find((el) => el.n === 'sheetData');
     check(root?.n === 'worksheet' && data, 'Missing worksheet data.');
+    const sharedMasters = new Map<string, { ref: string; formula: string }>();
     let row = 0;
     for (const item of data.c) {
       if (item.n !== 'row') continue;
@@ -275,15 +401,15 @@ export async function readBook(book: XlsxWorkbook, input: ReadInput) {
         const key = address(cell.a.r ?? cellName(row, col + 1));
         check(key.row === row && key.col > col, 'Invalid or unordered cell reference.');
         col = key.col;
+        const value = readCell(cell, strings, key.id, sharedMasters);
         if (range && !range.contains(key)) continue;
-        const value = readCell(cell, strings);
         if (value) output.add({ sheet: sheet.name, id: key.id, ...value });
       }
     }
   }
   return {
     scope:
-      'Non-empty cells in row order. Raw numbers include Excel date serials. Formula results are unverified caches. Hidden rows and sheets included.',
+      'Non-empty cells in row order. Raw numbers include Excel date serials. Formula results are unverified caches. Shared slave formulas report their master reference and formula. Hidden rows and sheets included.',
     sheets: sheets.slice(0, 100).map(({ name, state }) => ({ name, state })),
     sheetCount: sheets.length,
     date1904: book.date1904,

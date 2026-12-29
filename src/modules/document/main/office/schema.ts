@@ -26,16 +26,17 @@ export const readSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe(
-      'List Word headings, the first non-empty line on each slide, or worksheet names instead of full content.',
+      'List Word headings, the first non-empty line on each slide, worksheet names, or PDF bookmarks instead of full content.',
     ),
   limit: z.int().min(1).max(100).default(30),
-  slide: z.int().positive().optional(),
-  sheet: sheet.optional(),
+  page: z.int().positive().optional().describe('PDF only. Read a single 1-based page.'),
+  slide: z.int().positive().optional().describe('PPTX only. Read or check a single 1-based slide.'),
+  sheet: sheet.optional().describe('XLSX only. Worksheet name.'),
   range: z
     .string()
     .regex(/^[A-Za-z]{1,3}[1-9]\d{0,6}(:[A-Za-z]{1,3}[1-9]\d{0,6})?$/)
     .optional()
-    .describe('Inclusive A1 range in a named sheet.'),
+    .describe('XLSX only. Inclusive A1 range in a named sheet.'),
 });
 
 export const checkSchema = readSchema.pick({

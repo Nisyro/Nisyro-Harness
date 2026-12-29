@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { toolError } from '../../../../core/capabilities/domain-tools';
+import type { ReadInput } from './schema';
 
 const resultSchema = z.strictObject({
   totalPages: z.int().positive().optional(),
@@ -21,10 +22,44 @@ const resultSchema = z.strictObject({
     .min(1)
     .max(4),
 });
+
+const pdfReadSchema = z.strictObject({
+  scope: z.string(),
+  pages: z.int().nonnegative(),
+  items: z.array(
+    z.strictObject({
+      id: z.string(),
+      text: z.string(),
+      page: z.int().positive().optional(),
+      level: z.int().positive().optional(),
+      textOffset: z.int().nonnegative().optional(),
+      totalCharacters: z.int().nonnegative().optional(),
+    }),
+  ),
+  total: z.int().nonnegative(),
+  nextOffset: z.int().nonnegative().nullable(),
+  nextTextOffset: z.int().nonnegative().optional(),
+});
+
+const pdfCheckSchema = z.strictObject({
+  opened: z.literal(true),
+  pages: z.int().nonnegative(),
+  hasTextLayer: z.boolean(),
+  sampledPages: z.int().nonnegative(),
+  sampledTextCharacters: z.int().nonnegative(),
+  outlineCount: z.int().nonnegative(),
+  fillableFieldCount: z.int().nonnegative(),
+  metadata: z.record(z.string(), z.string()),
+  warnings: z.array(z.string()),
+});
+
+export type PdfReadReport = z.output<typeof pdfReadSchema>;
+export type PdfCheckReport = z.output<typeof pdfCheckSchema>;
+
 type Request = { pages: number[]; maxEdge: number } & ({ drawings: string[] } | { pdf: string });
 let running = 0;
 
-export async function rasterize(request: Request, signal?: AbortSignal) {
+async function withRenderWindow<T>(call: string, schema: z.ZodType<T>, signal?: AbortSignal) {
   signal?.throwIfAborted();
   if (running >= 2)
     throw toolError('RATE_LIMITED', 'Page renderers are busy. Retry after the current render.');
@@ -68,16 +103,10 @@ export async function rasterize(request: Request, signal?: AbortSignal) {
     stop.throwIfAborted();
     const result: unknown = await Promise.race([
       interrupted,
-      window.webContents.executeJavaScript('window.renderPages(' + JSON.stringify(request) + ')'),
+      window.webContents.executeJavaScript(call),
     ]);
     stop.throwIfAborted();
-    const output = resultSchema.parse(result);
-    if (
-      output.images.length !== request.pages.length ||
-      output.images.some((image, i) => image.page !== request.pages[i])
-    )
-      throw new Error('Missing or out-of-order page images.');
-    return output;
+    return schema.parse(result);
   } catch (error) {
     signal?.throwIfAborted();
     if (limit.aborted)
@@ -91,4 +120,36 @@ export async function rasterize(request: Request, signal?: AbortSignal) {
     running--;
     destroy();
   }
+}
+
+export async function rasterize(request: Request, signal?: AbortSignal) {
+  const output = await withRenderWindow(
+    'window.renderPages(' + JSON.stringify(request) + ')',
+    resultSchema,
+    signal,
+  );
+  if (
+    output.images.length !== request.pages.length ||
+    output.images.some((image, i) => image.page !== request.pages[i])
+  )
+    throw toolError('OPERATION_FAILED', 'Missing or out-of-order page images.');
+  return output;
+}
+
+export async function readPdfDocument(
+  request: {
+    pdf: string;
+    input: Pick<ReadInput, 'outline' | 'page' | 'query' | 'offset' | 'textOffset' | 'limit'>;
+  },
+  signal?: AbortSignal,
+) {
+  return withRenderWindow('window.readPdf(' + JSON.stringify(request) + ')', pdfReadSchema, signal);
+}
+
+export async function checkPdfDocument(request: { pdf: string }, signal?: AbortSignal) {
+  return withRenderWindow(
+    'window.checkPdf(' + JSON.stringify(request) + ')',
+    pdfCheckSchema,
+    signal,
+  );
 }

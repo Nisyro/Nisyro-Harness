@@ -45,9 +45,6 @@
   "src/modules/chat/view/thread/Markdown.tsx": {
     "e745788e56cd3194eedfcd8f8ae16f5cf99d68c1545a2c54876c9e90140393ba": 1
   },
-  "src/modules/document/main/document-skills.ts": {
-    "911b4bb5107833d8a09ad0a27682c5504714fcc531861c027f10adf3665394a8": 1
-  },
   "src/modules/document/main/office-export.ts": {
     "42933e2b8b40635f7172184654de55f9b16926ebd2d252786c48dd9b482eeb12": 1,
     "938f0b843eefde1424bdc9da9844167fccfa7f7b84abe98df95234bf1f187c6c": 1

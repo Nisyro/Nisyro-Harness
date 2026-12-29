@@ -52,6 +52,30 @@ vi.mock('../../../../../src/modules/document/main/office/raster', () => ({
       dataUrl: 'data:image/png;base64,AAAA',
     })),
   })),
+  readPdfDocument: vi.fn(async ({ input }: { input: { outline: boolean; page?: number } }) => ({
+    scope: input.outline ? 'PDF bookmarks.' : 'PDF text.',
+    pages: 3,
+    items: [
+      {
+        id: input.outline ? 'outline1' : 'page' + (input.page ?? 1),
+        text: input.outline ? 'Chapter 1' : 'Hello PDF',
+        ...(input.outline ? { level: 1 } : { page: input.page ?? 1 }),
+      },
+    ],
+    total: 1,
+    nextOffset: null,
+  })),
+  checkPdfDocument: vi.fn(async () => ({
+    opened: true,
+    pages: 3,
+    hasTextLayer: true,
+    sampledPages: 3,
+    sampledTextCharacters: 120,
+    outlineCount: 1,
+    fillableFieldCount: 2,
+    metadata: { Title: 'Sample' },
+    warnings: [],
+  })),
 }));
 registerCommandDomain(officeDomain);
 
@@ -121,8 +145,26 @@ it('routes uploaded PDFs directly to the renderer and keeps the requested order'
   });
   expect(processOffice).not.toHaveBeenCalled();
   expect(readFileSync(path, 'utf8')).toBe('%PDF');
-  await expect(call('office_read', { path })).rejects.toThrow('office_render');
+  await expect(call('office_read', { path, page: 2 })).resolves.toMatchObject({
+    format: 'pdf',
+    pages: 3,
+    items: [{ id: 'page2', page: 2, text: 'Hello PDF' }],
+  });
+  await expect(call('office_read', { path, outline: true })).resolves.toMatchObject({
+    format: 'pdf',
+    items: [{ id: 'outline1', level: 1, text: 'Chapter 1' }],
+  });
+  await expect(call('office_check', { path })).resolves.toMatchObject({
+    format: 'pdf',
+    opened: true,
+    pages: 3,
+    hasTextLayer: true,
+    fillableFieldCount: 2,
+  });
+  await expect(call('office_read', { path, outline: true, page: 1 })).rejects.toThrow('Omit page');
+  await expect(call('office_read', { path, slide: 1 })).rejects.toThrow('slide');
   await expect(call('office_render', { path, sheet: 'abc' })).rejects.toThrow('sheet');
+  await expect(call('office_read', { path: file, page: 1 })).rejects.toThrow('PDF');
 });
 
 it('rejects unsupported extensions, unscoped sessions, links, sensitive and outside paths', async () => {

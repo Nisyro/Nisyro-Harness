@@ -1,7 +1,7 @@
 [
   {
     "name": "read_resource",
-    "description": "Read project text and notes with character-based pagination. Images are returned as images. Binary documents and attachments return instructions for the document-reading skill.",
+    "description": "Read project text and notes with character-based pagination. Images are returned as images. Binary documents and attachments return instructions for local Office/PDF tools or the document-reading skill.",
     "parameters": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

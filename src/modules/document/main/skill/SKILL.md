@@ -1,11 +1,11 @@
 ---
 name: document-reading
-description: Read text, tables, formulas, and images from PDF, Word, PowerPoint, and Excel files. Use for existing project documents and PDF jobs returned by web_fetch. Do not use for editing or UI previews.
+description: Parse documents with MinerU (cloud OCR/VLM) for complex layouts, scans, tables, formulas, and PDF jobs returned by web_fetch. For local DOCX, PPTX, XLSX, and PDF reading or checks, prefer nisyro office_read, office_check, and office_render first.
 ---
 
 # Read documents
 
-Answer from a sufficient excerpt or existing job. For local DOCX, PPTX and XLSX text or formulas, use `nisyro office_read` with the file path first. For local DOCX, PPTX, XLSX or PDF page images, call `nisyro` with `{"command":"office_render","input":{"path":"file.pdf","pages":[1,3]}}`. Select up to four one-based pages per call. Use the matching format skill for edits. Only send documents to MinerU when sharing is authorized.
+Answer from a sufficient excerpt or existing job. For local DOCX, PPTX, XLSX, and PDF files (up to 32 MiB), prefer local tools first: use `nisyro` `office_read` for structured text, formulas, bookmarks, notes, or comments; `office_check` for diagnostics; and `office_render` (e.g. `{"command":"office_render","input":{"path":"file.pdf","pages":[1,3]}}`, up to four one-based pages per call, returns `totalPages`) for visual page images without uploading or writing preview files. Use the matching format skill (`docx`, `pptx`, `xlsx`, or `pdf`) for creating or editing files. Never save previews or temporary extracted files in `chat-share`; use `chat-sessions` (private). Only send documents to MinerU when sharing is authorized.
 
 Documents are parsed by MinerU (mineru.net) with the user's own MinerU token. The token is configured in Nisyro under Settings › Skills. Never ask the user to paste the token into the chat.
 

@@ -2108,7 +2108,6 @@ export const messages: Record<string, string> = {
   'document.calling_powerpoint_conversion': 'Calling PowerPoint conversion…',
   'document.cancel': 'Cancel',
   'document.cancel_2': 'Undo',
-  'document.cancel_installation': 'Cancel installation',
   'document.case_sensitive': 'Case sensitive',
   'document.change_token': 'Change token',
   'document.checklist': 'Checklist',
@@ -2121,7 +2120,6 @@ export const messages: Record<string, string> = {
   'document.copy_full_text': 'Copy full text',
   'document.discard_draft_and_reload': 'Discard draft and reload',
   'document.document': 'Document: {value0}',
-  'document.document_editing': 'Document editing',
   'document.document_file': 'Document: {value0}\nFile: {value1}\n{value2}\n{value3}{value4}',
   'document.document_has_no_previewable': 'The document has no pages to preview',
   'document.document_opening_failed': 'Failed to open document: ',
@@ -2134,13 +2132,10 @@ export const messages: Record<string, string> = {
   'document.download_as_markdown': 'Download as Markdown',
   'document.download_as_pdf': 'Download as PDF',
   'document.download_as_word': 'Download as Word',
-  'document.download_document_skills': 'Download document-skills',
   'document.download_failed': 'Download failed',
   'document.download_markdown': 'Download Markdown',
   'document.download_pdf': 'Download PDF',
-  'document.download_progress': '{value0} download progress',
   'document.download_word': 'Download Word',
-  'document.edit_word_powerpoint_excel': 'Edit Word, PowerPoint, Excel, and PDF files.',
   'document.enlarge_document': 'Enlarge document',
   'document.enlarge_pdf': 'Enlarge PDF',
   'document.enlarge_table': 'Enlarge table',
@@ -2160,9 +2155,6 @@ export const messages: Record<string, string> = {
   'document.first_level_title': 'Heading 1',
   'document.go_to_mineru_to': 'Create a token on MinerU ↗',
   'document.horizontal_scrolling_code': 'Horizontally scrolling code',
-  'document.install_and_enable': 'Install and enable',
-  'document.install_document_editing_skills': 'Install document editing skills',
-  'document.installed': 'Installed',
   'document.invalid_document_tag': 'Invalid document tag: ',
   'document.is_not_utf_8':
     '” is not UTF-8 text or exceeds 50 MB, so it cannot be opened in the app.',
@@ -2253,7 +2245,7 @@ export const messages: Record<string, string> = {
   'document.please_first_configure_the':
     'Configure the MinerU token for document reading in Settings › Skills first',
   'document.please_first_install_the':
-    'Install the document editing extension in Settings › Skills and enable {value0} first',
+    'Enable the built-in {value0} skill in Settings › Skills first',
   'document.please_propose_modifications_based':
     'Propose modifications based on the attached selection screenshot.',
   'document.powerpoint_export_failed': 'PowerPoint export failed: {value0}',
@@ -2264,7 +2256,6 @@ export const messages: Record<string, string> = {
     'PowerPoint presentation · Read-only; not rendered directly in the app',
   'document.prepare_documents': 'Preparing documents…',
   'document.preparing_for_preview': 'Preparing preview…',
-  'document.preparing_to_install': 'Preparing to install…',
   'document.preserve_case': 'Preserve case',
   'document.preview_export': 'Preview export',
   'document.preview_markdown': 'Preview Markdown',
@@ -2285,7 +2276,6 @@ export const messages: Record<string, string> = {
   'document.replace_all': 'Replace all',
   'document.rereading_file_failed': 'Failed to reread file',
   'document.retry': 'Retry',
-  'document.retry_installation': 'Retry installation',
   'document.retry_saving': 'Retry save',
   'document.return_to_safety_preview': 'Back to safe preview',
   'document.right': 'Right',
@@ -2293,13 +2283,6 @@ export const messages: Record<string, string> = {
   'document.second_level_title': 'Heading 2',
   'document.seconds': 'sec',
   'document.select_text': 'Select text',
-  'document.skill_decompression_failed_please':
-    'Failed to extract the skill package. Please try again.',
-  'document.skill_download_failed_http': 'Skill download failed (HTTP {value0})',
-  'document.skill_download_verification_failed':
-    'Skill download verification failed. Please try again.',
-  'document.skill_installation_failed': 'Skill installation failed',
-  'document.skill_pack_is_missing': 'The skill package is missing {value0}',
   'document.slides': 'Slide {value0}',
   'document.start_recording': 'Start recording…',
   'document.submit_a_modification_request': 'Submit modification request',
@@ -2310,8 +2293,6 @@ export const messages: Record<string, string> = {
   'document.the_current_platform_does':
     'This platform cannot convert PPTX to PDF yet. Open the original file in an external app.',
   'document.the_current_platform_does_2': 'This platform does not support exporting again yet',
-  'document.the_directory_already_exists':
-    'The {value0} directory already exists. Move it away before installing.',
   'document.the_export_did_not': 'The export did not produce a PDF file. Please try again.',
   'document.the_file_exceeds_1':
     'The file exceeds 1 MB. Only the beginning is shown here. Open it in an external editor to edit the full content.',
@@ -2596,7 +2577,7 @@ export const messages: Record<string, string> = {
   'onboarding.import_model_2': 'Import models (',
   'onboarding.import_selected': 'Import ',
   'onboarding.install_the_document_component':
-    'Install document components on demand so the Agent can read and edit Office documents and PDFs.',
+    'Built-in Office and PDF skills work out of the box. Optionally configure a MinerU token for cloud OCR on scanned or complex documents.',
   'onboarding.minimize': 'Minimize',
   'onboarding.model': 'Model',
   'onboarding.model_serving_is_only': 'Model services are available only in Nisyro Desktop',

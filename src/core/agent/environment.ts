@@ -249,9 +249,9 @@ export function agentEnvironment() {
           subagentProfiles[agent].prompt ?? '',
           projectId === null
             ? `## Chat workspace
-- Working directory: ${directories[0]?.host}
-- User files and deliverables: ${directories[1]?.host}
-- Use the working directory for intermediate files and the deliverables directory for finished files. Use verified absolute paths for file references and Markdown links.`
+- Working directory (private): ${directories[0]?.host}
+- User files and deliverables (shared): ${directories[1]?.host}
+- Put intermediate files and all previews (rendered page images, thumbnails, preview PDFs, validation screenshots, unpacked folders) in the private working directory — never in the shared deliverables directory. Put only finished user deliverables in the shared deliverables directory. Use verified absolute paths for file references and Markdown links.`
             : project
               ? `## Project workspace\nUse the project directory ${project.host} for project files and deliverables. Use verified absolute paths in file references and Markdown links.`
               : '## Project workspace\nThe project file root is unavailable in this session.',

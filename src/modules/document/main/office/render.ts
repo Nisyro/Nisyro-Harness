@@ -1,10 +1,24 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { DocumentClient, fromPortable, pageToSvg } from '@p10node/office-engine/core';
-import { requestedPages, type Format, type RenderInput, type OfficeResult } from './schema';
+import {
+  DocxDocument,
+  FontBook,
+  PptxPresentation,
+  XlsxWorkbook,
+  docxPages,
+  pageToSvg,
+  readDocx,
+  slidePage,
+  slideShare,
+  workbookPages,
+  type FontSource,
+  type OpcPackage,
+  type Page,
+} from '@p10node/office-engine/core';
+import { requestedPages, type Format, type OfficeResult, type RenderInput } from './schema';
 import { check } from './package';
 
-async function configureFonts(client: DocumentClient) {
+function loadFonts() {
   const paths =
     process.platform === 'win32'
       ? ['msyh.ttc', 'simsun.ttc'].map((name) =>
@@ -21,81 +35,115 @@ async function configureFonts(client: DocumentClient) {
       const file = statSync(path, { throwIfNoEntry: false });
       if (!file?.isFile() || file.size > 100 * 1024 * 1024) continue;
       const src = readFileSync(path);
-      await client.call(
-        'fonts.set',
-        ['sans-serif', 'serif'].map((family) => ({
-          family,
-          src,
-          unicodeRange: 'U+3000-9FFF,U+F900-FAFF,U+FF00-FFEF',
-        })),
-      );
-      return true;
+      const sources: FontSource[] = ['sans-serif', 'serif'].map((family) => ({
+        family,
+        src,
+        unicodeRange: 'U+3000-9FFF,U+F900-FAFF,U+FF00-FFEF',
+      }));
+      return { fonts: new FontBook(sources), hasCjkFont: true };
     } catch {
       continue;
     }
   }
-  return false;
+  return { fonts: new FontBook([]), hasCjkFont: false };
 }
 
 export async function drawPages(
-  bytes: Uint8Array,
+  pkg: OpcPackage,
+  main: string,
   format: Format,
   input: RenderInput,
 ): Promise<OfficeResult> {
   check(!input.sheet || format === 'xlsx', 'sheet requires an XLSX file.');
   const pages = requestedPages(input);
-  const client = await DocumentClient.open(new Uint8Array(bytes), { worker: false });
-  try {
-    check(client.kind === format, 'Editor format mismatch.');
-    const warnings: string[] = [];
-    client.on('warning', (warning) => {
-      if (warnings.length < 10) warnings.push(warning.text.slice(0, 400));
-    });
-    const hasCjkFont = await configureFonts(client);
-    const sheet = input.sheet
-      ? client.info.xlsx?.sheets.find((item) => item.name === input.sheet)
-      : undefined;
+  const warnings: string[] = [];
+  const onWarning = (text: string) => {
+    if (warnings.length < 10) warnings.push(text.slice(0, 400));
+  };
+  const part = async (name: string) =>
+    pkg.has(name) ? new Uint8Array(await (await pkg.blob(name)).arrayBuffer()) : null;
+  const { fonts, hasCjkFont } = loadFonts();
+  const sorted = pages.slice().sort((a, b) => a - b);
+  const last = sorted.at(-1)!;
+  let selected: Page[];
+  let totalPages: number;
+  let sheetName: string | undefined;
+
+  if (format === 'docx') {
+    const doc = await DocxDocument.open(pkg, main);
+    const flow = await readDocx(doc);
+    const allPages = await docxPages(flow, { fonts, part, onWarning });
+    totalPages = allPages.length;
+    for (const page of sorted)
+      check(
+        page <= totalPages,
+        'Page ' + page + ' exceeds document page count (' + totalPages + ').',
+      );
+    selected = pages.map((page) => allPages[page - 1]!);
+  } else if (format === 'pptx') {
+    const deck = await PptxPresentation.open(pkg, main);
+    totalPages = deck.meta.count;
     check(
-      !input.sheet || sheet,
+      last <= totalPages,
+      'Slide ' + last + ' is outside this presentation (' + totalPages + ' slides).',
+    );
+    const share = slideShare();
+    selected = [];
+    for (const page of pages) {
+      selected.push(await slidePage(await deck.slide(page - 1), { fonts, part, onWarning, share }));
+    }
+  } else {
+    const book = await XlsxWorkbook.open(pkg, main);
+    const target = input.sheet ? book.sheets.find((item) => item.name === input.sheet) : undefined;
+    check(
+      !input.sheet || target,
       'Worksheet not found. Use office_read with outline=true to list worksheets.',
     );
-    const totalPages = client.info.pptx?.count;
-    const sorted = pages.slice().sort((a, b) => a - b);
-    const last = sorted.at(-1)!;
-    if (totalPages !== undefined)
+    sheetName = target?.name;
+    const sheetIndices = target
+      ? [target.index]
+      : book.sheets.filter((item) => !item.hidden).map((item) => item.index);
+    check(
+      sheetIndices.length,
+      'All worksheets are hidden. Specify sheet to render a hidden worksheet.',
+    );
+    const requestedSet = new Set(pages.map((page) => page - 1));
+    const { pages: rendered, count } = await workbookPages(
+      book,
+      sheetIndices,
+      { fonts, part, onWarning },
+      (index) => requestedSet.has(index),
+    );
+    totalPages = count;
+    check(totalPages > 0, 'The selected worksheet has nothing to print (0 pages).');
+    for (const page of sorted)
       check(
-        last <= totalPages,
-        'Slide ' + last + ' is outside this presentation (' + totalPages + ' slides).',
+        page <= totalPages,
+        'Page ' + page + ' exceeds printable page count (' + totalPages + ').',
       );
-    const indices = sorted.map((page) => page - 1);
-    const options =
-      format === 'pptx'
-        ? { slides: indices, hidden: true }
-        : { pages: indices, ...(sheet && { sheets: [sheet.index], hidden: true }) };
-    const batch = await fromPortable(await client.call('pages', options));
-    check(batch.length === pages.length, 'The editor did not return every requested page.');
-    let bytesRendered = 0;
-    const drawings = pages.map((page) => {
-      const svg = pageToSvg(batch[sorted.indexOf(page)]!);
-      bytesRendered += Buffer.byteLength(svg);
-      check(
-        bytesRendered <= 32 * 1024 * 1024,
-        'Selected pages are too complex. Request fewer pages.',
-      );
-      return svg;
-    });
-    if (!hasCjkFont && drawings.some((svg) => /[\u3000-\u9fff]/u.test(svg)))
-      warnings.push('No local CJK metrics available. Check text spacing in the editor.');
-    const scope =
-      format === 'pptx'
-        ? 'Slide numbers include hidden slides.'
-        : format === 'xlsx'
-          ? sheet
-            ? 'Printed pages of the named sheet.'
-            : 'Printed pages across visible worksheets.'
-          : 'Word print layout. Pagination depends on available fonts.';
-    return { drawings, report: { scope, totalPages, sheet: sheet?.name, warnings } };
-  } finally {
-    client.destroy();
+    check(rendered.length === pages.length, 'The editor did not return every requested page.');
+    selected = pages.map((page) => rendered[sorted.indexOf(page)]!);
   }
+
+  let bytesRendered = 0;
+  const drawings = selected.map((page) => {
+    const svg = pageToSvg(page);
+    bytesRendered += Buffer.byteLength(svg);
+    check(
+      bytesRendered <= 32 * 1024 * 1024,
+      'Selected pages are too complex. Request fewer pages.',
+    );
+    return svg;
+  });
+  if (!hasCjkFont && drawings.some((svg) => /[\u3000-\u9fff]/u.test(svg)))
+    warnings.push('No local CJK metrics available. Check text spacing in the editor.');
+  const scope =
+    format === 'pptx'
+      ? 'Slide numbers include hidden slides.'
+      : format === 'xlsx'
+        ? sheetName
+          ? 'Printed pages of the named sheet.'
+          : 'Printed pages across visible worksheets.'
+        : 'Word print layout. Pagination depends on available fonts.';
+  return { drawings, report: { scope, totalPages, sheet: sheetName, warnings } };
 }
