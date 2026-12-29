@@ -132,12 +132,12 @@ export function WallpaperPicker() {
         }}
       >
         {draft && (
-          <DialogContent size="xl" className="max-w-3xl">
+          <DialogContent>
             <DialogHeader>
               <DialogTitle>{i18nT('settings.adjust_wallpaper_composition')}</DialogTitle>
               <DialogClose />
             </DialogHeader>
-            <div className="my-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-1 mb-4 flex flex-wrap items-center justify-between gap-2">
               <DialogDescription className="mt-0">
                 {i18nT('settings.drag_the_image_to')}
               </DialogDescription>

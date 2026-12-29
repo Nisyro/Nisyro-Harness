@@ -51,17 +51,17 @@ export function PermissionGrantsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        compact
         aria-describedby={undefined}
-        className="flex max-h-permission-grants flex-col overflow-hidden p-4"
-        size="md"
+        className="flex max-h-permission-grants flex-col overflow-hidden"
       >
-        <DialogHeader className="shrink-0">
+        <DialogHeader>
           <DialogTitle>{i18nT('chat.authorization_record')}</DialogTitle>
           <DialogClose />
         </DialogHeader>
         <SegmentedControl
           aria-label={i18nT('chat.authorization_record')}
-          className="mt-2 shrink-0 self-start"
+          className="mt-4 shrink-0 self-start"
           options={['grants', 'activity'] as const}
           labels={{
             grants: i18nT('chat.permission_saved'),

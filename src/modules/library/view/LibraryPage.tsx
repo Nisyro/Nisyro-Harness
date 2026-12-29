@@ -70,6 +70,7 @@ import { NameDialog, type NameRequest } from './NameDialog';
 import { useLibraryPreferences, type LibraryLayout } from './preferences';
 
 export interface LibraryFileProps {
+  newFile?: boolean;
   title?: ReactNode;
   path: string;
   sessionId: string;
@@ -258,13 +259,15 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
     },
   });
   const office = useMutation({
-    mutationFn: (format: OfficeDocumentFormat) => documentClient.createOffice({ format }),
+    mutationFn: (format: OfficeDocumentFormat) =>
+      documentClient.createOffice({ format, manual: true }),
     networkMode: 'always',
-    onSuccess: ({ path, sessionId }, format) => {
-      useChatDrafts.getState().update(sessionId, {
-        prompt: `${CHAT_TOKEN_CHARACTER} `,
-        tokens: [{ at: 0, token: { kind: 'skill', name: format, origin: 'builtin' } }],
-      });
+    onSuccess: ({ path, sessionId, skillEnabled }, format) => {
+      if (skillEnabled)
+        useChatDrafts.getState().update(sessionId, {
+          prompt: `${CHAT_TOKEN_CHARACTER} `,
+          tokens: [{ at: 0, token: { kind: 'skill', name: format, origin: 'builtin' } }],
+        });
       void refreshLibrary(queryClient);
       setOpened({ path, sessionId, newFile: true });
     },
@@ -428,20 +431,8 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
           data-file-pane=""
           data-workbench-surface={sidebarVisible && !narrow ? 'surface' : 'page'}
         >
-          {!sidebarVisible && (
-            <div className="mt-1.5 flex h-row-regular shrink-0 items-center pl-2">
-              <IconButton
-                aria-controls="library-sidebar"
-                aria-expanded={false}
-                aria-label={i18nT('library.expand_the_data_sidebar')}
-                onClick={() => setSidebarVisible(true)}
-                title={i18nT('library.expand_the_data_sidebar')}
-              >
-                <SidebarIcon />
-              </IconButton>
-            </div>
-          )}
           <host.File
+            newFile={opened.newFile}
             title={
               <LibraryFileMenu
                 key={opened.path}
@@ -452,6 +443,7 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
                 onRename={actions.rename}
                 onToggleFavorite={() => toggleFavorite(opened.path)}
                 onOpenChat={() => host.openChat(opened.sessionId)}
+                onExpandSidebar={!sidebarVisible ? () => setSidebarVisible(true) : undefined}
               />
             }
             onClose={() => setOpened(null)}

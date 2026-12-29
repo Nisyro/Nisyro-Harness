@@ -61,6 +61,7 @@ export {
   workspaceFilePath,
 } from './main/documents';
 export { readHtmlAsset } from './main/html-assets';
+export { readWorkspaceOffice, saveWorkspaceOffice } from './main/office-file';
 export { openResourceFile } from './main/resources';
 export {
   documentHint,

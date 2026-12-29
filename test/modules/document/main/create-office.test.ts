@@ -62,3 +62,10 @@ it('requires an enabled editing skill before allocating a session', async () => 
   await expect(createOfficeDocument({ format: 'docx' })).rejects.toThrow();
   expect(mocks.insert).not.toHaveBeenCalled();
 });
+
+it('opens a manual document without preselecting a disabled model skill', async () => {
+  mocks.enabled = false;
+  const { path, skillEnabled } = await createOfficeDocument({ format: 'xlsx', manual: true });
+  expect(skillEnabled).toBe(false);
+  expect(readWorkbook(readFileSync(path)).SheetNames).toHaveLength(1);
+});

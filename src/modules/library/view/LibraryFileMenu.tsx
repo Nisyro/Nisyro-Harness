@@ -21,6 +21,7 @@ import {
 import { FileIcon } from '../../../ui/FileIcon';
 import { IconButton } from '../../../ui/IconButton';
 import { Sheet, SheetContent } from '../../../ui/Sheet';
+import { SidebarIcon } from '../../../ui/SidebarIcon';
 import { formatBytes } from '../../../ui/format-bytes';
 import type { LibraryItem } from '../contract';
 
@@ -57,6 +58,7 @@ export function LibraryFileMenu({
   onRename,
   onToggleFavorite,
   onOpenChat,
+  onExpandSidebar,
 }: {
   path: string;
   item: LibraryItem | undefined;
@@ -65,25 +67,51 @@ export function LibraryFileMenu({
   onRename: (item: LibraryItem) => void;
   onToggleFavorite: () => void;
   onOpenChat: () => void;
+  onExpandSidebar?: () => void;
 }) {
   const [infoOpen, setInfoOpen] = useState(false);
   const afterClose = useAfterMenuClose();
   const name = item?.name ?? path.split(/[\\/]/).pop() ?? path;
   const extension = extensionOf(name);
+  const trigger = (
+    <DropdownMenuTrigger asChild>
+      <button
+        aria-label={i18nT('library.operations_for', { value0: name })}
+        className={
+          onExpandSidebar
+            ? 'flex h-control-sm min-w-0 items-center gap-2 rounded-pill px-2.5 text-ui-callout text-ink transition-colors duration-fast hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink'
+            : 'glass flex h-control-md min-w-0 items-center gap-2 rounded-pill px-3.5 text-ui-callout text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink'
+        }
+        type="button"
+      >
+        <FileIcon className="size-4 shrink-0 text-ink-2" path={name} />
+        <span className="min-w-0 truncate">{name}</span>
+        <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-ink-2" />
+      </button>
+    </DropdownMenuTrigger>
+  );
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            aria-label={i18nT('library.operations_for', { value0: name })}
-            className="glass flex h-control-sm min-w-0 items-center gap-2 rounded-pill px-3 text-ui-callout text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink dark:[--glass-rim:transparent]"
-            type="button"
-          >
-            <FileIcon className="size-4 shrink-0 text-ink-2" path={name} />
-            <span className="min-w-0 truncate">{name}</span>
-            <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-ink-2" />
-          </button>
-        </DropdownMenuTrigger>
+        {onExpandSidebar ? (
+          <div className="glass flex h-control-md min-w-0 items-center gap-1 rounded-pill px-1">
+            <IconButton
+              aria-controls="library-sidebar"
+              aria-expanded={false}
+              aria-label={i18nT('library.expand_the_data_sidebar')}
+              className="rounded-pill"
+              onClick={onExpandSidebar}
+              size="sm"
+              title={i18nT('library.expand_the_data_sidebar')}
+            >
+              <SidebarIcon />
+            </IconButton>
+            <span aria-hidden className="h-4 w-px shrink-0 bg-line-strong" />
+            {trigger}
+          </div>
+        ) : (
+          trigger
+        )}
         <DropdownMenuContent
           align="start"
           className="w-inspector"

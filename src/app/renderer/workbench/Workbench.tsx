@@ -14,13 +14,14 @@ export function Workbench({ bindings }: { bindings: KeybindingMap }) {
   const maximized = useWorkbenchLayout((s) => s.maximized);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     const mac = window.nisyro?.platform === 'darwin';
     const action = matchShortcut(bindings, event.nativeEvent, 'workbench', mac ? 'mac' : 'other');
     if (!action) return;
     if (target?.closest('[role="dialog"]')) return;
     if (action === 'find') {
+      if (target?.closest('[data-office-editor]')) return;
       const { root, focus } = useWorkbenchLayout.getState();
       const group = findGroup(root, focus);
       const active = group?.active;

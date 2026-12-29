@@ -92,7 +92,7 @@ export function SiteAnalysisDialog({ site, onClose }: { site: DeployedSite; onCl
   const state = site.lastState;
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
-      <DialogContent>
+      <DialogContent compact>
         <DialogHeader>
           <DialogTitle>{i18nT('deploy.website_analysis')}</DialogTitle>
           <DialogClose aria-label={i18nT('deploy.close')} />
@@ -174,7 +174,7 @@ export function SiteSettingsDialog({
   return (
     <>
       <Dialog onOpenChange={(open) => !open && !busy && onClose()} open>
-        <DialogContent className="flex flex-col overflow-hidden" size="xl">
+        <DialogContent className="flex flex-col overflow-hidden">
           <DialogHeader>
             <DialogTitle>{i18nT('deploy.site_settings')}</DialogTitle>
             <DialogClose aria-label={i18nT('deploy.close')} disabled={busy} />

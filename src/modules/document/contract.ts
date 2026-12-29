@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { defineContract } from '../../core/protocol/contract';
-import type { SkillDependency } from '../../core/protocol/capabilities';
 import { chatMediaViewSchema } from '../../core/protocol/agent';
 import { CHAT_IMAGE_MAX_BYTES } from '../../core/protocol/chat-input';
 import {
@@ -16,6 +15,13 @@ const document = z.custom<DocumentContent>();
 
 export const officeDocumentFormats = ['docx', 'pptx', 'xlsx'] as const;
 export type OfficeDocumentFormat = (typeof officeDocumentFormats)[number];
+const officeTarget = z.object({ id: entryId, format: z.enum(officeDocumentFormats) });
+const officeFile = z.object({
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  bytes: z
+    .instanceof(Uint8Array)
+    .refine((bytes) => bytes.length > 0 && bytes.length <= 32 * 1024 * 1024),
+});
 
 export interface OfficeExportProgress {
   phase: 'preparing' | 'converting' | 'writing';
@@ -36,13 +42,17 @@ export const documentContract = defineContract(
       output: chatMediaViewSchema,
     },
     createOffice: {
-      input: z.object({ format: z.enum(officeDocumentFormats) }),
-      output: z.object({ sessionId: z.uuid(), path: z.string() }),
+      input: z.object({ format: z.enum(officeDocumentFormats), manual: z.boolean().optional() }),
+      output: z.object({ sessionId: z.uuid(), path: z.string(), skillEnabled: z.boolean() }),
     },
-    skillsDependency: { input: z.undefined(), output: z.custom<SkillDependency>() },
     saveReaderToken: { input: z.string().trim().min(1).max(4096), output: z.void() },
     removeReaderToken: { input: z.undefined(), output: z.void() },
     read: { input: entryId, output: document },
+    readOffice: { input: officeTarget, output: officeFile },
+    saveOffice: {
+      input: officeTarget.extend(officeFile.shape),
+      output: officeFile.shape.revision.nullable(),
+    },
     readHtmlAsset: {
       input: z.object({
         documentId: z.string().min(1).max(32_767),

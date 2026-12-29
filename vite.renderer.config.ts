@@ -81,6 +81,7 @@ export default defineConfig({
       input: {
         index: resolve('src/app/renderer/index.html'),
         'tray-menu': resolve('src/app/renderer/tray-menu.html'),
+        'office-render': resolve('src/app/renderer/office-render.html'),
       },
     },
   },

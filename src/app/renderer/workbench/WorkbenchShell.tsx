@@ -23,6 +23,7 @@ import { SiteCard, useSiteLinks } from '../../../modules/deploy/view';
 import {
   DocumentHostProvider,
   useDocumentDrafts,
+  saveOfficeDrafts,
   type DocumentHost,
 } from '../../../modules/document/view';
 import {
@@ -133,7 +134,10 @@ function ReferenceEntries({
 export const referenceSource: ReferenceSource = {
   Entries: ReferenceEntries,
   flushReference: async (key) => {
-    if (!(await useDocumentDrafts.getState().save(key)))
+    if (
+      !(await saveOfficeDrafts((id) => id === key)) ||
+      !(await useDocumentDrafts.getState().save(key))
+    )
       throw new Error(t('shell.the_referenced_note_hasn'));
   },
 };
@@ -151,6 +155,7 @@ export const documentHost: DocumentHost = {
   acquire: (key, force, initialContent) =>
     useDocumentDrafts.getState().acquire(key, force, initialContent),
   release: (key) => useDocumentDrafts.getState().release(key),
+  keepDocument: (key) => useWorkbenchLayout.getState().keepTab(`document:${key}`),
   edit: (key, value, undoRedo) => {
     useWorkbenchLayout.getState().keepTab(`document:${key}`);
     useDocumentDrafts.getState().edit(key, value, undoRedo);

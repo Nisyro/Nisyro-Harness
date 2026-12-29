@@ -121,8 +121,6 @@ export const capabilitiesContract = defineContract(
   {
     listSkills: { input: z.undefined(), output: skills },
     setSkillEnabled: { input: z.object({ id: skillId, enabled: z.boolean() }), output: skills },
-    installSkillDependencies: { input: z.string(), output: skills },
-    cancelSkillInstallation: { input: z.string(), output: z.void() },
     readSkill: { input: skillId, output: z.string() },
     revealSkill: { input: skillId, output: z.void() },
     uploadSkillToRemote: {

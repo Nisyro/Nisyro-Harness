@@ -400,7 +400,7 @@ export function ProjectSetup({
         }}
       >
         {draft !== null && (
-          <DialogContent size="lg">
+          <DialogContent compact>
             <DialogTitle>{i18nT('chat.set_project_description')}</DialogTitle>
             <DialogDescription>{i18nT('chat.these_instructions_apply_to')}</DialogDescription>
             <form

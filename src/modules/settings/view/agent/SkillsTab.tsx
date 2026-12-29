@@ -328,7 +328,7 @@ function SkillContentView({
       }}
       open
     >
-      <DialogContent size="xl" className="grid grid-rows-[auto_auto_minmax(0,1fr)_auto]">
+      <DialogContent className="grid grid-rows-[auto_auto_minmax(0,1fr)_auto]">
         <DialogTitle>{skill.name}</DialogTitle>
         <DialogDescription className="truncate font-mono" title={skill.path}>
           {skill.path}
@@ -399,7 +399,7 @@ function SkillUploadDialog({ onClose, skill }: { onClose: () => void; skill: Ski
 
   return (
     <Dialog onOpenChange={(open) => !open && !busy && onClose()} open>
-      <DialogContent>
+      <DialogContent compact>
         <DialogTitle>{i18nT('settings.upload_to_remote_project')}</DialogTitle>
         <DialogDescription>
           {i18nT('settings.put_skills')}

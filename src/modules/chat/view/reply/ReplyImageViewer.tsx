@@ -241,7 +241,7 @@ export function ImageViewer({
             data-backdrop
           >
             <Dialog.Title
-              className={`${viewerSurface} flex h-10 max-w-1/2 items-center truncate rounded-full px-4 text-ui-title-3`}
+              className={`${viewerSurface} flex h-10 max-w-1/2 items-center truncate rounded-full px-4 text-ui-title-3 font-medium`}
             >
               {image.title}
             </Dialog.Title>

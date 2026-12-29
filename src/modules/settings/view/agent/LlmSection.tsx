@@ -319,7 +319,7 @@ function CustomModelDialog({ model, settings, onClose, onSave }: ModelDialogProp
         if (!open) onClose();
       }}
     >
-      <DialogContent size="lg">
+      <DialogContent compact>
         <DialogHeader>
           <DialogTitle>{i18nT('settings.edit_model_settings')}</DialogTitle>
           <DialogClose aria-label={i18nT('settings.close_model_settings')} />
@@ -474,7 +474,7 @@ function CatalogModelDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent compact>
         <DialogHeader>
           <DialogTitle>{model.name}</DialogTitle>
           <DialogClose aria-label={i18nT('settings.close_model_settings')} />
@@ -1270,7 +1270,7 @@ function ProviderDetail({
             if (!open) setAddingModel(false);
           }}
         >
-          <DialogContent>
+          <DialogContent compact>
             <DialogHeader>
               <DialogTitle>{i18nT('settings.add_model')}</DialogTitle>
               <DialogClose aria-label={i18nT('settings.close_add_model')} />

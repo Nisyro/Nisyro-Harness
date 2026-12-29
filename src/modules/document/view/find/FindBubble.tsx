@@ -56,7 +56,7 @@ function FindField({ invalid, children }: { invalid?: boolean; children: ReactNo
   return (
     <div
       className={cn(
-        'flex h-6 w-56 min-w-0 items-center gap-0.5 rounded-pill bg-surface pr-0.5 pl-2.5 shadow-hairline focus-within:shadow-focus',
+        'flex h-control-xs w-56 min-w-0 items-center gap-0.5 rounded-pill bg-surface pr-1 pl-2.5 shadow-hairline focus-within:shadow-focus',
         invalid && 'shadow-invalid',
       )}
     >
@@ -174,7 +174,7 @@ function FindBubble({
       role="search"
       aria-label={i18nT('document.find')}
       className={cn(
-        'popup-surface glass flex items-start gap-1 px-1 py-0.5 text-ui-callout dark:[--glass-rim:transparent]',
+        'glass flex items-start gap-1 px-1.5 py-1 text-ui-callout',
         replaceOpen ? 'rounded-card' : 'rounded-pill',
       )}
       onKeyDown={onKeyDown}
@@ -189,7 +189,7 @@ function FindBubble({
           {replaceOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
         </DocumentToolbarButton>
       )}
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-1">
           <FindField invalid={find.invalid}>
             <input

@@ -3,6 +3,7 @@ import { prepareDisclosure } from './turn/assembly/disclosure';
 import { ManagedSkills } from './turn/assembly/managed-skills';
 import { t as i18nT } from '../protocol/i18n';
 import { dirname } from 'node:path';
+import { z } from 'zod';
 import { remotePath } from '../remote/operations';
 import type { JsonValue } from '@earendil-works/pi-ai';
 import type { Skill, ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -81,7 +82,7 @@ The user may not be watching you as you work, and they usually want the result r
 
 const WORKING_RULES = `## How you work
 - Finish the request end to end in this turn when the available tools allow it: inspect what it depends on, do the work, verify it, then report. Do not stop at a plan or a first attempt while the remaining work is within reach.
-- Make the smallest change that satisfies the request. Keep the existing structure, style, and naming, and do not refactor, rename, or reformat what the request does not mention.
+- Make the smallest change that satisfies the request. Keep the existing structure, style, and naming, and do not refactor, rename, or reformat what the request does not mention (except when replacing a generic default filename on a newly created starter file in the chat deliverables directory).
 - Read a file before you change it, and read each tool result, including a command's exit status, before the next step. When a call fails, correct the cause instead of repeating it. Do not re-read a file you just edited to verify: the edit would have failed if the change did not apply.
 - Prefer the file tools for listing, reading, searching, and editing files, and use the shell for commands, builds, and scripts.
 - The last step is checking the work: facts against their sources, arithmetic by running it, a document by opening it, and code with the project's own tests, type checks, linters, or a run of the affected feature. Use the commands the project defines. If none can run, say what remains unverified instead of implying it passed.`;
@@ -248,9 +249,11 @@ export function agentEnvironment() {
           subagentProfiles[agent].prompt ?? '',
           projectId === null
             ? `## Chat workspace
-- Working directory: ${directories[0]?.host}
-- User files and deliverables: ${directories[1]?.host}
-- Use the working directory for intermediate files and the deliverables directory for finished files. Use verified absolute paths for file references and Markdown links.`
+- Working directory (private): ${directories[0]?.host}
+- User files and deliverables (shared): ${directories[1]?.host}
+- Put intermediate files and all previews (rendered page images, thumbnails, preview PDFs, validation screenshots, unpacked folders) in the private working directory — never in the shared deliverables directory. Put only finished user deliverables in the shared deliverables directory. Use verified absolute paths for file references and Markdown links.
+- Before creating a new file in the shared deliverables directory, check whether the user already created or referenced a file there (list the shared deliverables directory if none is explicitly referenced). When the user started from a file in the shared deliverables directory — such as a newly created starter note or Office document — update or overwrite that file in place instead of creating a second file alongside it, unless the user asks for a new or separate file.
+- If that file still has a default placeholder name (such as 新笔记.md, 新文档.docx, 新演示文稿.pptx, 新电子表格.xlsx, New note.md, New document.docx, New presentation.pptx, New spreadsheet.xlsx, or a similar untitled name) and the user did not ask to keep it, you may rename it in place to a concise, content-appropriate filename with the same extension instead of leaving a duplicate file behind. Keep any custom filename the user chose.`
             : project
               ? `## Project workspace\nUse the project directory ${project.host} for project files and deliverables. Use verified absolute paths in file references and Markdown links.`
               : '## Project workspace\nThe project file root is unavailable in this session.',
@@ -551,6 +554,29 @@ function siteDeployTools(
   ];
 }
 
+const pageImageSchema = z
+  .array(
+    z.object({
+      page: z.int().positive(),
+      dataUrl: z.string().regex(/^data:image\/(?:jpeg|png|webp|gif);base64,[\w+/]+=*$/),
+    }),
+  )
+  .min(1)
+  .max(4);
+
+function domainResult(result: unknown) {
+  if (!result || typeof result !== 'object' || !('pageImages' in result) || !('images' in result))
+    return { body: result, blocks: [] };
+  const { images, ...body } = result;
+  const pages = pageImageSchema.safeParse(images);
+  if (!pages.success) return { body: result, blocks: [] };
+  const blocks = pages.data.flatMap((image) => [
+    { type: 'text' as const, text: 'Page ' + image.page },
+    ...imageBlocks([image]),
+  ]);
+  return { body, blocks };
+}
+
 function domainTool(session: string, mode: ExecutionMode): ToolDefinition {
   const allowed = (command: Command) =>
     permissionGates.domainCommand(mode, command.effect) !== 'deny';
@@ -569,23 +595,25 @@ function domainTool(session: string, mode: ExecutionMode): ToolDefinition {
     async execute(
       _id,
       { command, input = {} }: { command: string; input?: object },
-      _signal,
+      signal,
       _update,
       context,
     ) {
       try {
         const capture = new CommandOutput(session);
-        capture.append(
-          Buffer.from(
-            JSON.stringify(
-              await executeDomainCommand(command, input, allowed, session, context.model),
-            ),
-          ),
+        const { body, blocks } = domainResult(
+          await executeDomainCommand(command, input, allowed, session, context.model, signal),
         );
+        capture.append(Buffer.from(JSON.stringify(body)));
         const { output, ...metadata } = await capture.result();
-        return metadata.full_output_path || metadata.output_truncated
-          ? text({ output, ...metadata })
-          : { content: [{ type: 'text', text: output }], details: undefined };
+        const summary =
+          metadata.full_output_path || metadata.output_truncated
+            ? JSON.stringify({ output, ...metadata })
+            : output;
+        return {
+          content: [{ type: 'text' as const, text: summary }, ...blocks],
+          details: undefined,
+        };
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
         return {
@@ -673,7 +701,7 @@ function webFetchTool(mode: ExecutionMode, session: string): TimedToolDefinition
   };
 }
 
-function mcpImageBlocks(images: readonly { dataUrl: string }[] = []) {
+function imageBlocks(images: readonly { dataUrl: string }[] = []) {
   return images.flatMap(({ dataUrl }) => {
     const match = /^data:([^;]+);base64,(.*)$/s.exec(dataUrl);
     return match ? [{ type: 'image' as const, mimeType: match[1]!, data: match[2]! }] : [];
@@ -714,7 +742,7 @@ async function mcpTools(session: string, mode: ExecutionMode): Promise<ToolDefin
             ? {}
             : { truncated: true, ...(savedPath && { savedConnectorPath: savedPath }) };
         return {
-          content: [{ type: 'text' as const, text: output }, ...mcpImageBlocks(images)],
+          content: [{ type: 'text' as const, text: output }, ...imageBlocks(images)],
           ...(structured !== undefined && { structuredContent: structured as JsonValue }),
           ...(result.ok
             ? { details: { source: result.source, links: result.links, ...preview } }

@@ -234,9 +234,9 @@ export function ScheduleEditor({
     >
       <div
         data-slot="schedule-editor-content"
-        className="grid min-h-0 min-w-0 gap-app-gap overflow-y-auto px-card-ui pt-4 pb-2"
+        className="grid min-h-0 min-w-0 gap-app-gap overflow-y-auto py-2"
       >
-        <fieldset className="@container grid min-w-0 gap-app-gap" disabled={disabled}>
+        <fieldset className="@container grid min-w-0 gap-3" disabled={disabled}>
           <div className="relative">
             <Input
               aria-label={i18nT('schedule.task_name')}
@@ -612,7 +612,7 @@ export function ScheduleEditor({
         )}
         {save.error && <ErrorText size="sm">{errorMessage(save.error)}</ErrorText>}
       </div>
-      <div className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-2 px-card-ui py-3">
+      <div className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-2 pt-2">
         {timingChanged && (
           <p
             role={timingIssue ? 'alert' : 'status'}

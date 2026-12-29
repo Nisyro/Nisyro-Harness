@@ -12,7 +12,7 @@ export interface Command {
   effect: CommandEffect;
   description: string;
   schema: z.ZodType;
-  execute(input: unknown, sessionId?: string): unknown;
+  execute(input: unknown, sessionId?: string, signal?: AbortSignal): unknown;
   confirmation?: (input: unknown) => CommandConfirmation;
 }
 

@@ -254,7 +254,7 @@ export function FeedbackDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent size="lg" onPaste={handlePaste}>
+      <DialogContent onPaste={handlePaste}>
         {view === 'form' ? (
           <>
             <DialogHeader>

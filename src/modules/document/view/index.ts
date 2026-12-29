@@ -17,6 +17,7 @@ export {
   type QuoteDocumentSelection,
 } from './tab/DocumentHost';
 export { useDocumentDrafts } from './edit/drafts';
+export { hasPendingOffice, saveOfficeDrafts } from './office/registry';
 export { useEditorSettings } from './viewers/editor-settings';
 export { CodeScrollbar } from './viewers/CodeScrollbar';
 export { CodeViewer } from './viewers/CodeViewer';

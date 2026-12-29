@@ -250,7 +250,7 @@ export function CommandsSection() {
                     if (!open) setSummaryDraft(null);
                   }}
                 >
-                  <DialogContent size="xl">
+                  <DialogContent compact>
                     <DialogHeader>
                       <DialogTitle>{i18nT('settings.memory_summary')}</DialogTitle>
                       <DialogClose />
@@ -415,7 +415,7 @@ function CommandFormDialog({
 
   return (
     <Dialog onOpenChange={(open) => !open && !busy && onClose()} open>
-      <DialogContent>
+      <DialogContent compact>
         <DialogTitle>
           {editing.mode === 'create'
             ? i18nT('settings.new_command')

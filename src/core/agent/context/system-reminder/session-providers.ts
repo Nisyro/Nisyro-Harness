@@ -82,7 +82,11 @@ export const sessionProviders = new SystemReminderRegistry<SessionProviderInput>
           : workspace === 'remote'
             ? 'the remote project directory on the SSH host'
             : 'the project directory';
-      return `<media-output>For file deliveries, use ${destination}. Verify each final path, content and format after the last change. Link files as [name](<absolute path>) and images as ![description](<absolute path>). Do not link temporary files or claim a local copy of a remote file.</media-output>`;
+      const privacyNote =
+        workspace === 'chat'
+          ? ' Check existing files in the shared deliverables directory first: update a starter or referenced file there in place instead of creating a duplicate, and you may rename it in place if it still has a default placeholder name. Keep all previews and scratch files in the private working directory, never in the shared deliverables directory.'
+          : '';
+      return `<media-output>For file deliveries, use ${destination}.${privacyNote} Verify each final path, content and format after the last change. Link files as [name](<absolute path>) and images as ![description](<absolute path>). Do not link temporary files or claim a local copy of a remote file.</media-output>`;
     },
   })
   .appendFor('main', {

@@ -29,6 +29,7 @@ export interface DocumentHost {
   resolveImage(entryId: string, src: string): string;
   acquire(entryId: string, force?: boolean, initialContent?: DocumentContent): Promise<void>;
   edit(entryId: string, text: string, undoRedo?: true): void;
+  keepDocument?(entryId: string): void;
   save(entryId: string): Promise<boolean>;
   release(entryId: string): Promise<boolean>;
   saveAsNewNote?(entryId: string, text: string): void;

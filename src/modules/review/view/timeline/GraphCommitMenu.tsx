@@ -248,7 +248,7 @@ export function GraphActionDialog({
         if (!value && !run.isPending) onClose();
       }}
     >
-      <DialogContent size="sm">
+      <DialogContent compact>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="my-3 wrap-anywhere">
           {action.kind === 'pick'

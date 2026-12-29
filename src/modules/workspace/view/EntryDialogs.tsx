@@ -214,7 +214,7 @@ export function EntryDialogs({
         if (!value && !busy) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent compact>
         <DialogTitle>{request ? i18nT(titles[request.action] ?? '') : ''}</DialogTitle>
         <DialogDescription>
           {request?.action === 'note'

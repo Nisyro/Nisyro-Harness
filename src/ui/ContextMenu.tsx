@@ -16,6 +16,7 @@ function ContextMenuTrigger({
 
 function ContextMenuContent({
   className,
+  collisionPadding = 16,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
   return (
@@ -27,6 +28,7 @@ function ContextMenuContent({
           'max-h-(--radix-context-menu-content-available-height) max-w-(--radix-context-menu-content-available-width) origin-(--radix-context-menu-content-transform-origin)',
           className,
         )}
+        collisionPadding={collisionPadding}
         data-slot="context-menu-content"
         side="bottom"
         {...props}
@@ -78,6 +80,7 @@ export function ContextMenuSub({ label, children }: { label: string; children: R
             menuPanel,
             'max-h-(--radix-context-menu-content-available-height) min-w-56 max-w-(--radix-context-menu-content-available-width) wrap-anywhere',
           )}
+          collisionPadding={16}
         >
           {children}
         </ContextMenuPrimitive.SubContent>

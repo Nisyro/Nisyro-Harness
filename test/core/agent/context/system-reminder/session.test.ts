@@ -294,3 +294,18 @@ it('backs off task inspections and resets after a successful nested check', () =
   } as AgentMessage;
   expect(backgroundTaskReminderUpdate([reminder, check, iteration], tasks, policy)).toBeDefined();
 });
+
+it('reminds chat sessions to update starter files in place and keep previews private', () => {
+  const chatTurn = new SessionReminders('main').prepare({ ...request, workspace: 'chat' });
+  const chatContent = String(chatTurn.updates([user], [])[0]?.content);
+  expect(chatContent).toContain('<media-output>');
+  expect(chatContent).toContain('update a starter or referenced file there in place');
+  expect(chatContent).toContain('rename it in place if it still has a default placeholder name');
+  expect(chatContent).toContain('private working directory');
+
+  const projectTurn = new SessionReminders('main').prepare({ ...request, workspace: 'project' });
+  const projectContent = String(projectTurn.updates([user], [])[0]?.content);
+  expect(projectContent).toContain('<media-output>');
+  expect(projectContent).not.toContain('update a starter or referenced file there in place');
+  expect(projectContent).not.toContain('default placeholder name');
+});

@@ -27,6 +27,7 @@ minimumReleaseAgeExclude:
   - '@mdream/js@2.0.1'
   - file-type@22.2.0
   - office-lite@0.1.6
+  - '@p10node/office-engine@0.23.1'
 
 overrides:
   cross-spawn@>=7.0.0 <7.1.0: 7.1.2

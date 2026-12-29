@@ -1,5 +1,7 @@
 import { t as i18nT } from '../../../../core/protocol/i18n';
 import { lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
+import { officeDrafts } from '../office/registry';
+import type { QuoteDocumentSelection } from './DocumentHost';
 import type { DocumentFind } from '../../../../ui/DocumentToolbar';
 import type { TabId } from '../../../../core/protocol/workbench';
 import { FileActions } from './FileActions';
@@ -11,9 +13,10 @@ import { parseDocumentTabId } from './tab-id';
 import { ImagePreview } from '../viewers/ImagePreview';
 import { OfficePreview } from '../viewers/OfficePreview';
 import { DocumentSelection } from '../viewers/DocumentSelection';
-import { useWorkspaceStore } from '../../../workspace/view';
+import { onWorkspaceEvent, useWorkspaceStore } from '../../../workspace/view';
 import { parseRemoteNodeId } from '../../../workspace/contract';
 
+const OfficeEditor = lazy(() => import('../office/OfficeEditor'));
 const PdfReader = lazy(() =>
   import('../viewers/PdfReader').then((module) => ({ default: module.PdfReader })),
 );
@@ -44,13 +47,27 @@ export function ViewerSurface({
   const initialScroll = () => documentScrollOf(scrollKey);
   const onScroll = (top: number) => rememberDocumentScroll(scrollKey, top);
   const watchDisk = (element: HTMLElement | null) => {
-    if (!element || !doc.watchesDisk) return;
+    if (!element || (!doc.watchesDisk && !localOffice)) return;
     window.addEventListener('focus', onRefresh);
-    return () => window.removeEventListener('focus', onRefresh);
+    const comparable = (path: string) =>
+      /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? path.replaceAll('\\', '/').toLowerCase() : path;
+    const stop =
+      localOffice && entryPath && window.nisyro
+        ? onWorkspaceEvent('fileContentsChanged', (paths) => {
+            if (paths.some((path) => comparable(path) === comparable(entryPath))) onRefresh();
+          })
+        : undefined;
+    return () => {
+      window.removeEventListener('focus', onRefresh);
+      stop?.();
+    };
   };
 
   const { content } = doc;
   const branch = content.format;
+  const office = branch === 'docx' || branch === 'pptx' || branch === 'xlsx';
+  const localOffice = office && !!entryId && !parseRemoteNodeId(entryId) && !!content.previewUrl;
+  const editMode = localOffice && !locked && !content.readOnly;
   const exported = content.office?.export;
   const bytes = content.bytes;
   const onOfficeRefresh = () => {
@@ -63,7 +80,7 @@ export function ViewerSurface({
       entryId={entryId}
       find={find}
       controls={controls}
-      actions={entryId ? <FileActions entryId={entryId} /> : undefined}
+      actions={entryId && !editMode ? <FileActions entryId={entryId} /> : undefined}
     />
   );
 
@@ -72,12 +89,12 @@ export function ViewerSurface({
       !!content.previewUrl) ||
     (branch === 'pptx' && !!exported?.previewUrl);
 
-  const surface = (bottomInset = 0) => {
+  const surface = (bottomInset = 0, quote?: QuoteDocumentSelection) => {
     return (
       <section
         ref={watchDisk}
         data-code-scroll-surface=""
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip"
         style={{ '--document-chat-inset': `${bottomInset}px` } as CSSProperties}
         aria-label={i18nT('document.document', { value0: content.title })}
       >
@@ -108,7 +125,35 @@ export function ViewerSurface({
             title={content.title}
           />
         )}
-        {(branch === 'docx' || branch === 'xlsx' || branch === 'pptx') && (
+        {editMode && entryId && office && (
+          <Suspense fallback={host.onClose ? toolbar() : null}>
+            <OfficeEditor
+              key={entryId}
+              tabbed={!host.onClose}
+              id={entryId}
+              format={branch}
+              onEdit={() => host.keepDocument?.(entryId)}
+              onQuote={
+                quote
+                  ? (location, text) =>
+                      quote({
+                        quote: i18nT('document.document_file', {
+                          value0: content.title,
+                          value1: entryPath ?? entryId,
+                          value2: location,
+                          value3: '',
+                          value4: text,
+                        }).slice(0, 20000),
+                        comment: '',
+                      })
+                  : undefined
+              }
+              url={content.previewUrl!}
+              toolbar={toolbar}
+            />
+          </Suspense>
+        )}
+        {office && !editMode && (
           <OfficePreview url={content.previewUrl ?? ''} toolbar={toolbar}>
             {(branch === 'docx' || branch === 'xlsx') &&
               (content.previewUrl ? (
@@ -187,23 +232,30 @@ export function ViewerSurface({
   };
 
   const Chat = host.Chat;
-  const selectable = ['docx', 'pptx', 'xlsx', 'pdf'].includes(branch);
-  return Chat && entryId && (!locked || selectable) ? (
+  const selectable = !editMode && ['docx', 'pptx', 'xlsx', 'pdf'].includes(branch);
+  return Chat && entryId && (!locked || selectable || editMode) ? (
     <Chat entryId={entryId} groupId={groupId}>
       {(quote, bottomInset) =>
         selectable ? (
           <DocumentSelection
-            key={content.previewUrl ?? tabId}
+            key={office ? tabId : (content.previewUrl ?? tabId)}
             title={content.title}
             path={parseRemoteNodeId(entryPath ?? '')?.path ?? entryPath ?? entryId}
-            onQuote={quote}
+            onQuote={(comment, image) => {
+              const draft = entryId && officeDrafts.get(entryId);
+              if (!draft) quote(comment, image);
+              else
+                void draft.save().then((saved) => {
+                  if (saved) quote(comment, image);
+                });
+            }}
             bottomInset={bottomInset}
             readOnlySource={locked}
           >
-            {surface(bottomInset)}
+            {surface(bottomInset, quote)}
           </DocumentSelection>
         ) : (
-          surface(bottomInset)
+          surface(bottomInset, editMode ? quote : undefined)
         )
       }
     </Chat>

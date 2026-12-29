@@ -47,7 +47,7 @@ export function DocumentTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent compact>
         <DialogHeader>
           <DialogTitle>MinerU Token</DialogTitle>
           <DialogClose aria-label={i18nT('document.close_mineru_token_configuration')} />

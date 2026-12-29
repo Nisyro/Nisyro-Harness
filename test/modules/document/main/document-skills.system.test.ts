@@ -1,85 +1,194 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { loadPi } from '../../../../src/core/agent/pi';
+import { skillPage } from '../../../../src/core/agent/sandbox/skill-pages';
+import { skillSizeLimit } from '../../../../src/core/agent/turn/assembly/skill-read';
+import type { SqlDatabase } from '../../../../src/core/ports';
 
-const mocks = vi.hoisted(() => ({ digest: '', fetch: vi.fn(), directory: '' }));
-vi.mock('node:crypto', () => ({ createHash: () => ({ update() {}, digest: () => mocks.digest }) }));
-vi.mock('../../../../src/core/capabilities/skills', () => ({
-  builtinSkillsDirectory: () => mocks.directory,
-}));
+const emptyDb: SqlDatabase = {
+  prepare: () => ({ run: () => undefined, get: () => undefined, all: () => [] }),
+  exec: () => undefined,
+  transaction: (fn) => fn,
+};
+
+const fetchMock = vi.fn();
+
+const requiredTechniques: Record<string, string[]> = {
+  docx: [
+    'docx-js',
+    'ShadingType.CLEAR',
+    'PositionalTab',
+    'WidthType.DXA',
+    '<w:delText>',
+    'commentsExtended.xml',
+  ],
+  pptx: [
+    'pptxgenjs',
+    'Structured decks',
+    'Color Palettes',
+    'Typography',
+    'Avoid (Common Mistakes)',
+    'Visual QA',
+    'defusedxml.minidom',
+    '<p:timing>',
+  ],
+  xlsx: [
+    'openpyxl',
+    '_xlfn.TEXTJOIN',
+    'keep_vba=True',
+    'DateAxis',
+    'Financial models',
+    'data_only=True',
+  ],
+  pdf: [
+    'pypdf',
+    'pdfplumber',
+    'reportlab',
+    '<sub>',
+    'pdf-lib',
+    'qpdf',
+    'pypdfium2',
+    'Track 1 — Fillable AcroForm fields',
+    'Track 2 — Non-fillable PDF forms',
+    'Zoom refinement',
+    'Pre-fill bounding box validation',
+  ],
+};
 
 let root: string;
-let archive: Uint8Array;
-let installer: typeof import('../../../../src/modules/document/main/document-skills');
+let skillsDir: string;
+let documentSkills: typeof import('../../../../src/modules/document/main/document-skills');
 
 beforeEach(async () => {
   vi.resetModules();
-  root = mkdtempSync(join(tmpdir(), 'nisyro-document-skills-test-'));
-  mocks.directory = join(root, 'installed');
-  mocks.digest = '062674b4487dead9dd9b4a3689129bed7fe967d5e63a688672cbb34f2d8758d8';
-  const prefix = 'skills-c82f95bc9d46711013adb11f692bcd915f559ce0';
-  for (const name of ['docx', 'pptx', 'xlsx', 'pdf']) {
-    const directory = join(root, prefix, 'skills', name);
-    mkdirSync(join(directory, 'scripts'), { recursive: true });
-    writeFileSync(join(directory, 'SKILL.md'), `---\nname: ${name}\ndescription: office\n---\n`);
-    writeFileSync(join(directory, 'LICENSE.txt'), 'license');
-    writeFileSync(join(directory, 'scripts', 'resource.bin'), new Uint8Array([0, 128, 255]));
-  }
-  writeFileSync(join(root, prefix, 'THIRD_PARTY_NOTICES.md'), 'notices');
-  execFileSync('tar', ['-czf', 'fixture.tar.gz', prefix], { cwd: root, windowsHide: true });
-  archive = readFileSync(join(root, 'fixture.tar.gz'));
-  mocks.fetch.mockReset().mockImplementation(async () => new Response(new Uint8Array(archive)));
+  root = mkdtempSync(join(tmpdir(), 'nisyro-builtin-document-skills-'));
+  skillsDir = join(root, '.nisyro', 'skills');
+  fetchMock.mockReset();
   const { provideTestHostPorts } = await import('../../../core/host-mock');
-  provideTestHostPorts({ paths: { temp: () => root }, network: { fetch: mocks.fetch } });
-  installer = await import('../../../../src/modules/document/main/document-skills');
+  provideTestHostPorts({
+    paths: { home: () => root, temp: () => root },
+    network: { fetch: fetchMock },
+    database: () => emptyDb,
+  });
+  documentSkills = await import('../../../../src/modules/document/main/document-skills');
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-it('installs all four complete skills and retains readiness after restart', async () => {
-  const first = installer.installDocumentSkills();
-  expect(installer.installDocumentSkills()).toBe(first);
-  await first;
-  for (const name of installer.DOCUMENT_SKILLS) {
-    const directory = join(mocks.directory, name);
-    expect(readFileSync(join(directory, 'scripts', 'resource.bin'))).toEqual(
-      Buffer.from([0, 128, 255]),
+it('bundles all four comprehensive built-in skills with valid frontmatter and Nisyro rules', async () => {
+  const { parseFrontmatter } = await loadPi();
+  const skills = documentSkills.documentBuiltinSkills();
+  expect(skills.map((skill) => skill.name)).toEqual(['docx', 'pptx', 'xlsx', 'pdf']);
+
+  for (const skill of skills) {
+    expect(skill.files).toHaveLength(1);
+    const entry = skill.files[0]!;
+    expect(entry.path).toBe('SKILL.md');
+    expect(Buffer.byteLength(entry.content)).toBeLessThanOrEqual(skillSizeLimit);
+
+    const { frontmatter } = parseFrontmatter<{ name?: string; description?: string }>(
+      entry.content,
     );
-    expect(readFileSync(join(directory, 'LICENSE.txt'), 'utf8')).toBe('license');
-    expect(readFileSync(join(directory, 'THIRD_PARTY_NOTICES.md'), 'utf8')).toBe('notices');
+    expect(frontmatter.name).toBe(skill.name);
+    expect(frontmatter.description).toBeTruthy();
+    expect(frontmatter.description?.startsWith('"')).toBe(false);
+    expect(frontmatter.description?.endsWith('"')).toBe(false);
+
+    const firstPage = JSON.parse(skillPage(entry.content, {}, 4096).text).text as string;
+    for (const token of [
+      'office_read',
+      'office_check',
+      'office_render',
+      'chat-sessions',
+      'chat-share',
+    ])
+      expect(firstPage).toContain(token);
+    expect(firstPage).toContain('NOT preinstalled');
+    if (skill.name !== 'pdf') {
+      expect(firstPage).toContain('starter');
+      expect(firstPage).toContain('rename');
+    }
+
+    const outline = JSON.parse(skillPage(entry.content, { outline: true }, 4096).text) as {
+      headings: { title: string; line: number }[];
+      revision: string;
+    };
+    expect(outline.headings.length).toBeGreaterThanOrEqual(3);
+    const second = outline.headings[1]!;
+    const section = skillPage(
+      entry.content,
+      { section: second.line, revision: outline.revision },
+      4096,
+    );
+    expect(JSON.parse(section.text).text).toContain(second.title);
+
+    expect(entry.content).not.toMatch(/scripts\/[\w/-]+\.(?:py|js)/);
+    for (const needle of requiredTechniques[skill.name]!) expect(entry.content).toContain(needle);
   }
-  vi.resetModules();
-  const restarted = await import('../../../../src/modules/document/main/document-skills');
-  expect(restarted.documentSkillsDependency().status).toBe('ready');
-  await restarted.installDocumentSkills();
-  expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
-it('rejects an unverified download and allows a retry', async () => {
-  mocks.digest = 'wrong';
-  await expect(installer.installDocumentSkills()).rejects.toThrow('校验失败');
-  expect(existsSync(mocks.directory)).toBe(false);
-  mocks.digest = '062674b4487dead9dd9b4a3689129bed7fe967d5e63a688672cbb34f2d8758d8';
-  await installer.installDocumentSkills();
-  expect(installer.documentSkillsDependency().status).toBe('ready');
+it('removes only legacy anthropics/skills downloaded artifacts and preserves custom files', () => {
+  const legacyDir = join(skillsDir, 'pptx');
+  mkdirSync(join(legacyDir, 'scripts'), { recursive: true });
+  writeFileSync(
+    join(legacyDir, 'SOURCE.txt'),
+    'https://github.com/anthropics/skills\nRevision: abc\n',
+  );
+  writeFileSync(join(legacyDir, 'UPSTREAM.md'), 'old');
+  writeFileSync(join(legacyDir, 'NISYRO.sha256'), 'old');
+  writeFileSync(join(legacyDir, 'LICENSE.txt'), 'old');
+  writeFileSync(join(legacyDir, 'THIRD_PARTY_NOTICES.md'), 'old');
+  writeFileSync(join(legacyDir, 'FORMS.md'), 'old');
+  writeFileSync(join(legacyDir, 'REFERENCE.md'), 'old');
+  writeFileSync(join(legacyDir, 'scripts', 'helper.py'), 'old');
+  writeFileSync(join(legacyDir, 'SKILL.md'), 'old');
+
+  const customDir = join(skillsDir, 'docx');
+  mkdirSync(join(customDir, 'scripts'), { recursive: true });
+  writeFileSync(join(customDir, 'SOURCE.txt'), 'https://example.com/custom\n');
+  writeFileSync(join(customDir, 'UPSTREAM.md'), 'keep');
+  writeFileSync(join(customDir, 'scripts', 'custom.py'), 'keep');
+
+  const unmanagedDir = join(skillsDir, 'xlsx');
+  mkdirSync(unmanagedDir, { recursive: true });
+  writeFileSync(join(unmanagedDir, 'NOTES.md'), 'keep');
+
+  documentSkills.cleanupLegacyDocumentSkills();
+
+  for (const name of [
+    'SOURCE.txt',
+    'UPSTREAM.md',
+    'NISYRO.sha256',
+    'LICENSE.txt',
+    'THIRD_PARTY_NOTICES.md',
+    'FORMS.md',
+    'REFERENCE.md',
+    'scripts',
+  ])
+    expect(existsSync(join(legacyDir, name))).toBe(false);
+  expect(existsSync(join(legacyDir, 'SKILL.md'))).toBe(true);
+
+  expect(readFileSync(join(customDir, 'UPSTREAM.md'), 'utf8')).toBe('keep');
+  expect(readFileSync(join(customDir, 'scripts', 'custom.py'), 'utf8')).toBe('keep');
+  expect(readFileSync(join(unmanagedDir, 'NOTES.md'), 'utf8')).toBe('keep');
 });
 
-it('leaves existing skills intact when a name conflicts', async () => {
-  mkdirSync(join(mocks.directory, 'docx'), { recursive: true });
-  writeFileSync(join(mocks.directory, 'docx', 'SKILL.md'), 'user content');
-  await expect(installer.installDocumentSkills()).rejects.toThrow('目录已存在');
-  expect(readFileSync(join(mocks.directory, 'docx', 'SKILL.md'), 'utf8')).toBe('user content');
-  expect(existsSync(join(mocks.directory, 'pdf'))).toBe(false);
-});
-
-it('cancels without publishing skills and permits installation afterwards', async () => {
-  const first = installer.installDocumentSkills();
-  installer.cancelDocumentSkillsInstallation();
-  await first;
-  expect(installer.documentSkillsDependency().status).toBe('missing');
-  expect(existsSync(mocks.directory)).toBe(false);
-  await installer.installDocumentSkills();
-  expect(installer.documentSkillsDependency().status).toBe('ready');
+it('materializes all four built-in skills without network access', async () => {
+  const { registerBuiltinSkill } = await import('../../../../src/core/capabilities/commands');
+  for (const skill of documentSkills.documentBuiltinSkills()) registerBuiltinSkill(skill);
+  const { listGlobalSkills } = await import('../../../../src/core/capabilities/skills');
+  const listed = listGlobalSkills().filter((skill) =>
+    documentSkills.DOCUMENT_SKILLS.includes(
+      skill.name as (typeof documentSkills.DOCUMENT_SKILLS)[number],
+    ),
+  );
+  expect(listed).toHaveLength(4);
+  for (const skill of listed) {
+    expect(skill.origin).toBe('builtin');
+    expect(skill.enabled).toBe(true);
+    expect(existsSync(join(skillsDir, skill.name, 'SKILL.md'))).toBe(true);
+  }
+  expect(fetchMock).not.toHaveBeenCalled();
 });

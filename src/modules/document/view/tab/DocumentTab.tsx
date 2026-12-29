@@ -22,6 +22,13 @@ export function DocumentTab({ tabId, groupId }: { tabId: TabId; groupId: string 
     networkMode: 'always',
     enabled: !!entryId && !hasDraft,
     refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) => {
+      const content = state.data?.content;
+      return content?.previewUrl?.startsWith('nisyro-resource://workspace/') &&
+        ['docx', 'xlsx', 'pptx'].includes(content.format)
+        ? 2500
+        : false;
+    },
     gcTime: 0,
   });
   const retry = () =>

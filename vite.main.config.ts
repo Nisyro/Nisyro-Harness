@@ -52,6 +52,7 @@ export default defineConfig({
         'quickjs-worker': 'src/app/main/quickjs-worker.ts',
         'telemetry-worker': 'src/modules/telemetry/main/worker.ts',
         'feedback-worker': 'src/modules/chat/main/feedback/worker.ts',
+        'office-worker': 'src/modules/document/main/office/worker.ts',
       },
       formats: ['cjs'],
       fileName: (_, name) => `${name}.cjs`,

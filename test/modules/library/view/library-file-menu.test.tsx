@@ -109,3 +109,16 @@ it('opens the associated session from the title menu', async () => {
   await act(async () => option('打开所在会话').click());
   await vi.waitFor(() => expect(onOpenChat).toHaveBeenCalledOnce());
 });
+
+it('renders the expand-sidebar button inside the pill without opening the menu', async () => {
+  const onExpandSidebar = vi.fn();
+  await render({ onExpandSidebar });
+  const expandButton = host.querySelector<HTMLButtonElement>(
+    'button[aria-controls="library-sidebar"]',
+  );
+  expect(expandButton).not.toBeNull();
+  expect(expandButton?.parentElement?.className).toContain('glass');
+  await act(async () => expandButton!.click());
+  expect(onExpandSidebar).toHaveBeenCalledOnce();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});

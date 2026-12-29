@@ -20,7 +20,11 @@ import {
   type WorkspaceHost,
 } from '../../../modules/workspace/view';
 import { relocateWorkspacePath } from '../../../modules/workspace/contract';
-import { useDocumentDrafts } from '../../../modules/document/view';
+import {
+  useDocumentDrafts,
+  hasPendingOffice,
+  saveOfficeDrafts,
+} from '../../../modules/document/view';
 import { useWorkspaceStore } from '../../../modules/workspace/view';
 import { useTreeState } from '../navigation/store';
 import { showToast } from '../../../ui/Toast';
@@ -110,6 +114,7 @@ export function connectAppEvents() {
 
   const beforeUnload = (event: BeforeUnloadEvent) => {
     if (
+      hasPendingOffice() ||
       Object.values(useDocumentDrafts.getState().drafts).some((draft) => draft.text !== draft.saved)
     )
       event.preventDefault();
@@ -131,6 +136,12 @@ export default function App() {
 function AppContent() {
   const workspaceHost: WorkspaceHost = {
     saveEditedFiles: async (path) => {
+      if (
+        !(await saveOfficeDrafts(
+          (key) => key === path || relocateWorkspacePath(key, path, '') !== key,
+        ))
+      )
+        return false;
       const { drafts, save } = useDocumentDrafts.getState();
       for (const key of Object.keys(drafts)) {
         if (key !== path && relocateWorkspacePath(key, path, '') === key) continue;

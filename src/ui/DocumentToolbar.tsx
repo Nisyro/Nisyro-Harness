@@ -42,8 +42,9 @@ export function DocumentCloseButton({ onClick }: { onClick: () => void }) {
   return (
     <IconButton
       aria-label={t('ui.close_file')}
-      className="glass rounded-pill dark:[--glass-rim:transparent]"
+      className="glass rounded-pill"
       onClick={onClick}
+      size="lg"
       title={t('ui.close_file')}
     >
       <X />
@@ -160,7 +161,7 @@ export function DocumentToolbar({
           {title ?? (
             <nav
               aria-label={t('ui.file_path')}
-              className="glass relative flex h-control-sm min-w-0 items-center gap-2 overflow-hidden rounded-pill px-3 dark:[--glass-rim:transparent]"
+              className="glass relative flex h-control-md min-w-0 items-center gap-2 overflow-hidden rounded-pill px-3.5"
               ref={fitPath}
               title={path.join(' / ')}
             >
@@ -191,7 +192,7 @@ export function DocumentToolbar({
           )}
         </div>
         {(controls || hasTools || actions) && (
-          <div className="glass flex shrink-0 items-center gap-1 rounded-pill px-1 py-0.5 dark:[--glass-rim:transparent]">
+          <div className="glass flex h-control-md shrink-0 items-center gap-1 rounded-pill px-1.5">
             {controls}
             {controls && (hasTools || actions) && <DocumentToolbarDivider />}
             {find && (

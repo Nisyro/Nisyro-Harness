@@ -11,7 +11,7 @@ export function CapabilitySetup({ onDone }: { onDone: () => void }) {
           {i18nT('onboarding.install_the_document_component')}
         </p>
       </header>
-      <DocumentCapabilitiesSetup showInstalled />
+      <DocumentCapabilitiesSetup />
       <StepButton
         idleLabel={i18nT('onboarding.complete_configuration')}
         state="idle"

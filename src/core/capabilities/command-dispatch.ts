@@ -19,6 +19,7 @@ export async function executeDomainCommand(
   allowed?: (command: Command) => boolean,
   sessionId?: string,
   model?: CatalogModel,
+  signal?: AbortSignal,
 ) {
   const commands = availableCommands();
   if (name === 'help') {
@@ -49,7 +50,8 @@ export async function executeDomainCommand(
   if (!command || (allowed && !allowed(command)))
     throw new Error(`Command not found or its skill is disabled: ${name}. Use nisyro help.`);
   try {
-    return await command.execute(input, sessionId);
+    signal?.throwIfAborted();
+    return await command.execute(input, sessionId, signal);
   } catch (error) {
     throw englishError(error);
   }

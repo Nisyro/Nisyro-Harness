@@ -257,7 +257,7 @@ export function TimelineRenameDialog({
         if (!next && !busy) onCancel();
       }}
     >
-      <DialogContent size="sm" aria-describedby={undefined}>
+      <DialogContent compact aria-describedby={undefined}>
         <DialogTitle>{i18nT('review.rename_record')}</DialogTitle>
         <form
           onSubmit={(event) => {

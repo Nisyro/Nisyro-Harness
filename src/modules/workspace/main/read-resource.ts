@@ -25,7 +25,7 @@ export function documentHint(ref: ResourceRef, title: string, format: string) {
     readable: false,
     totalCharacters: null,
     nextOffset: null,
-    hint: 'Use the document-reading skill. Run nisyro prepare_document to parse the document with MinerU, then read the returned Markdown and images. If the MinerU token is missing, configure it in Settings › Skills.',
+    hint: 'Set path to ref.id for local files. Use nisyro office_render for selected DOCX, PPTX, XLSX or PDF page images, office_read for DOCX/PPTX/XLSX/PDF text, and office_check for diagnostics. Use the matching format skill for edits. Keep previews and scratch files in chat-sessions, never in chat-share. For authorized extraction, use the document-reading skill with this ref. nisyro prepare_document uploads the original to MinerU.',
   };
 }
 
@@ -72,7 +72,7 @@ export function readDocument(
 
 const readResourceTool = tool(
   'read',
-  'Read project text and notes with character-based pagination. Images are returned as images. Binary documents and attachments return instructions for the document-reading skill.',
+  'Read project text and notes with character-based pagination. Images are returned as images. Binary documents and attachments return instructions for local Office/PDF tools or the document-reading skill.',
   z
     .object({
       ref: resourceRefSchema,

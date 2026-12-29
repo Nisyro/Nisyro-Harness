@@ -43,6 +43,7 @@ function SelectContent({
   className,
   children,
   position = 'popper',
+  collisionPadding = 16,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
@@ -53,6 +54,7 @@ function SelectContent({
           'relative min-w-(--radix-select-trigger-width) max-h-(--radix-select-content-available-height) max-w-(--radix-select-content-available-width) origin-(--radix-select-content-transform-origin)',
           className,
         )}
+        collisionPadding={collisionPadding}
         data-slot="select-content"
         position={position}
         sideOffset={4}

@@ -63,12 +63,13 @@ export function LibraryDocument({ path, sessionId, onOpen, onClose, title }: Lib
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target?.closest('[role="dialog"]')) return;
     const mac = window.nisyro?.platform === 'darwin';
     const action = matchShortcut(bindings, event.nativeEvent, 'workbench', mac ? 'mac' : 'other');
     if (action === 'find') {
+      if (target?.closest('[data-office-editor]')) return;
       event.preventDefault();
       useFindStore.getState().show(findKeyOf(groupId, tabId));
     } else if (action === 'close-tab') {
@@ -94,14 +95,12 @@ export function LibraryDocument({ path, sessionId, onOpen, onClose, title }: Lib
                 if (paths.some((changed) => comparable(changed) === comparable(path)))
                   void queryClient.invalidateQueries({ queryKey: ['preview', tabId] });
               };
-              const stopFile = onWorkspaceEvent('fileContentsChanged', refreshFile);
               const stopEntries = onWorkspaceEvent('changed', refreshFile);
               const stopSession = onAgentEvent('session-update', ({ chat }) => {
                 if (chat.sessionId === sessionId && !chat.running)
                   void queryClient.invalidateQueries({ queryKey: ['preview', tabId] });
               });
               return () => {
-                stopFile();
                 stopEntries();
                 stopSession();
               };

@@ -12,10 +12,14 @@ const ZOOM_STEP = 0.1;
 
 export function OfficePreview({
   url,
+  bytes,
+  section,
   toolbar,
   children,
 }: {
   url: string;
+  bytes?: Uint8Array;
+  section?: number;
   toolbar: (controls?: ReactNode) => ReactNode;
   children: ReactNode;
 }) {
@@ -47,7 +51,7 @@ export function OfficePreview({
           ref={pinchZoomRef(changeZoom, MIN_ZOOM, MAX_ZOOM)}
           data-document-content=""
           className="absolute inset-0 overflow-auto overscroll-contain [overflow-anchor:none] [scrollbar-gutter:stable]"
-          style={{ paddingBlockEnd: 'var(--document-chat-inset, 0px)' }}
+          style={{ paddingBlockEnd: bytes ? undefined : 'var(--document-chat-inset, 0px)' }}
         >
           {[...new Set([readyUrl, url])]
             .filter((version) => version !== null)
@@ -55,6 +59,8 @@ export function OfficePreview({
               <OfficeVersion
                 key={version}
                 url={version}
+                bytes={bytes}
+                section={section}
                 visible={version === readyUrl}
                 zoom={zoom}
                 pageWidth={pageWidth}
@@ -72,6 +78,14 @@ export function OfficePreview({
             {i18nT('document.loading_documents')}
           </p>
         )}
+        {readyUrl && failedUrl === url && (
+          <p
+            role="alert"
+            className="absolute inset-x-0 top-0 bg-surface p-2 text-ui-callout text-warning"
+          >
+            {i18nT('document.office_preview_stale')}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -79,6 +93,8 @@ export function OfficePreview({
 
 function OfficeVersion({
   url,
+  bytes,
+  section,
   visible,
   zoom,
   pageWidth,
@@ -87,6 +103,8 @@ function OfficeVersion({
   onFailed,
 }: {
   url: string;
+  bytes?: Uint8Array;
+  section?: number;
   visible: boolean;
   zoom: number;
   pageWidth: number | null;
@@ -102,16 +120,30 @@ function OfficeVersion({
       try {
         const { renderOffice } = await import('office-lite');
         if (controller.signal.aborted) return;
-        instance = await renderOffice(container, url, { signal: controller.signal });
+        instance = await renderOffice(container, bytes ?? url, {
+          signal: controller.signal,
+          sheet: section,
+          pages: section === undefined ? undefined : { from: section + 1, to: section + 1 },
+        });
         if (controller.signal.aborted) {
           instance.destroy();
           return;
         }
         const page = container.querySelector<HTMLElement>('.pl-slide, .dl-page');
         const scroller = container.parentElement;
+        const height =
+          section !== undefined && page?.matches('.pl-slide') ? parseFloat(page.style.height) : 0;
+        if (height && page) page.dataset.pageNumber = String((section ?? 0) + 1);
         const width = page ? parseFloat(page.style.width) : 0;
         if (scroller && width > 0) {
-          const fit = () => onFitZoom(fitPageScale(scroller.clientWidth, width));
+          const fit = () => {
+            const scale = fitPageScale(scroller.clientWidth, width);
+            onFitZoom(
+              height
+                ? Math.max(0.15, Math.min(scale, (scroller.clientHeight - 32) / height))
+                : scale,
+            );
+          };
           fit();
           const resize = new ResizeObserver(fit);
           resize.observe(scroller);
