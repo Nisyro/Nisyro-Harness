@@ -25,8 +25,8 @@ import {
 
 async function snapshot(path: string, signal?: AbortSignal) {
   const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
-  await using file = await open(path, flags).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ELOOP')
+  await using file = await open(path, flags).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ELOOP')
       throw toolError('INVALID_INPUT', 'Use a regular file without links.');
     throw error;
   });
