@@ -1349,6 +1349,12 @@ section[data-setting-id] > [data-setting-highlight]::after {
   outline: 1px dashed color-mix(in srgb, var(--accent-fill) 55%, transparent);
   outline-offset: 0;
 }
+[data-office-editor] .de-slide-editable .de-el:not([data-top]) > .de-txt:empty {
+  outline: none;
+}
+[data-office-editor] .de-slide-editable .de-el:not([data-top]) > .de-txt:empty::after {
+  content: none;
+}
 [data-office-editor='pptx'] .de-slide-editable .de-txt-edit {
   outline: none;
   cursor: text;
