@@ -3,6 +3,7 @@ import { prepareDisclosure } from './turn/assembly/disclosure';
 import { ManagedSkills } from './turn/assembly/managed-skills';
 import { t as i18nT } from '../protocol/i18n';
 import { dirname } from 'node:path';
+import { z } from 'zod';
 import { remotePath } from '../remote/operations';
 import type { JsonValue } from '@earendil-works/pi-ai';
 import type { Skill, ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -551,6 +552,29 @@ function siteDeployTools(
   ];
 }
 
+const pageImageSchema = z
+  .array(
+    z.object({
+      page: z.int().positive(),
+      dataUrl: z.string().regex(/^data:image\/(?:jpeg|png|webp|gif);base64,[\w+/]+=*$/),
+    }),
+  )
+  .min(1)
+  .max(4);
+
+function domainResult(result: unknown) {
+  if (!result || typeof result !== 'object' || !('pageImages' in result) || !('images' in result))
+    return { body: result, blocks: [] };
+  const { images, ...body } = result;
+  const pages = pageImageSchema.safeParse(images);
+  if (!pages.success) return { body: result, blocks: [] };
+  const blocks = pages.data.flatMap((image) => [
+    { type: 'text' as const, text: 'Page ' + image.page },
+    ...imageBlocks([image]),
+  ]);
+  return { body, blocks };
+}
+
 function domainTool(session: string, mode: ExecutionMode): ToolDefinition {
   const allowed = (command: Command) =>
     permissionGates.domainCommand(mode, command.effect) !== 'deny';
@@ -569,23 +593,25 @@ function domainTool(session: string, mode: ExecutionMode): ToolDefinition {
     async execute(
       _id,
       { command, input = {} }: { command: string; input?: object },
-      _signal,
+      signal,
       _update,
       context,
     ) {
       try {
         const capture = new CommandOutput(session);
-        capture.append(
-          Buffer.from(
-            JSON.stringify(
-              await executeDomainCommand(command, input, allowed, session, context.model),
-            ),
-          ),
+        const { body, blocks } = domainResult(
+          await executeDomainCommand(command, input, allowed, session, context.model, signal),
         );
+        capture.append(Buffer.from(JSON.stringify(body)));
         const { output, ...metadata } = await capture.result();
-        return metadata.full_output_path || metadata.output_truncated
-          ? text({ output, ...metadata })
-          : { content: [{ type: 'text', text: output }], details: undefined };
+        const summary =
+          metadata.full_output_path || metadata.output_truncated
+            ? JSON.stringify({ output, ...metadata })
+            : output;
+        return {
+          content: [{ type: 'text' as const, text: summary }, ...blocks],
+          details: undefined,
+        };
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
         return {
@@ -673,7 +699,7 @@ function webFetchTool(mode: ExecutionMode, session: string): TimedToolDefinition
   };
 }
 
-function mcpImageBlocks(images: readonly { dataUrl: string }[] = []) {
+function imageBlocks(images: readonly { dataUrl: string }[] = []) {
   return images.flatMap(({ dataUrl }) => {
     const match = /^data:([^;]+);base64,(.*)$/s.exec(dataUrl);
     return match ? [{ type: 'image' as const, mimeType: match[1]!, data: match[2]! }] : [];
@@ -714,7 +740,7 @@ async function mcpTools(session: string, mode: ExecutionMode): Promise<ToolDefin
             ? {}
             : { truncated: true, ...(savedPath && { savedConnectorPath: savedPath }) };
         return {
-          content: [{ type: 'text' as const, text: output }, ...mcpImageBlocks(images)],
+          content: [{ type: 'text' as const, text: output }, ...imageBlocks(images)],
           ...(structured !== undefined && { structuredContent: structured as JsonValue }),
           ...(result.ok
             ? { details: { source: result.source, links: result.links, ...preview } }

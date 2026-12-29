@@ -7,6 +7,7 @@ import { cp, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostPorts } from '../../../core/ports';
 import { builtinSkillsDirectory } from '../../../core/capabilities/skills';
+import { logEvent } from '../../../core/data/diagnostics/health';
 import type { SkillDependency } from '../../../core/protocol/capabilities';
 
 export const DOCUMENT_SKILLS = ['docx', 'pptx', 'xlsx', 'pdf'] as const;
@@ -25,7 +26,10 @@ export function upgradeDocumentSkills() {
     try {
       if (readFileSync(join(target, 'SOURCE.txt'), 'utf8') === source)
         adaptOfficeSkill(target, name);
-    } catch {}
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
+        logEvent('warn', 'document', 'office-skill-upgrade-failed', { error, data: { name } });
+    }
   }
 }
 

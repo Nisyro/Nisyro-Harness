@@ -3,10 +3,16 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { DocumentClient, PresentationMeta } from '@p10node/office-engine';
+import { DocumentClient, type PresentationMeta } from '@p10node/office-engine';
 import { t } from '../../../../../src/core/protocol/i18n';
 
 vi.mock('@p10node/office-engine', () => ({
+  DocumentClient: {
+    open: async () => ({
+      info: { pptx: meta },
+      call: vi.fn(async (_method: string, index: number) => ({ index, w: 960, h: 540, els: [] })),
+    }),
+  },
   useThemeRoot: () => ({ className: 'de-root', style: {}, dark: false }),
   SlideView: ({ model }: { model: { index: number } }) => <div data-present-slide={model.index} />,
 }));
@@ -25,14 +31,10 @@ const meta: PresentationMeta = {
   ],
 };
 
-function makeClient() {
-  return {
-    info: { pptx: meta },
-    call: vi.fn(async (_method: string, index: number) => ({ index, w: 960, h: 540, els: [] })),
-  } as unknown as DocumentClient;
-}
+let client: DocumentClient;
 
-beforeEach(() => {
+beforeEach(async () => {
+  client = await DocumentClient.open('deck.pptx');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 });
 
@@ -52,7 +54,7 @@ it('presents visible slides from the requested one, shows the end screen and exi
         <QueryClientProvider client={queryClient}>
           <OfficePresenter
             deckId="deck.pptx"
-            client={makeClient()}
+            client={client}
             meta={meta}
             start={2}
             theme="light"
@@ -100,7 +102,7 @@ it('skips hidden slides and starts from the next visible one', async () => {
         <QueryClientProvider client={queryClient}>
           <OfficePresenter
             deckId="deck.pptx"
-            client={makeClient()}
+            client={client}
             meta={meta}
             start={1}
             theme="light"
@@ -130,7 +132,7 @@ it('closes on Escape and goes back on right click', async () => {
         <QueryClientProvider client={queryClient}>
           <OfficePresenter
             deckId="deck.pptx"
-            client={makeClient()}
+            client={client}
             meta={meta}
             start={2}
             theme="light"

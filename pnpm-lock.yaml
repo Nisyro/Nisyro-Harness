@@ -461,6 +461,9 @@ importers:
       remark-rehype:
         specifier: 11.1.2
         version: 11.1.2
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0
       simple-icons:
         specifier: 16.38.1
         version: 16.38.1

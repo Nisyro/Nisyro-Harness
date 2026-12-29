@@ -5,7 +5,7 @@ description: Read text, tables, formulas, and images from PDF, Word, PowerPoint,
 
 # Read documents
 
-Answer from a sufficient excerpt or existing job. For local Office edits or exact formulas, use the matching format skill on the original file. Only send documents to MinerU when sharing is authorized.
+Answer from a sufficient excerpt or existing job. For local DOCX, PPTX and XLSX text or formulas, use `nisyro office_read` with the file path first. For local DOCX, PPTX, XLSX or PDF page images, call `nisyro` with `{"command":"office_render","input":{"path":"file.pdf","pages":[1,3]}}`. Select up to four one-based pages per call. Use the matching format skill for edits. Only send documents to MinerU when sharing is authorized.
 
 Documents are parsed by MinerU (mineru.net) with the user's own MinerU token. The token is configured in Nisyro under Settings › Skills. Never ask the user to paste the token into the chat.
 

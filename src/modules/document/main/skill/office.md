@@ -1,6 +1,8 @@
 # Nisyro editing notes
 
-If the guide is truncated, use `read_skill` with `outline: true`, then `section` set to the relevant heading line. These local exceptions take precedence:
+Local instructions take precedence. Use `read_skill` with `outline: true`, then `section` set to a heading line.
 
-- Edit the designated file on disk, including an existing Nisyro starter. Save uploads and read-only sources as writable copies. Match the selection against the latest file; do not overwrite concurrent edits.
-- Run local scripts with `command`. No MinerU upload or UI automation is needed for edits. Do not assume packages are preinstalled or skill scripts accessible. Try only what you need; report verification gaps.
+- Run code via `command`. Edit the designated file or starter. Copy uploads and read-only files first. Check for concurrent edits and required packages.
+- Inspect saved pages via `nisyro` with `{"command":"office_render","input":{"path":"file.{{ext}}","pages":[2,1]}}`. Get up to four images in request order, numbered from 1. Skip PDF conversion and screenshots.
+- Use `office_read` for text, outline or query and `office_check` for diagnostics. Report verification gaps.
+- {{format}}

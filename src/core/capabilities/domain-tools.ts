@@ -19,14 +19,15 @@ export function tool<T extends z.ZodType>(
   effect: CommandEffect,
   description: string,
   schema: T,
-  execute: (input: z.output<T>, sessionId?: string) => unknown,
+  execute: (input: z.output<T>, sessionId?: string, signal?: AbortSignal) => unknown,
   confirmation?: (input: z.output<T>) => CommandConfirmation,
 ) {
   return {
     effect,
     description,
     schema,
-    execute: (input: unknown, sessionId?: string) => execute(schema.parse(input), sessionId),
+    execute: (input: unknown, sessionId?: string, signal?: AbortSignal) =>
+      execute(schema.parse(input), sessionId, signal),
     ...(confirmation && {
       confirmation: (input: unknown) => confirmation(schema.parse(input)),
     }),

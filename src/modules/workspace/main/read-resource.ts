@@ -25,7 +25,7 @@ export function documentHint(ref: ResourceRef, title: string, format: string) {
     readable: false,
     totalCharacters: null,
     nextOffset: null,
-    hint: 'For Office edits or exact cells, use the matching format skill on the original file when accessible. For authorized extraction, use the document-reading skill with this ref. nisyro prepare_document uploads the original to MinerU.',
+    hint: 'Set path to ref.id for local files. Use nisyro office_render for selected DOCX, PPTX, XLSX or PDF page images and office_read for Office text. Use the matching format skill for edits. For authorized extraction, use the document-reading skill with this ref. nisyro prepare_document uploads the original to MinerU.',
   };
 }
 

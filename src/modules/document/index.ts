@@ -31,6 +31,7 @@ import { documentContract } from './contract';
 import { exportDocument } from './main/export';
 import { exportOfficePdf } from './main/office-export';
 import { documentDomain } from './main/reader-agent';
+import { officeDomain } from './main/office/commands';
 import { createOfficeDocument } from './main/create-office';
 import { stageChatMedia } from '../../core/agent/files/media';
 import {
@@ -81,6 +82,7 @@ export const documentModule = defineModule({
     upgradeDocumentSkills();
     for (const name of DOCUMENT_SKILLS) registerBuiltinSkill({ name, files: [] });
     registerCommandDomain(documentDomain);
+    registerCommandDomain(officeDomain);
     registerSecretLabel(MINERU_TOKEN, 'MinerU Token');
     registerDocumentReader({
       skill: DOCUMENT_SKILL,

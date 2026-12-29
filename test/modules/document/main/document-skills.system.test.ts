@@ -82,6 +82,15 @@ it('installs all four complete skills and retains readiness after restart', asyn
     else {
       expect(readFileSync(join(directory, 'UPSTREAM.md'), 'utf8')).toBe(original);
       expect(entry.startsWith(metadata(name))).toBe(true);
+      const firstPage = JSON.parse(skillPage(entry, {}, 4096).text).text;
+      for (const tool of ['office_read', 'office_render', 'office_check'])
+        expect(firstPage).toContain(tool);
+      expect(firstPage).toContain('file.' + name);
+      expect(firstPage).not.toContain(name + '_edit');
+      const notes = entry.slice(metadata(name).length, -body.length);
+      const longHeader = metadata(name).replace('Original', 'X'.repeat(950));
+      const limited = JSON.parse(skillPage(longHeader + notes + body, {}, 4096).text);
+      expect(limited.text).toContain(notes.trim());
       expect(entry.endsWith('\n' + body)).toBe(true);
       const outline = JSON.parse(skillPage(entry, { outline: true }, 4096).text);
       expect(outline.headings[0].title).toContain('Nisyro');

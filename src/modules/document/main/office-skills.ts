@@ -5,9 +5,9 @@ import type { OfficeDocumentFormat } from '../contract';
 import common from './skill/office.md?raw';
 
 const selectionNotes = {
-  docx: 'Match quoted text across runs in the target paragraph. For a wording fix, verify the affected text and formatting without a full PDF export.',
-  pptx: 'Resolve slide order via presentation.xml and its relationships. For a wording fix, check the affected slide and text fit instead of rendering the whole deck.',
-  xlsx: 'Match sheet and cell, not just the displayed value. Recalculate affected formulas, not unrelated formatting edits. Never report stale cached values as verified.',
+  docx: 'Match text across runs. Check changed pages and adjacent breaks. Pagination depends on fonts.',
+  pptx: 'Read by slide. Numbers include hidden slides. Check wrapping and clipping.',
+  xlsx: 'Read by sheet and A1 range. Set sheet for print pages within a worksheet. Recalculate affected formulas. Never trust stale caches.',
 };
 const upstreamHashes = {
   docx: '895d5aa6c4cd98e4aed4c995d846f056f3549086e79bcd6617afea6014f82288',
@@ -42,7 +42,11 @@ export function adaptOfficeSkill(directory: string, format: OfficeDocumentFormat
   const source = original.toString('utf8');
   const metadata = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(source)?.[0];
   if (!metadata) return;
-  const guide = `${metadata}\n${common.trim()}\n- ${selectionNotes[format]}\n${source.slice(metadata.length)}`;
+  const notes = common
+    .trim()
+    .replace('{{format}}', selectionNotes[format])
+    .replace('{{ext}}', format);
+  const guide = `${metadata}\n${notes}\n${source.slice(metadata.length)}`;
   if (current.equals(Buffer.from(guide))) return;
   replaceFile(entry, guide);
   replaceFile(stamp, hash('sha256', guide));
