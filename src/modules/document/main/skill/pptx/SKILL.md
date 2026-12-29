@@ -45,7 +45,7 @@ Check availability first (`node -e "require('pptxgenjs')"`). If missing, install
 - **Never reorder the children of `<p:presentation>`.** pptxgenjs writes `<p:notesMasterIdLst>` right after `<p:sldIdLst>` and points both masters at one theme part. PowerPoint reads that happily — moving the element makes the deck unopenable.
 - **Icons:** if `react-icons`, `react`, `react-dom`, and `sharp` are installed (check first), render SVG via `ReactDOMServer.renderToStaticMarkup`, rasterize with `sharp` at ≥ 256px, and pass `addImage({ data: "image/png;base64," + buf.toString("base64") })` — the `image/png;base64,` prefix is required.
 - **`defineSlideMaster()` creates a slide _layout_, not a master** — one `slideLayoutN.xml` per call, under a single master you cannot change. Refer to them as layouts when talking to the user.
-- **`pres.company` and `defineSlideMaster()` `title` are written into XML unescaped** — an `&` in either (e.g. `"Harrow & Sons"`) leaves `docProps/app.xml` or the layout unparseable. Write `&amp;` there, and in the matching `masterName`. `title`, `subject`, `author`, section titles, `objectName`, notes, and slide text are escaped automatically.
+- **`pres.company` and `defineSlideMaster()` `title` are written into XML unescaped** — an `&` in either (e.g. `"Harrow & Sons"`) leaves `docProps/app.xml` or the layout unparsable. Write `&amp;` there, and in the matching `masterName`. `title`, `subject`, `author`, section titles, `objectName`, notes, and slide text are escaped automatically.
 
 ## Structured decks
 

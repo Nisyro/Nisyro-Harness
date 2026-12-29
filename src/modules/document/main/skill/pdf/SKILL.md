@@ -276,7 +276,7 @@ Follow **Track 1** if the PDF has fillable AcroForm fields, or **Track 2** other
 ### Track 1 — Fillable AcroForm fields
 
 1. **Extract field definitions:** inspect each field's unique name/ID, page number (1-based), rect (`[left, bottom, right, top]`, bottom-up coordinates), type (`text`, `checkbox` with `/On`/`/Off` or custom `checked_value`/`unchecked_value`, `radio_group` options, or `choice` options) via `pypdf` (`reader.get_fields()` + page `/Annots`) or `pdf-lib` (`pdfDoc.getForm().getFields()`).
-2. **Inspect form pages visually:** call `nisyro` `office_render` (batches of 4 pages) to verify the purpose and label of every field. Do NOT save preview PNGs to `chat-share`.
+2. **Inspect form pages visually:** call `nisyro` `office_render` (batches of 4 pages) to verify the purpose and label of every field. Do NOT save preview images to `chat-share`.
 3. **Fill programmatically:**
    - **With `pdf-lib` (preferred for clean appearances):** use `form.getTextField(id).setText(...)`, `form.getCheckBox(id).check()` / `.uncheck()`, `form.getRadioGroup(id).select(...)`, `form.getDropdown(id).select(...)`, then `form.updateFieldAppearances()`.
    - **With `pypdf`:** clone pages into `PdfWriter`, call `writer.update_page_form_field_values(writer.pages[page_idx], values_dict)`, and ensure `/NeedAppearances` is set if appearances are not regenerated.

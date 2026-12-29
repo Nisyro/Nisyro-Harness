@@ -1,5 +1,5 @@
 import { hash } from 'node:crypto';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { constants, existsSync, lstatSync, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative } from 'node:path';
 import { z } from 'zod';
@@ -24,11 +24,21 @@ import {
 } from './schema';
 
 async function snapshot(path: string, signal?: AbortSignal) {
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.nlink !== 1 || relative(path, realpathSync.native(path)) !== '')
-    throw toolError('INVALID_INPUT', 'Use a regular file without links.');
-  await using file = await open(path, 'r');
+  const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
+  await using file = await open(path, flags).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ELOOP')
+      throw toolError('INVALID_INPUT', 'Use a regular file without links.');
+    throw error;
+  });
   const actual = await file.stat();
+  const stat = lstatSync(path);
+  if (
+    !actual.isFile() ||
+    !stat.isFile() ||
+    stat.nlink !== 1 ||
+    relative(path, realpathSync.native(path)) !== ''
+  )
+    throw toolError('INVALID_INPUT', 'Use a regular file without links.');
   if (actual.ino !== stat.ino || actual.dev !== stat.dev || actual.nlink !== 1)
     throw toolError('VERSION_CONFLICT', 'File changed while opening. Retry with the current path.');
   if (actual.size > fileLimit) throw toolError('INVALID_INPUT', 'Files must be at most 32 MiB.');

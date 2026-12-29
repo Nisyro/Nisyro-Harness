@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   DocxDocument,
@@ -18,7 +18,7 @@ import {
 import { requestedPages, type Format, type OfficeResult, type RenderInput } from './schema';
 import { check } from './package';
 
-function loadFonts() {
+async function loadFonts() {
   const paths =
     process.platform === 'win32'
       ? ['msyh.ttc', 'simsun.ttc'].map((name) =>
@@ -32,9 +32,10 @@ function loadFonts() {
           ];
   for (const path of paths) {
     try {
-      const file = statSync(path, { throwIfNoEntry: false });
-      if (!file?.isFile() || file.size > 100 * 1024 * 1024) continue;
-      const src = readFileSync(path);
+      await using font = await open(path, 'r');
+      const file = await font.stat();
+      if (!file.isFile() || file.size > 100 * 1024 * 1024) continue;
+      const src = await font.readFile();
       const sources: FontSource[] = ['sans-serif', 'serif'].map((family) => ({
         family,
         src,
@@ -62,7 +63,7 @@ export async function drawPages(
   };
   const part = async (name: string) =>
     pkg.has(name) ? new Uint8Array(await (await pkg.blob(name)).arrayBuffer()) : null;
-  const { fonts, hasCjkFont } = loadFonts();
+  const { fonts, hasCjkFont } = await loadFonts();
   const sorted = pages.slice().sort((a, b) => a - b);
   const last = sorted.at(-1)!;
   let selected: Page[];
