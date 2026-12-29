@@ -441,15 +441,13 @@ export function AppShell({
           </div>
         </header>
         <Dialog onOpenChange={setHelpOpen} open={helpOpen}>
-          <DialogContent size="xl" className="p-8 max-md:p-6">
-            <DialogHeader className="items-start gap-4">
-              <div>
-                <DialogTitle className="text-ui-title-2">{t('shell.shortcuts')}</DialogTitle>
-                <DialogDescription>{t('shell.these_match_settings_shortcuts')}</DialogDescription>
-              </div>
-              <DialogClose className="-mr-1 -mt-1" />
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t('shell.shortcuts')}</DialogTitle>
+              <DialogClose />
             </DialogHeader>
-            <div className="mt-8 grid items-start gap-x-12 gap-y-8 sm:grid-cols-2">
+            <DialogDescription>{t('shell.these_match_settings_shortcuts')}</DialogDescription>
+            <div className="mt-4 grid items-start gap-x-12 gap-y-6 sm:grid-cols-2">
               {shortcutGroups().map((group) => (
                 <ShortcutSection key={group.title} title={t(group.title)}>
                   {group.actions.map((action) => {

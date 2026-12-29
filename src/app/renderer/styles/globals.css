@@ -146,11 +146,8 @@
         background-color: var(--wallpaper-panel);
       }
     }
-    :root[data-wallpaper] :is(.app-sidebar, .settings-sidebar, #library-sidebar, .popup-surface) {
+    :root[data-wallpaper] :is(.app-sidebar, .settings-sidebar, #library-sidebar) {
       background-color: var(--wallpaper-glass);
-    }
-    :root[data-wallpaper] .popup-surface {
-      backdrop-filter: var(--glass-filter);
     }
     :root[data-wallpaper] [data-slot='dialog-content'] {
       [data-slot='card'] {
@@ -1052,6 +1049,24 @@ section[data-setting-id] > [data-setting-highlight]::after {
 [data-office-editor='xlsx'] .de-body:has(> .de-cm-panel) .de-grid {
   margin-right: var(--spacing-app-gap);
 }
+[data-office-editor='xlsx'] .de-root {
+  --de-grid: #d8dce2;
+  --de-freeze: #a8aeb8;
+}
+.dark [data-office-editor='xlsx'] .de-root {
+  --de-grid: #c6ccd4;
+  --de-freeze: #8c939d;
+}
+[data-office-editor='xlsx'] .de-head-c.de-head-on {
+  box-shadow: inset 0 -2px 0 var(--de-accent);
+}
+[data-office-editor='xlsx'] .de-head-r.de-head-on {
+  box-shadow: inset -2px 0 0 var(--de-accent);
+}
+[data-office-editor='xlsx'] .de-grid::-webkit-scrollbar-track,
+[data-office-editor='xlsx'] .de-grid::-webkit-scrollbar-corner {
+  background: var(--de-head);
+}
 [data-office-editor='xlsx'] :is(.de-fx, .de-tab-bar, .de-tab-stats) {
   @apply font-sans text-ui-callout tabular-nums;
 }
@@ -1536,28 +1551,19 @@ section[data-setting-id] > [data-setting-highlight]::after {
     .de-tb-pop,
     .de-size-pop,
     .de-dd-pop,
+    .de-ctx,
     .de-filtercard,
     .de-linkcard,
     .de-listcard,
-    .de-fassist
+    .de-fassist,
+    .de-cm-pop
   ) {
   border: none;
   border-radius: var(--radius-card);
-  background: var(--glass-thick);
-  box-shadow:
-    inset 0 1px var(--glass-rim),
-    var(--shadow-overlay);
-  backdrop-filter: var(--glass-filter);
+  @apply glass-thick;
 }
 [data-office-editor] .de-tb-pop.de-ebar-more {
   max-width: min(360px, calc(100cqw - var(--spacing-app) * 2));
-  border: none;
-  border-radius: var(--radius-card);
-  background: var(--glass-thick);
-  box-shadow:
-    inset 0 1px var(--glass-rim),
-    var(--shadow-overlay);
-  backdrop-filter: var(--glass-filter);
 }
 [data-office-editor] .de-find {
   top: 0;
@@ -1598,13 +1604,6 @@ section[data-setting-id] > [data-setting-highlight]::after {
   overscroll-behavior: contain;
   scrollbar-gutter: auto;
   padding: 4px;
-  border: none;
-  border-radius: var(--radius-card);
-  background: var(--glass-thick);
-  box-shadow:
-    inset 0 1px var(--glass-rim),
-    var(--shadow-overlay);
-  backdrop-filter: var(--glass-filter);
 }
 [data-office-editor] .de-ctx:not([data-ctx-overflow='true']):has(> .de-ctx-sub) {
   overflow: visible;
@@ -1737,7 +1736,7 @@ section[data-setting-id] > [data-setting-highlight]::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--spacing-app);
+  padding: 0;
   background: transparent;
 }
 [data-office-editor] .de-dialog-back::before {
@@ -1747,36 +1746,13 @@ section[data-setting-id] > [data-setting-highlight]::after {
   z-index: -1;
   pointer-events: none;
   background: var(--scrim);
-  animation: fade-in 150ms var(--ease-out-strong) both;
+  @apply animate-overlay-in;
 }
 [data-office-editor] .de-dialog {
-  display: flex;
-  flex-direction: column;
-  width: min(var(--spacing-dialog-width), 28rem);
-  max-height: calc(100dvh - var(--spacing-app) * 2);
-  overflow-y: auto;
-  padding: 1.5rem;
-  gap: 0.75rem;
-  border: none;
-  border-radius: var(--radius-window);
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-overlay);
-  font: var(--text-ui-body) / var(--text-ui-body--line-height) var(--font-sans);
-  animation: dialog-in 150ms var(--ease-out-strong) both;
-}
-[data-office-editor] .de-ps {
-  width: min(var(--spacing-dialog-width), 28rem);
-}
-[data-office-editor] .de-hfd {
-  width: min(var(--spacing-dialog-width), 30rem);
+  @apply flex w-dialog-width max-w-dialog-compact max-h-dialog flex-col gap-3 overflow-y-auto rounded-window border-0 p-dialog-inset font-sans text-ui-body text-ink shadow-overlay animate-dialog-in;
 }
 [data-office-editor] .de-dialog-title {
-  font-size: var(--text-ui-title-2);
-  line-height: var(--text-ui-title-2--line-height);
-  font-weight: 600;
-  letter-spacing: var(--text-ui-title-2--letter-spacing);
-  color: var(--ink);
+  @apply mb-1;
 }
 :is(.de-office-dialog, [data-office-editor] .de-dialog)
   :is(input:not([type='checkbox']):not([type='radio']), select) {
@@ -1985,10 +1961,7 @@ section[data-setting-id] > [data-setting-highlight]::after {
   background: var(--line);
 }
 [data-office-editor] .de-dialog-btns {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+  @apply mt-1 flex flex-wrap justify-end gap-2;
 }
 [data-office-editor] .de-dialog .de-btn {
   display: inline-flex;
@@ -2030,38 +2003,8 @@ section[data-setting-id] > [data-setting-highlight]::after {
 
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
-    :root[data-wallpaper] [data-office-editor] .de-dialog {
-      background-color: var(--wallpaper-glass);
-      backdrop-filter: var(--glass-filter);
-      box-shadow: var(--shadow-overlay);
-    }
     :root[data-wallpaper] [data-office-editor] .de-hfd-tabs button.on {
       background: var(--selected);
-    }
-    :root[data-wallpaper]
-      [data-office-editor]
-      :is(
-        .de-tb-pop,
-        .de-size-pop,
-        .de-dd-pop,
-        .de-ctx,
-        .de-filtercard,
-        .de-linkcard,
-        .de-listcard,
-        .de-fassist
-      ) {
-      background-color: var(--wallpaper-glass);
-      backdrop-filter: var(--glass-filter);
-      box-shadow:
-        inset 0 1px var(--glass-rim),
-        var(--shadow-overlay);
-    }
-    @media (max-width: 640px) {
-      :root[data-wallpaper] [data-office-editor] :is(.de-cm-panel, .de-outline) {
-        background-color: var(--wallpaper-glass);
-        backdrop-filter: var(--glass-filter);
-        box-shadow: var(--shadow-overlay);
-      }
     }
     :root[data-wallpaper] [data-office-editor] .de-cm-card {
       background-color: var(--wallpaper-panel);
@@ -2077,4 +2020,68 @@ section[data-setting-id] > [data-setting-highlight]::after {
       background-color: var(--field);
     }
   }
+}
+
+.popup-surface,
+[data-office-editor]
+  :is(
+    .de-dialog,
+    .de-tb-pop,
+    .de-size-pop,
+    .de-dd-pop,
+    .de-ctx,
+    .de-filtercard,
+    .de-linkcard,
+    .de-listcard,
+    .de-fassist,
+    .de-cm-pop,
+    .de-find
+  ) {
+  @apply popup-material;
+
+  --font-weight-semibold: var(--font-weight-medium);
+  --font-weight-bold: var(--font-weight-medium);
+  --font-weight-extrabold: var(--font-weight-medium);
+  --font-weight-black: var(--font-weight-medium);
+
+  :is(
+    strong,
+    b,
+    .text-ui-large-title,
+    .text-ui-title-1,
+    .text-ui-title-2,
+    .text-ui-title-3,
+    .text-ui-headline,
+    .text-ui-workbench-title,
+    .de-dd-head,
+    .de-tb-custom,
+    .de-ctx-head,
+    .de-fsug-name
+  ) {
+    @apply font-medium;
+  }
+  :is(
+    [style*='font-weight: 6'],
+    [style*='font-weight: 7'],
+    [style*='font-weight: 8'],
+    [style*='font-weight: 9'],
+    [style*='font-weight: bold'],
+    [style*='font-weight:700']
+  ) {
+    font-weight: var(--font-weight-medium) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-office-editor] :is(.de-cm-panel, .de-outline) {
+    @apply popup-material shadow-overlay;
+    :is(.de-cm-title, .de-cm-resolved, .de-cm-name, .de-cm-at, .de-outline-head) {
+      @apply font-medium;
+    }
+  }
+}
+
+[data-slot='dialog-title'],
+[data-office-editor] .de-dialog-title {
+  @apply min-w-0 text-ui-title-2 font-medium text-ink wrap-anywhere;
 }

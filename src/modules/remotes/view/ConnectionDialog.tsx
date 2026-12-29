@@ -81,8 +81,11 @@ export function ConnectionDialog({
       }}
     >
       {panel === 'picker' ? (
-        <DialogContent className="grid max-h-dialog max-w-lg grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-4 overflow-hidden p-5">
-          <div className="grid gap-1">
+        <DialogContent
+          compact
+          className="grid max-h-dialog grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-4 overflow-hidden"
+        >
+          <div>
             <DialogHeader>
               <DialogTitle>{i18nT('remotes.new_connection')}</DialogTitle>
               <DialogClose disabled={busy} />
@@ -163,8 +166,9 @@ export function ConnectionDialog({
         </DialogContent>
       ) : (
         <DialogContent
+          compact
           aria-describedby={undefined}
-          className="grid max-h-dialog max-w-lg grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden p-5"
+          className="grid max-h-dialog grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden"
         >
           <DialogHeader>
             <DialogTitle>

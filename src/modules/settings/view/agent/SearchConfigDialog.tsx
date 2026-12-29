@@ -91,7 +91,7 @@ export function SearchConfigDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
-      <DialogContent>
+      <DialogContent compact>
         {draft ? (
           <EntryForm
             draft={draft}

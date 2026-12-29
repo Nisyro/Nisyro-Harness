@@ -100,7 +100,7 @@ export function NewRemoteProjectDialog({
           if ((event.target as Element | null)?.closest('[data-toast-host]'))
             event.preventDefault();
         }}
-        className="grid max-h-dialog max-w-xl grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden p-5"
+        className="grid max-h-dialog grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden"
       >
         <NewRemoteProjectPanel
           importing={importing}

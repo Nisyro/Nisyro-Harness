@@ -138,7 +138,7 @@ export function DomainDialog({ site, onClose }: { site: DeployedSite; onClose: (
   };
   return (
     <Dialog onOpenChange={(open) => !open && !busy && onClose()} open>
-      <DialogContent className="flex flex-col overflow-hidden">
+      <DialogContent compact className="flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{i18nT('deploy.custom_domain_name')}</DialogTitle>
           <DialogClose aria-label={i18nT('deploy.close')} disabled={busy} />

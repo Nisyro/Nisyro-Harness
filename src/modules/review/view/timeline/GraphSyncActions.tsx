@@ -155,7 +155,7 @@ export function GraphSyncActions({
             if (!open) setPending(null);
           }}
         >
-          <DialogContent size="sm">
+          <DialogContent compact>
             <DialogTitle>{i18nT(labels[pending.kind])}</DialogTitle>
             <DialogDescription className="my-3 wrap-anywhere">
               {i18nT('review.branch_local')}

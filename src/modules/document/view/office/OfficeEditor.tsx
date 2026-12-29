@@ -55,7 +55,7 @@ const officeTokens: ThemeTokens = {
   inkStrong: 'var(--ink)',
   accent: 'var(--accent-fill)',
   accentSoft: 'var(--accent-tint)',
-  on: 'var(--hover-strong)',
+  onInk: 'var(--accent-ink)',
   onInkStrong: 'var(--ink)',
   hover: 'var(--hover)',
   hoverSolid: 'var(--hover-strong)',
@@ -64,7 +64,8 @@ const officeTokens: ThemeTokens = {
   inputBg: 'var(--surface)',
   head: 'var(--inset)',
   headInk: 'var(--ink-2)',
-  headBorder: 'var(--line)',
+  headBorder: 'var(--line-strong)',
+  cornerBorder: 'var(--line-strong)',
   tabHover: 'var(--hover)',
   tabOn: 'var(--surface)',
   tabInk: 'var(--accent-ink)',
@@ -75,6 +76,14 @@ const officeTokens: ThemeTokens = {
   font: 'var(--font-sans)',
   fontMono: 'var(--font-mono)',
   shadow: 'var(--shadow-document-page)',
+};
+
+const officeLightTokens: ThemeTokens = {
+  on: 'color-mix(in srgb, var(--accent-fill) 14%, var(--inset))',
+};
+
+const officeDarkTokens: ThemeTokens = {
+  on: 'color-mix(in srgb, var(--accent-fill) 28%, var(--surface))',
 };
 
 const fontSizeSteps = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
@@ -364,7 +373,12 @@ export default function OfficeEditor({
     start: number;
   } | null>(null);
   const [closePresentation] = useState(() => () => setPresentation(null));
-  const officeTheme: Theme = { mode: dark ? 'dark' : 'light', tokens: officeTokens };
+  const officeTheme: Theme = {
+    mode: dark ? 'dark' : 'light',
+    tokens: officeTokens,
+    light: officeLightTokens,
+    dark: officeDarkTokens,
+  };
   const query = useQuery({
     queryKey: ['office', id, url],
     queryFn: draft.refresh,

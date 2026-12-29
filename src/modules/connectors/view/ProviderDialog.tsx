@@ -41,7 +41,7 @@ export function ProviderDialog({
   const name = providerNames[provider];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent compact>
         <DialogHeader>
           <DialogTitle>{i18nT('connectors.configure_provider', { name })}</DialogTitle>
           <DialogClose aria-label={i18nT('connectors.close_configuration', { value0: name })} />

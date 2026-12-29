@@ -387,7 +387,7 @@ function RedeployDialog({
   const size = plan ? formatBytes(plan.totalBytes) : null;
   return (
     <Dialog onOpenChange={(open) => !open && !redeploy.isPending && onClose()} open>
-      <DialogContent className="flex flex-col overflow-hidden">
+      <DialogContent compact className="flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{i18nT('deploy.update_website')}</DialogTitle>
           <DialogClose aria-label={i18nT('deploy.close')} disabled={redeploy.isPending} />

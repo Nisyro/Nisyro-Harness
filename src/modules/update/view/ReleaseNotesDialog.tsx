@@ -13,7 +13,7 @@ export function ReleaseNotesDialog() {
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
-      <DialogContent>
+      <DialogContent compact>
         <DialogTitle>
           {i18nT('update.has_been_updated_to')} {notes[0]!.version}
         </DialogTitle>

@@ -88,8 +88,8 @@ export function LibraryPickerDialog({ open, onOpenChange, onPick }: LibraryPicke
 
   return (
     <Dialog onOpenChange={changeOpen} open={open}>
-      <DialogContent className="flex max-h-search-dialog max-w-xl flex-col overflow-hidden p-0">
-        <div className="flex items-center gap-2.5 border-b px-4 py-2.5">
+      <DialogContent className="flex max-h-search-dialog flex-col overflow-hidden">
+        <div className="flex items-center gap-2.5 border-b pb-3">
           <MagnifyingGlassIcon aria-hidden="true" className="size-4 shrink-0 text-ink-2" />
           <DialogTitle className="sr-only">{i18nT('library.add_from_database')}</DialogTitle>
           <DialogDescription className="sr-only">
@@ -121,7 +121,7 @@ export function LibraryPickerDialog({ open, onOpenChange, onPick }: LibraryPicke
           </IconButton>
           <DialogClose aria-label={i18nT('library.close')} />
         </div>
-        <div className="h-80 min-h-0 overflow-y-auto p-2">
+        <div className="h-80 min-h-0 overflow-y-auto pt-2">
           {error && (
             <ErrorText className="px-3 py-2" size="sm">
               {errorMessage(error)}

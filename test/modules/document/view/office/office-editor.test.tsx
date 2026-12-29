@@ -37,6 +37,12 @@ const engineState = vi.hoisted(() => ({
     onDirtyChange?: (dirty: boolean) => void;
     onSave?: (blob: Blob) => Promise<void>;
     onLoad?: (client?: unknown) => void;
+    theme?: {
+      mode?: string;
+      tokens?: Record<string, string>;
+      light?: Record<string, string>;
+      dark?: Record<string, string>;
+    };
   },
   formatCalls: [] as unknown[],
   setZoom: vi.fn(),
@@ -176,6 +182,7 @@ beforeEach(() => {
     value: () => new DOMRect(120, 180, 100, 20),
   });
   engineState.dirty = false;
+  engineState.props = null;
   engineState.formatCalls = [];
   engineState.setZoom.mockReset();
   engineState.zoomIn.mockReset();
@@ -1011,5 +1018,29 @@ it('supports PPTX text box selection, edge drag exit, and right-click forwarding
     expect(thumbCtx).toHaveBeenCalledOnce();
   } finally {
     await pptx.cleanup();
+  }
+});
+
+it('passes opaque active header and strong border tokens in dark mode', async () => {
+  const rawXlsx = readFileSync('src/modules/document/main/templates/welcome-xlsx.base64', 'utf8');
+  client.readOffice.mockResolvedValueOnce({
+    revision: 'r-xlsx',
+    bytes: new Uint8Array(Buffer.from(rawXlsx, 'base64')),
+  });
+  document.documentElement.classList.add('dark');
+  const xlsx = await mountEditor(undefined, undefined, 'xlsx');
+  try {
+    const theme = engineState.props?.theme;
+    expect(theme?.mode).toBe('dark');
+    expect(theme?.light?.on).toBeTruthy();
+    expect(theme?.dark?.on).toBeTruthy();
+    expect(theme?.light?.on).not.toBe('var(--hover-strong)');
+    expect(theme?.dark?.on).not.toBe('var(--hover-strong)');
+    expect(theme?.tokens?.onInk).toBe('var(--accent-ink)');
+    expect(theme?.tokens?.headBorder).toBe('var(--line-strong)');
+    expect(theme?.tokens?.cornerBorder).toBe('var(--line-strong)');
+  } finally {
+    await xlsx.cleanup();
+    document.documentElement.classList.remove('dark');
   }
 });

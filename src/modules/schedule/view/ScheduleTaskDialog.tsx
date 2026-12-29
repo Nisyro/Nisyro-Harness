@@ -81,11 +81,10 @@ export function ScheduleTaskDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         ref={setDialogBoundary}
-        size="xl"
         aria-describedby={undefined}
-        className="flex max-h-task-dialog min-h-0 flex-col overflow-hidden p-0"
+        className="flex max-h-task-dialog min-h-0 flex-col overflow-hidden"
       >
-        <div className="shrink-0 border-b border-line px-card-ui pt-card-ui pb-3">
+        <div className="shrink-0 pb-2">
           <DialogHeader>
             <DialogTitle className="min-w-0 truncate">
               {task ? task.title : i18nT('schedule.create_new_automation_task')}
@@ -157,7 +156,7 @@ export function ScheduleTaskDialog({
           )}
         </div>
         {notice && !confirmDelete && (
-          <div className="grid shrink-0 gap-2 px-card-ui pt-3">
+          <div className="grid shrink-0 gap-2 py-2">
             {task?.running && (
               <p role="status" className="rounded-control bg-inset p-3 text-ui-callout text-ink-2">
                 {task.lastDelivery?.status === 'pending'
@@ -170,7 +169,7 @@ export function ScheduleTaskDialog({
         )}
         <div className="flex min-h-0 flex-1 flex-col">
           {task && tab === 'history' ? (
-            <div className="min-h-0 flex-1 overflow-y-auto px-card-ui py-4">
+            <div className="min-h-0 flex-1 overflow-y-auto pt-2">
               <DeliveryHistory taskId={task.id} navigate={navigate} />
             </div>
           ) : (

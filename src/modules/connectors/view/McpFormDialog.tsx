@@ -123,14 +123,13 @@ export function McpFormDialog({
   return (
     <Dialog onOpenChange={(open) => !open && !busy && onClose()} open>
       <DialogContent
-        className="flex flex-col overflow-hidden p-0"
-        size="lg"
+        className="flex flex-col overflow-hidden"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           nameInput.current?.focus();
         }}
       >
-        <div className="shrink-0 px-6 pt-6 pb-4">
+        <div className="shrink-0 pb-2">
           <DialogHeader>
             <DialogTitle>
               {isEdit
@@ -153,7 +152,7 @@ export function McpFormDialog({
           }}
         >
           <div className="min-h-0 overflow-y-auto">
-            <fieldset className="grid min-w-0 gap-4 px-6 pt-2 pb-6" disabled={busy}>
+            <fieldset className="grid min-w-0 gap-4 pt-2 pb-4" disabled={busy}>
               <Field label={i18nT('connectors.name')}>
                 <Input
                   autoComplete="off"
@@ -397,7 +396,7 @@ export function McpFormDialog({
               )}
             </fieldset>
           </div>
-          <DialogFooter className="mt-0 shrink-0 justify-between border-t border-line px-6 py-4">
+          <DialogFooter className="mt-0 shrink-0 justify-between border-t border-line pt-4">
             {error && <ErrorText className="basis-full wrap-anywhere">{error}</ErrorText>}
             <Button disabled={busy} onClick={onClose} variant="secondary">
               {i18nT('connectors.cancel')}

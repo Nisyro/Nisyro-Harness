@@ -218,6 +218,9 @@
   --wallpaper-filter: blur(4px);
   --wallpaper-chat-filter: blur(2px);
   --wallpaper-glass: color-mix(in srgb, var(--glass-thick) 60%, transparent);
+  --popup-blur: 28px;
+  --popup-fill: color-mix(in srgb, var(--glass-thick) 75%, var(--surface));
+  --wallpaper-popup: color-mix(in srgb, var(--glass-thick) 90%, transparent);
   --wallpaper-rim:
     inset 0 1px var(--glass-rim), inset 1px 0 var(--glass-clear), inset -1px -1px var(--line-strong);
   --wallpaper-preview-height: 52dvh;
@@ -477,8 +480,10 @@
   --spacing-error-indicator: 0.1875rem;
   --spacing-search-dialog: calc(100dvh - var(--spacing-app) * 2);
   --spacing-global-search-dialog: 60dvh;
-  --spacing-dialog-width: calc(100% - var(--spacing-app) * 2);
+  --spacing-dialog-width: min(37.5rem, 100% - var(--spacing-app) * 2);
   --spacing-sheet-width: calc(100% - var(--spacing-app-inset) * 2);
+  --spacing-dialog-compact: 30rem;
+  --spacing-dialog-inset: 1.25rem;
   --spacing-dialog: 85dvh;
   --spacing-permission-options: 12rem;
   --spacing-permission-grants: 60dvh;
@@ -766,6 +771,22 @@
 
     @media (pointer: coarse) {
       height: var(--spacing-control-lg);
+    }
+  }
+}
+
+@utility popup-material {
+  background: var(--surface);
+  backdrop-filter: none;
+
+  @supports (backdrop-filter: blur(1px)) {
+    @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+      background: var(--popup-fill);
+      backdrop-filter: blur(var(--popup-blur)) saturate(var(--glass-saturation));
+
+      :root[data-wallpaper] & {
+        background-color: var(--wallpaper-popup);
+      }
     }
   }
 }

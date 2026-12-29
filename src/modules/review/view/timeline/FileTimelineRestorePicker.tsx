@@ -5,7 +5,13 @@ import { ArrowLeftIcon, ClockIcon } from '@heroicons/react/24/outline';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { ErrorText } from '../../../../ui/Alert';
 import { cn } from '../../../../ui/cn';
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '../../../../ui/Dialog';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '../../../../ui/Dialog';
 import { FileIcon } from '../../../../ui/FileIcon';
 import { IconButton } from '../../../../ui/IconButton';
 import { SearchInput } from '../../../../ui/SearchInput';
@@ -127,14 +133,13 @@ export function FileTimelineRestorePicker({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         aria-describedby={undefined}
-        className="flex flex-col gap-3 overflow-hidden p-4"
+        className="flex flex-col gap-4 overflow-hidden"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           input.current?.focus();
         }}
-        size="lg"
       >
-        <div className="flex items-center gap-2">
+        <DialogHeader>
           {file && (
             <IconButton
               aria-label={i18nT('review.return_to_file_list')}
@@ -149,13 +154,13 @@ export function FileTimelineRestorePicker({
               {file ? i18nT('review.select_the_version_to') : i18nT('review.find_the_item_to')}
             </DialogTitle>
             {fileLocation && (
-              <p className="truncate text-ui-subhead text-ink-2" title={fileLocation}>
+              <p className="mt-1 truncate text-ui-callout text-ink-2" title={fileLocation}>
                 {fileLocation}
               </p>
             )}
           </div>
           <DialogClose />
-        </div>
+        </DialogHeader>
         <SearchInput
           aria-activedescendant={active ? optionId(matches.indexOf(active)) : undefined}
           aria-autocomplete="list"

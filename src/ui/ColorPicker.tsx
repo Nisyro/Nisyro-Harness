@@ -265,7 +265,7 @@ function ColorPickerDialogBody({
 }) {
   const [draft, setDraft] = useState(() => normalizeHex(initial) ?? DEFAULT_HEX);
   return (
-    <DialogContent size="sm">
+    <DialogContent compact>
       <DialogHeader>
         <DialogTitle>{title ?? t('ui.custom_color')}</DialogTitle>
         <DialogClose />

@@ -53,7 +53,7 @@ function SlideSizeDialogBody({
     heightCm > MAX_SLIDE_CM;
 
   return (
-    <DialogContent size="sm">
+    <DialogContent compact>
       <DialogHeader>
         <DialogTitle>{t('document.office_slide_size')}</DialogTitle>
         <DialogClose disabled={busy} />

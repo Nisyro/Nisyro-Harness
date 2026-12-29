@@ -1,6 +1,5 @@
 'use client';
 
-import { cva, type VariantProps } from 'class-variance-authority';
 import { XMarkIcon as X } from '@heroicons/react/24/outline';
 import { AlertDialog as AlertDialogPrimitive, Dialog as DialogPrimitive } from 'radix-ui';
 import { useState, type ComponentProps, type ReactNode } from 'react';
@@ -13,32 +12,29 @@ import { IconButton } from './IconButton';
 import { dialogOverlay, dialogPanel } from './motion';
 import { t } from './i18n';
 
-const contentVariants = cva(dialogPanel, {
-  variants: {
-    size: { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-2xl' },
-  },
-  defaultVariants: { size: 'md' },
-});
-
 const Dialog = DialogPrimitive.Root;
 
 function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
+function dialogClasses(compact: boolean, className?: string) {
+  return cn(dialogPanel, compact && 'max-w-dialog-compact', className);
+}
+
 function DialogContent({
   className,
-  size,
+  compact = false,
   onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & VariantProps<typeof contentVariants>) {
+}: ComponentProps<typeof DialogPrimitive.Content> & { compact?: boolean }) {
   const focus = useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus });
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={dialogOverlay} data-slot="dialog-overlay" />
       <DialogPrimitive.Content
-        className={cn(contentVariants({ size }), className)}
+        className={dialogClasses(compact, className)}
         data-slot="dialog-content"
         aria-modal="true"
         {...focus}
@@ -51,21 +47,15 @@ function DialogContent({
 function DialogHeader({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
-      className={cn('flex items-center justify-between gap-2', className)}
+      className={cn('flex shrink-0 items-center justify-between gap-3', className)}
       data-slot="dialog-header"
       {...props}
     />
   );
 }
 
-function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
-  return (
-    <DialogPrimitive.Title
-      className={cn('text-ui-title-2', className)}
-      data-slot="dialog-title"
-      {...props}
-    />
-  );
+function DialogTitle(props: ComponentProps<typeof DialogPrimitive.Title>) {
+  return <DialogPrimitive.Title data-slot="dialog-title" {...props} />;
 }
 
 function DialogDescription({
@@ -74,7 +64,7 @@ function DialogDescription({
 }: ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn('mt-2 text-ui-callout text-ink-2', className)}
+      className={cn('mt-1 text-ui-callout text-ink-2', className)}
       data-slot="dialog-description"
       {...props}
     />
@@ -131,7 +121,7 @@ function ConfirmDialog({ open, onOpenChange, ...content }: ConfirmDialogProps) {
       <AlertDialogPrimitive.Portal>
         <AlertDialogPrimitive.Overlay className={dialogOverlay} data-slot="dialog-overlay" />
         <AlertDialogPrimitive.Content
-          className={contentVariants({ size: 'sm' })}
+          className={dialogClasses(true)}
           data-slot="dialog-content"
           aria-modal="true"
           {...focus}
@@ -156,11 +146,9 @@ function ConfirmDialogBody({
   const [acknowledged, setAcknowledged] = useState(false);
   return (
     <>
-      <AlertDialogPrimitive.Title className="text-ui-title-2" data-slot="dialog-title">
-        {title}
-      </AlertDialogPrimitive.Title>
+      <AlertDialogPrimitive.Title data-slot="dialog-title">{title}</AlertDialogPrimitive.Title>
       <AlertDialogPrimitive.Description
-        className="mt-2 text-ui-callout text-ink-2"
+        className="mt-1 text-ui-callout text-ink-2"
         data-slot="dialog-description"
       >
         {description}

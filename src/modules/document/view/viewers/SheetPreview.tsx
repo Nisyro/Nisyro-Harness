@@ -119,7 +119,7 @@ export function SheetPreview({
                 </p>
               )}
               <div
-                className="[&_table]:border-collapse [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:bg-inset [&_th]:px-2 [&_th]:py-1"
+                className="[&_table]:border-collapse [&_td]:border [&_td]:border-line-strong [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-line-strong [&_th]:bg-inset [&_th]:px-2 [&_th]:py-1"
                 dangerouslySetInnerHTML={{ __html: current.table }}
               />
             </div>
