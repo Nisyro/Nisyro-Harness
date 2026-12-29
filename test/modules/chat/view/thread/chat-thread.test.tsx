@@ -527,6 +527,78 @@ it('插入消息立即显示在当前输出后，送达后只在实际位置显�
   expect(host.textContent?.match(/顺便做 B/g)).toHaveLength(1);
 });
 
+it('追加消息后上方的推理和工具逐段折叠，可展开和收起，停止后仍保持折叠', async () => {
+  const turnId = 'turn-1';
+  const tool = {
+    id: 'read-1',
+    name: 'read',
+    input: { path: 'src/app.ts' },
+    output: { text: '文件内容' },
+    startedAt: 4_000,
+    finishedAt: 6_000,
+  };
+  const messages: WorkspaceChat['messages'] = [
+    { role: 'user', content: '先做 A', turnId, startedAt: 1_000 },
+    {
+      role: 'assistant',
+      content: '正在做 A',
+      turnId,
+      startedAt: 1_000,
+      finishedAt: 9_000,
+      toolResults: [tool],
+      parts: [
+        { type: 'reasoning', text: '定位 A', startedAt: 1_000, finishedAt: 3_000 },
+        { type: 'text', text: '正在做 A' },
+        { type: 'tools', results: [tool] },
+        { type: 'reasoning', text: '核对 A', startedAt: 6_000 },
+      ],
+    },
+    { role: 'user', content: '顺便做 B', turnId, startedAt: 9_000 },
+    {
+      role: 'assistant',
+      content: '',
+      turnId,
+      startedAt: 9_000,
+      parts: [{ type: 'reasoning', text: '开始 B', startedAt: 9_000 }],
+    },
+  ];
+  const previous = () => host.querySelector('[data-assistant-bubble]')!;
+  const toggles = () => [...previous().querySelectorAll<HTMLButtonElement>('button')];
+  const expectFolded = () => {
+    expect(toggles().map((button) => button.textContent)).toEqual(['思考了 2 秒', '处理了 6 秒']);
+    expect(toggles().map((button) => button.getAttribute('aria-expanded'))).toEqual([
+      'false',
+      'false',
+    ]);
+    expect(previous().querySelector('[data-assistant-body]')?.textContent).toBe('正在做 A');
+  };
+
+  const client = new QueryClient();
+  const render = (next: Partial<WorkspaceChat>) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ChatThread chat={{ ...chat, ...next }} />
+        </QueryClientProvider>,
+      ),
+    );
+
+  await render({ messages });
+  expectFolded();
+  await act(async () => toggles()[1]!.click());
+  expect(previous().textContent).toContain('app.ts');
+  await act(async () => toggles().at(-1)!.click());
+  expect(previous().textContent).toContain('核对 A');
+  await act(async () => toggles()[1]!.click());
+  expectFolded();
+
+  await render({
+    running: false,
+    messages: [...messages.slice(0, -1), { ...messages.at(-1)!, stopped: true }],
+  });
+  expectFolded();
+});
+
 it.each(['project-1', null])('插队后只显示一张改动卡片 (%s)', async (projectId) => {
   const turnId = 'turn-1';
   await act(async () =>
@@ -783,7 +855,9 @@ it.each([
   await act(async () => root.render(<ChatThread chat={{ ...chat, messages }} />));
   expect(traces()[0]?.querySelector('[data-assistant-body]')).toBeNull();
   expect(traces()[1]?.querySelector('[data-assistant-body]')?.textContent).toBe('检查完毕');
+  expect(traces()[0]?.textContent).toBe('思考了 2 秒');
   await act(async () => traces()[0]?.querySelector('button')?.click());
+  await act(async () => [...traces()[0]!.querySelectorAll('button')].at(-1)!.click());
   expect(traces()[0]?.textContent).toContain('第一段推理');
 
   await act(async () => root.render(<ChatThread chat={{ ...chat, messages, running: false }} />));

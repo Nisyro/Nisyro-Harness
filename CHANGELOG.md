@@ -2,6 +2,9 @@
 
 ## 未发布
 
+- 运行中追加消息后，上方的推理和工具调用会逐段折叠为「思考了」或「处理了」，点击可展开，中间回复保持可见。
+- 新对话输入框下方的三条推荐改为按连接器、技能、能力的顺序各随机显示一条，不足三条时用通用建议补足。
+
 ## 1.0.1 - 2026-12-27
 
 [版本说明 / Release notes](docs/releases/1.0.1.md) · [Windows x64 下载](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.1)
