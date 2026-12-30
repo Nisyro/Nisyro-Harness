@@ -238,50 +238,89 @@ async function observed(tab: Tab, observe: z.output<typeof observation> | undefi
     };
   }
 }
-const interaction = z.discriminatedUnion('action', [
-  z.strictObject({
-    ...guarded,
-    ...rangeEdit,
-    ref,
-    tabId: z.uuid(),
-    revision: z.int().nonnegative(),
-  }),
-  z.strictObject({ action: z.enum(['click', 'doubleClick', 'hover']), ...guarded, ...location }),
-  z.strictObject({
-    action: z.literal('drag'),
-    ...guarded,
-    ...location,
-    to: z.strictObject(location),
-  }),
-  z.strictObject({
-    action: z.literal('fill'),
-    ...guarded,
-    ...target,
-    text: z.string().max(10000),
-    append: z.boolean().default(false),
-  }),
-  z.strictObject({
-    action: z.literal('select'),
-    ...guarded,
-    ...target,
-    value: z.string().max(1000),
-  }),
-  z.strictObject({ action: z.literal('check'), ...guarded, ...target, checked: z.boolean() }),
-  z.strictObject({
-    action: z.literal('paste'),
-    ...guarded,
-    ref,
-    text: z.string().min(1).max(30000),
-    append: z.boolean().default(false),
-  }),
-  z.strictObject({
-    action: z.literal('press'),
-    ...guarded,
-    ...target,
-    key,
-    shift: z.boolean().optional(),
-  }),
-]);
+const verify = z
+  .strictObject({
+    condition: pageTest,
+    network: requestFilter
+      .omit({ after: true })
+      .extend({
+        method: z.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']),
+        pathIncludes: z.string().trim().min(1).max(256),
+      })
+      .optional(),
+    stableMs: z.int().min(0).max(5000).default(120),
+    timeout: z.int().min(200).max(20000).default(5000),
+  })
+  .refine((input) => input.stableMs < input.timeout, 'Verification timeout must exceed stableMs.')
+  .optional();
+const interaction = z
+  .discriminatedUnion('action', [
+    z.strictObject({
+      ...guarded,
+      verify,
+      ...rangeEdit,
+      ref,
+      tabId: z.uuid(),
+      revision: z.int().nonnegative(),
+    }),
+    z.strictObject({
+      action: z.enum(['click', 'doubleClick', 'hover']),
+      ...guarded,
+      verify,
+      ...location,
+    }),
+    z.strictObject({
+      action: z.literal('drag'),
+      ...guarded,
+      verify,
+      ...location,
+      to: z.strictObject(location),
+    }),
+    z.strictObject({
+      action: z.literal('fill'),
+      ...guarded,
+      verify,
+      ...target,
+      text: z.string().max(10000),
+      append: z.boolean().default(false),
+    }),
+    z.strictObject({
+      action: z.literal('select'),
+      ...guarded,
+      verify,
+      ...target,
+      value: z.string().max(1000),
+    }),
+    z.strictObject({
+      action: z.literal('check'),
+      ...guarded,
+      verify,
+      ...target,
+      checked: z.boolean(),
+    }),
+    z.strictObject({
+      action: z.literal('paste'),
+      ...guarded,
+      verify,
+      ref,
+      text: z.string().min(1).max(30000),
+      append: z.boolean().default(false),
+    }),
+    z.strictObject({
+      action: z.literal('press'),
+      ...guarded,
+      verify,
+      ...target,
+      key,
+      shift: z.boolean().optional(),
+    }),
+  ])
+  .refine(
+    (input) =>
+      !input.verify ||
+      Boolean(input.tabId && input.revision !== undefined && input.action !== 'hover'),
+    'For verification supply tabId and revision on a non-hover input.',
+  );
 const scopeQuery = z.union([
   z.strictObject({ role: text, name: text, exact: z.boolean().default(true) }),
   z.strictObject({ selector }),
@@ -334,21 +373,6 @@ const destination = z.strictObject({
   text: text.optional(),
   timeout: z.int().min(500).max(20000).default(8000),
 });
-const verify = z
-  .strictObject({
-    condition: pageTest,
-    network: requestFilter
-      .omit({ after: true })
-      .extend({
-        method: z.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']),
-        pathIncludes: z.string().trim().min(1).max(256),
-      })
-      .optional(),
-    stableMs: z.int().min(0).max(5000).default(120),
-    timeout: z.int().min(200).max(20000).default(5000),
-  })
-  .refine((input) => input.stableMs < input.timeout, 'Verification timeout must exceed stableMs.')
-  .optional();
 const programStep = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('returnToOpener'),
@@ -708,6 +732,56 @@ async function restoreOpener(
   guard(ctx, parent, binding.revision);
   return parent;
 }
+function inputVerification(
+  tab: Tab,
+  proof: z.output<typeof verify>,
+  ctx: Context,
+  check: () => void,
+) {
+  if (!proof) return undefined;
+  const revision = tab.revision;
+  let started = false;
+  let cursor: number | undefined;
+  const ensureCurrent = () => {
+    check();
+    guard(ctx, tab, revision);
+  };
+  return {
+    preflight: async () => {
+      ensureCurrent();
+      const [initial] = await probePage(tab, [proof.condition]);
+      ensureCurrent();
+      if (!initial || initial.matched)
+        throw new Error(
+          'Verification condition already holds. No input sent. Inspect the previous outcome before continuing.',
+        );
+    },
+    dispatch: () => {
+      ensureCurrent();
+      if (!started && proof.network) cursor = tab.network.query({}, 1).cursor;
+      started = true;
+    },
+    confirm: async () => {
+      ensureCurrent();
+      if (!started)
+        throw new Error('No input was dispatched. Inspect the control state before continuing.');
+      const outcome = await waitFor(
+        tab,
+        {
+          ...proof.condition,
+          timeout: proof.timeout,
+          stableMs: proof.stableMs,
+          ...(proof.network && cursor !== undefined
+            ? { network: { ...proof.network, after: cursor } }
+            : {}),
+        },
+        ctx.signal,
+      );
+      ensureCurrent();
+      return { verified: true, ...outcome };
+    },
+  };
+}
 async function runProgram(input: z.output<typeof program>, ctx: Context) {
   let tab = checkedTab(ctx, input);
   let revision = input.revision;
@@ -854,20 +928,10 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           const goal = step.action === 'click' ? step.destination : undefined;
           const url = goal ? expectedLocation(tab, goal) : undefined;
           const proof = 'verify' in step ? step.verify : undefined;
-          const preflight = async () => {
-            if (!proof) return;
-            check();
-            const [initial] = await probePage(tab, [proof.condition]);
-            check();
-            if (!initial || initial.matched)
-              throw new Error(
-                'Verification condition already holds. No input sent. Inspect the previous outcome before continuing.',
-              );
-          };
-          if (proof) await preflight();
-          let cursor: number | undefined;
+          const verification = inputVerification(tab, proof, ctx, check);
+          await verification?.preflight();
           const dispatch = () => {
-            if (proof?.network && cursor === undefined) cursor = tab.network.query({}, 1).cursor;
+            verification?.dispatch();
             run.beforeInput(step.action);
             attempt.dispatched();
             started = true;
@@ -893,31 +957,13 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
               tab,
               { ...step, ref },
               check,
-              proof && (step.action === 'click' || step.action === 'doubleClick')
-                ? preflight
+              step.action === 'click' || step.action === 'doubleClick'
+                ? verification?.preflight
                 : undefined,
               dispatch,
             );
-            if (proof) {
-              check();
-              if (!started)
-                throw new Error(
-                  'No input was dispatched. Inspect the control state before continuing.',
-                );
-              const outcome = await waitFor(
-                tab,
-                {
-                  ...proof.condition,
-                  timeout: proof.timeout,
-                  stableMs: proof.stableMs,
-                  ...(proof.network && cursor !== undefined
-                    ? { network: { ...proof.network, after: cursor } }
-                    : {}),
-                },
-                ctx.signal,
-              );
-              check();
-              result = { verified: true, ...outcome };
+            if (verification) {
+              result = await verification.confirm();
               verified = true;
             }
             if (goal && url) {
@@ -1673,7 +1719,7 @@ export const browserDomain = {
     ),
     browser_act: command(
       'restrictedWrite',
-      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. Use observe with an optional wait after input to verify the result. Use tabId and revision from inspection to prevent stale actions. Press can target a ref or selector and otherwise uses current focus. For replaceText pass tabId, revision, ref, expected (the full value from browser_selection), UTF-16 start and exclusive end, and nonempty text. Verify the resulting value. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
+      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. Use verify {condition, stableMs?, timeout?, network?} with tabId and revision for a new in-page result. Network requires method and pathIncludes. A preexisting condition prevents dispatch. If verified is false, inspect the original tab before proceeding. Observe optionally reads the page after verification. Use tabId and revision from inspection to prevent stale actions. Press can target a ref or selector and otherwise uses current focus. For replaceText pass tabId, revision, ref, expected (the full value from browser_selection), UTF-16 start and exclusive end, and nonempty text. Verify the resulting value. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
       interaction,
       async (input, ctx) => {
         const tab = ctx.tab(input.tabId);
@@ -1700,19 +1746,53 @@ export const browserDomain = {
         const write = beginWrite(tab, input.action);
         const finish = track(ctx, tab, input.action);
         try {
-          await interact(tab, input, check, undefined, write.dispatched);
-          await delay(100, undefined, { signal: ctx.signal });
+          const verification = inputVerification(tab, input.verify, ctx, check);
+          await verification?.preflight();
+          await interact(
+            tab,
+            input,
+            check,
+            input.action === 'click' || input.action === 'doubleClick'
+              ? verification?.preflight
+              : undefined,
+            () => {
+              verification?.dispatch();
+              write.dispatched();
+            },
+          );
+          let evidence;
+          if (verification) {
+            try {
+              evidence = await verification.confirm();
+            } catch (error) {
+              ctx.check();
+              const uncertainWrite = unverifiedWrite(tab);
+              if (!uncertainWrite) throw error;
+              finish('verify');
+              return {
+                ...active(ctx.owner),
+                dispatched: true,
+                verified: false,
+                uncertainWrite,
+                verificationError:
+                  error instanceof Error
+                    ? error.message
+                    : 'No confirmation. Inspect the original tab before continuing.',
+              };
+            }
+          } else await delay(100, undefined, { signal: ctx.signal });
           const result = await observed(tab, input.observe, ctx);
           ctx.check();
           if (!result.observation || result.observation.ok) write.complete();
           const uncertainWrite = unverifiedWrite(tab);
           finish(uncertainWrite ? 'verify' : 'ok');
-          return { ...active(ctx.owner), dispatched: true, ...result, uncertainWrite };
+          return { ...active(ctx.owner), dispatched: true, ...evidence, ...result, uncertainWrite };
         } catch (error) {
           finish(unverifiedWrite(tab) ? 'verify' : 'failed');
           throw error;
         }
       },
+      60000,
     ),
   },
 } satisfies CommandDomain;

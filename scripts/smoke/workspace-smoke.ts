@@ -598,6 +598,53 @@ app
         );
         await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Pending' });
         await runBrowser('browser_wait', { ...opened, selector: 'span', text: '2' });
+        await runBrowser('browser_inspect', stamp);
+        const direct = {
+          ...stamp,
+          action: 'click',
+          selector: '#save',
+          verify: save.verify,
+          observe: { kind: 'text', selector: 'output' },
+        };
+        const confirmed = await runBrowser('browser_act', direct);
+        z.object({
+          verified: z.literal(true),
+          dispatched: z.literal(true),
+          observation: z.object({
+            ok: z.literal(true),
+            untrusted: z.object({ text: z.literal('Draft saved') }),
+          }),
+        }).parse(confirmed);
+        assert.doesNotMatch(JSON.stringify(confirmed), /private=omit|uncertainWrite/);
+        await assert.rejects(runBrowser('browser_act', direct), /already holds/);
+        await runBrowser('browser_wait', { ...opened, selector: 'span', text: '3' });
+        const missing = await runBrowser('browser_act', {
+          ...direct,
+          selector: '#blocked',
+          verify: {
+            ...save.verify,
+            condition: { text: 'Pending', selector: 'output' },
+            timeout: 550,
+          },
+        });
+        z.object({
+          dispatched: z.literal(true),
+          verified: z.literal(false),
+          verificationError: z.string().regex(/No matching request/),
+          observation: z.never().optional(),
+          uncertainWrite: z.object({ action: z.literal('click') }),
+        }).parse(missing);
+        await assert.rejects(runBrowser('browser_act', direct), /UNVERIFIED_WRITE_RETRY/);
+        await runBrowser('browser_wait', { ...opened, selector: 'span', text: '4' });
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Pending' });
+        await runBrowser('browser_inspect', stamp);
+        const next = await runBrowser('browser_act', {
+          ...stamp,
+          selector: '#next',
+          action: 'click',
+          verify: { condition: { selector: 'output', text: 'Continued' } },
+        });
+        z.object({ verified: z.literal(true) }).parse(next);
         await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
       {

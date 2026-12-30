@@ -157,3 +157,28 @@ it('rejects ambiguous program proof requests before dispatch', () => {
     parses({ condition }, { destination: { url: 'https://example.org/', selector: 'main' } }),
   ).toBe(false);
 });
+
+it('binds single-input verification to an inspected tab and rejects stale network cursors', () => {
+  const verify = { condition: { selector: 'output', text: 'Accepted' } };
+  const input = {
+    action: 'click',
+    selector: '#accept',
+    verify,
+    tabId: crypto.randomUUID(),
+    revision: 0,
+  };
+  const parse = (value: unknown) => tools.browser_act.schema.safeParse(value).success;
+  expect(parse(input)).toBe(true);
+  expect(parse({ ...input, tabId: undefined })).toBe(false);
+  expect(parse({ ...input, revision: undefined })).toBe(false);
+  expect(parse({ ...input, action: 'hover' })).toBe(false);
+  expect(
+    parse({
+      ...input,
+      verify: { ...verify, network: { method: 'POST', pathIncludes: '/apply', after: 0 } },
+    }),
+  ).toBe(false);
+  expect(
+    parse({ ...input, verify: { ...verify, network: { method: 'POST', pathIncludes: '/apply' } } }),
+  ).toBe(true);
+});
