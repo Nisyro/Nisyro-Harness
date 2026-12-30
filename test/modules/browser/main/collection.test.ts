@@ -48,3 +48,60 @@ it('halts before a second read if interrupted', async () => {
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   expect(calls).toBe(1);
 });
+
+it('waits for the scroll event before accepting a partial recycled viewport or advancing again', async () => {
+  let scrolls = 0;
+  let reads = 0;
+  const result = collectRows(
+    collection.parse({ ...plan, settleMs: 100 }),
+    async (request) => {
+      if ('advance' in request && request.advance) scrolls++;
+      const pendingScroll = scrolls === 1 && ++reads <= 5;
+      const ids =
+        scrolls === 0
+          ? ['a', 'b']
+          : scrolls === 2
+            ? ['c', 'd']
+            : pendingScroll
+              ? ['b']
+              : ['b', 'c'];
+      return {
+        pendingScroll,
+        containerRef: 'pane',
+        y: scrolls * 65,
+        maxY: 130,
+        height: 100,
+        overflow: false,
+        rows: ids.map((id) => ({ id })),
+      };
+    },
+    new AbortController().signal,
+  );
+
+  expect(await result).toMatchObject({
+    reason: 'end-observed',
+    scrolls: 2,
+    untrusted: { rows: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] },
+  });
+});
+it('does not report the end if the last scroll never renders', async () => {
+  let pendingScroll = false;
+  const result = collectRows(
+    collection.parse({ ...plan, settleMs: 100 }),
+    async (request) => {
+      if ('advance' in request && request.advance) pendingScroll = true;
+      return {
+        pendingScroll,
+        containerRef: 'pane',
+        y: pendingScroll ? 65 : 0,
+        maxY: 65,
+        height: 100,
+        overflow: false,
+        rows: [{ id: 'a' }],
+      };
+    },
+    new AbortController().signal,
+  );
+
+  expect(await result).toMatchObject({ reason: 'unstable', scrolls: 1, count: 1 });
+});

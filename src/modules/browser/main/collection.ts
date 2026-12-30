@@ -33,6 +33,7 @@ export const collection = z
   );
 const sample = z.object({
   containerRef: z.string(),
+  pendingScroll: z.boolean().default(false),
   y: z.number(),
   height: z.number().positive(),
   maxY: z.number(),
@@ -150,6 +151,10 @@ export async function collectRows(
       const next = await snapshot(false);
       if (JSON.stringify(batch) !== JSON.stringify(next)) stableSince = Date.now();
       batch = next;
+      if (batch.pendingScroll) {
+        if (Date.now() - stableSince >= Math.max(2000, quiet)) return finish('unstable');
+        continue;
+      }
       if (Date.now() - stableSince >= quiet) break;
     }
     if (batch.overflow) return finish('batch-too-large');

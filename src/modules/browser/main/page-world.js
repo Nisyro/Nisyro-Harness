@@ -1235,11 +1235,22 @@ export default function pageAction(input, nonce) {
       const containerRef = reference(container);
       if (input.containerRef && input.containerRef !== containerRef)
         throw Error('The list container was replaced. Inspect again.');
-      if (input.advance)
+      const pending = (state.pendingScrolls ??= new WeakSet());
+      if (input.advance) {
+        const before = container.scrollTop;
         container.scrollBy({
           top: Math.max(1, Math.floor(container.clientHeight * 0.65)),
           behavior: 'instant',
         });
+        if (container.scrollTop !== before) {
+          pending.add(container);
+          const source = container === document.scrollingElement ? document : container;
+          source.addEventListener('scroll', () => pending.delete(container), {
+            once: true,
+            passive: true,
+          });
+        }
+      }
       const area = input.container
         ? position(container)
         : { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
@@ -1282,6 +1293,7 @@ export default function pageAction(input, nonce) {
       }
       return {
         containerRef,
+        pendingScroll: pending.has(container),
         rows,
         overflow,
         y: container.scrollTop,
