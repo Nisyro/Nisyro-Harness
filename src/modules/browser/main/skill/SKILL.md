@@ -218,3 +218,29 @@ If a page is still loading, wait for it by tabId and read browser_tabs again. If
 ## Cross-origin embedded pages
 
 Use browser_frames first. When an embedded document is marked inaccessible, use browser_frame_read with action list, tabId and revision for the visible active tab. Check the returned ancestors, origin and title against the user's intended destination. With the returned frameId, call browser_frame_read with inspect, form or text. The controls, positions and refs are scoped to that frame. Use browser_frame_act with the same tabId, revision, frameId and an inspected ref for click, hover or fill. For ordinary buttons, checkboxes and radio buttons, click uses the control?s built-in activation after checking the target. Sites requiring a trusted pointer event may ignore this activation. Check the result and ask the user to take over if needed. For asynchronous changes use browser_frame_read with action wait, a selector, optional text or state and a timeout in milliseconds, then read the changed region. If it times out, verify before retrying. A frame navigation invalidates its handle even if the surrounding page did not change. List again and inspect the destination. Never send passwords, verification codes or payment details. HTTP(S) frame chains up to eight levels are supported. Every ancestor must expose the target. If truncated is true, the list is incomplete. After any ancestor reloads, refresh the list before acting. Two-dimensional translation, scaling, rotation and skew are supported. Leave hidden, perspective, three-dimensional or ambiguous frames to the user.
+
+## Collect scrolling lists
+
+For a normal table use browser_rows and nextOffset. For a scrolling or virtualized list, inspect a sample first. Choose a stable unique column such as a product code or record link. Avoid row indexes, repeated titles and recycled element refs. Use browser_collect on a visible active tab to advance through overlapping regions. It begins at the current position and leaves the page at the last sampled region. Use browser_scroll to return to the beginning when appropriate. Supply container for a nested scrolling pane. Scrolling can load additional content.
+
+```js
+const stamp = await tools.nisyro({ command: 'browser_inspect', input: { limit: 1 } });
+if (stamp.isError) return stamp.error;
+const { tabId, revision } = stamp.data;
+return await tools.nisyro({
+  command: 'browser_collect',
+  input: {
+    tabId,
+    revision,
+    container: '#catalog',
+    selector: 'article',
+    key: 'sku',
+    fields: { sku: { selector: '.sku' }, title: { selector: 'h3' } },
+    maxScrolls: 12,
+    limit: 80,
+    settleMs: 500,
+  },
+});
+```
+
+Read the stop reason and untrusted.rows. end-observed means the bottom stayed quiet for the sampling interval. Check any advertised total and the starting position before claiming coverage. A gap means adjacent samples had no overlapping keys. For changed-row, missing-key or duplicate-key, inspect the affected region and re-evaluate the key or source. A row, size or scroll limit returns a partial result. Continue from the current region with the same columns and merge by key. Pause if the page cannot advance. Never assume a timeout means the entire list was read.

@@ -121,6 +121,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'browser_program_status',
           'browser_probe',
           'browser_compare',
+          'browser_collect',
           'browser_answer_dialog',
           'browser_history',
           'browser_network',

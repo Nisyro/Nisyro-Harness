@@ -668,8 +668,7 @@ export default function pageAction(input, nonce) {
       Object.entries(input.fields).map(([name, field]) => [name, extract(field)]),
     );
   }
-  if (input.action === 'rows') {
-    const matches = Array.from(query(input.selector)).filter(visible);
+  if (input.action === 'rows' || input.action === 'collect') {
     function extract(row, spec) {
       const node = spec.selector ? row.querySelector(spec.selector) : row;
       if (!node || !visible(node) || sensitive(node)) return null;
@@ -690,6 +689,71 @@ export default function pageAction(input, nonce) {
           return compact(rendered(node));
       }
     }
+    if (input.action === 'collect') {
+      let container = document.scrollingElement;
+      if (input.container) {
+        const all = Array.from(query(input.container));
+        if (all.length !== 1 || !visible(all[0]) || all[0].ownerDocument !== document)
+          throw Error('Choose one visible list container in this document.');
+        container = all[0];
+      }
+      if (!container || !container.clientHeight) throw Error('No visible scrolling area.');
+      const containerRef = reference(container);
+      if (input.containerRef && input.containerRef !== containerRef)
+        throw Error('The list container was replaced. Inspect again.');
+      if (input.advance)
+        container.scrollBy({
+          top: Math.max(1, Math.floor(container.clientHeight * 0.65)),
+          behavior: 'instant',
+        });
+      const area = input.container
+        ? position(container)
+        : { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
+      const rows = [];
+      let size = 0;
+      let overflow = false;
+      const queryRows = input.container
+        ? container.querySelectorAll(input.selector)
+        : query(input.selector);
+      for (const row of queryRows) {
+        if (row.ownerDocument !== document || !visible(row)) continue;
+        const box = position(row);
+        if (
+          box.top >= area.bottom ||
+          box.bottom <= area.top ||
+          box.left >= area.right ||
+          box.right <= area.left
+        )
+          continue;
+        const data = Object.fromEntries(
+          Object.entries(input.fields).map(([name, spec]) => {
+            const value = extract(row, spec);
+            if (name === input.key) {
+              if (spec.selector && row.querySelectorAll(spec.selector).length !== 1)
+                return [name, null];
+              if (typeof value === 'string' && value.length >= (spec.read === 'href' ? 1024 : 200))
+                return [name, null];
+            }
+            return [name, value];
+          }),
+        );
+        size += JSON.stringify(data).length;
+        if (rows.length >= 200 || size > 40000) {
+          overflow = true;
+          break;
+        }
+        rows.push(data);
+      }
+      return {
+        containerRef,
+        rows,
+        overflow,
+        y: container.scrollTop,
+        height: container.clientHeight,
+        maxY: Math.max(0, container.scrollHeight - container.clientHeight),
+      };
+    }
+    const matches = Array.from(query(input.selector)).filter(visible);
     let size = 0;
     const rows = [];
     for (let i = input.offset; i < Math.min(matches.length, input.offset + input.limit); i++) {

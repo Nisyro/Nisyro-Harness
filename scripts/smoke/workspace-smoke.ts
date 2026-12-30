@@ -320,6 +320,19 @@ app
     const childAddress = childSite.address();
     assert.ok(childAddress && typeof childAddress === 'object');
     const site = createServer((request, response) => {
+      if (request.url === '/scroll-test') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<style>section{height:120px;overflow:auto;position:relative}article{height:30px}</style><section id="lazy"></section><section id="recycle"><div style="height:600px"></div></section><script>
+        const row=i=>'<article><b>'+i+'</b><span>Item '+i+'</span></article>';
+        const lazy=document.getElementById('lazy');
+        const append=()=>{for(let n=0;n<6;n++)lazy.insertAdjacentHTML('beforeend',row(lazy.children.length))};
+        append();lazy.onscroll=()=>{if(lazy.scrollTop+120>=lazy.scrollHeight&&lazy.children.length<18)setTimeout(append,140)};
+        const recycle=document.querySelector('#recycle');
+        const refresh=()=>{const n=Math.floor(recycle.scrollTop/30);recycle.firstChild.innerHTML='<div style="position:absolute;top:'+n*30+'px">'+Array.from({length:Math.min(5,20-n)},(_,k)=>row(n+k)).join('')+'</div>'};
+        refresh();recycle.onscroll=refresh;
+        </script>`);
+        return;
+      }
       if (request.url === '/frame-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
@@ -1039,6 +1052,45 @@ app
         /obscured/,
       );
       await runBrowser('browser_tab', { ...embedded, action: 'close' });
+      const listPage = z
+        .object({ tabId: z.uuid() })
+        .parse(await runBrowser('browser_open', { url: new URL('/scroll-test', url).href }));
+      await browserModule.ipc!.call('placement', {
+        id: listPage.tabId,
+        lease: randomUUID(),
+        bounds: { x: 0, y: 0, width: 720, height: 500 },
+      });
+      await runBrowser('browser_wait', { ...listPage, selector: '#recycle article' });
+      const listScope = z
+        .object({ tabId: z.uuid(), revision: z.number() })
+        .parse(await runBrowser('browser_inspect', listPage));
+      const readList = {
+        ...listScope,
+        selector: 'article',
+        key: 'sku',
+        fields: { sku: { selector: 'b' }, item: { selector: 'span' } },
+        settleMs: 100,
+      };
+      for (const [container, count] of [
+        ['#lazy', 18],
+        ['#recycle', 20],
+      ] as const) {
+        const data = await runBrowser('browser_collect', { ...readList, container });
+        const collected = z
+          .object({
+            reason: z.string(),
+            duplicates: z.number(),
+            untrusted: z.object({ rows: z.array(z.object({ sku: z.string(), item: z.string() })) }),
+          })
+          .parse(data);
+        assert.equal(collected.reason, 'end-observed', JSON.stringify(data));
+        assert.ok(collected.duplicates > 0);
+        assert.deepEqual(
+          collected.untrusted.rows,
+          Array.from({ length: count }, (_, i) => ({ sku: String(i), item: 'Item ' + i })),
+        );
+      }
+      await runBrowser('browser_tab', { ...listPage, action: 'close' });
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);
