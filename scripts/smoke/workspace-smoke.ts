@@ -587,6 +587,90 @@ app
         }).parse(plan);
         await runBrowser('browser_act', { ...stamp, action: 'click', selector: 'button' });
         await assert.rejects(runBrowser('browser_find', next), /expired|changed/);
+        const other = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/find-text', url).href }));
+        await runBrowser('browser_wait', { ...other, selector: 'main' });
+        const current = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', other));
+        const across = {
+          query: search.query,
+          sources: [
+            { ...stamp, selector: 'main' },
+            { ...current, selector: 'footer' },
+          ],
+          limit: 1,
+        };
+        const combined = await runBrowser('browser_find_tabs', across);
+        const details = z
+          .object({
+            coverageComplete: z.literal(true),
+            found: z.literal(3),
+            returned: z.literal(2),
+            matchedTabs: z.literal(2),
+            more: z.tuple([z.literal(stamp.tabId)]),
+            sources: z.tuple([
+              z.object({
+                tabId: z.literal(stamp.tabId),
+                untrusted: z.object({ total: z.literal(2), nextCursor: z.string() }),
+              }),
+              z.object({
+                tabId: z.literal(current.tabId),
+                untrusted: z.object({ total: z.literal(1), nextCursor: z.null() }),
+              }),
+            ]),
+          })
+          .parse(combined);
+        assert.doesNotMatch(JSON.stringify(combined), /private|secret|editable/);
+        const remaining = await runBrowser('browser_find', {
+          ...search,
+          cursor: details.sources[0].untrusted.nextCursor,
+        });
+        z.object({
+          untrusted: z.object({
+            offset: z.literal(1),
+            matches: z.array(z.unknown()).length(1),
+            nextCursor: z.null(),
+          }),
+        }).parse(remaining);
+        const partial = await runBrowser('browser_find_tabs', {
+          ...across,
+          sources: [{ ...stamp, revision: stamp.revision + 1 }, current],
+        });
+        z.object({
+          coverageComplete: z.literal(false),
+          unavailable: z.tuple([z.literal(stamp.tabId)]),
+          sources: z.tuple([
+            z.object({
+              ok: z.literal(false),
+              reason: z.literal('changed'),
+              untrusted: z.never().optional(),
+            }),
+            z.object({ ok: z.literal(true) }),
+          ]),
+        }).parse(partial);
+        const missing = await runBrowser('browser_find_tabs', {
+          ...across,
+          sources: [{ ...stamp, selector: '#does-not-exist' }, current],
+        });
+        z.object({
+          coverageComplete: z.literal(false),
+          sources: z.tuple([
+            z.object({ reason: z.literal('unreadable') }),
+            z.object({ ok: z.literal(true) }),
+          ]),
+        }).parse(missing);
+        z.object({ active: z.literal(current.tabId) }).parse(await runBrowser('browser_tabs', {}));
+        await runBrowser('browser_tab', { ...other, action: 'close' });
+        const closed = await runBrowser('browser_find_tabs', across);
+        z.object({
+          coverageComplete: z.literal(false),
+          sources: z.tuple([
+            z.object({ ok: z.literal(true) }),
+            z.object({ reason: z.literal('missing') }),
+          ]),
+        }).parse(closed);
         await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
       {
