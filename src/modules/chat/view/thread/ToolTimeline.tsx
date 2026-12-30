@@ -363,6 +363,7 @@ function nisyroInfo(result: AgentToolResult) {
     const pages = Array.isArray(subInput.pages)
       ? subInput.pages.filter((page): page is number => typeof page === 'number')
       : [];
+    const rangeSpec = str('pageRange') || str('slideRange');
     const singlePage =
       typeof subInput.page === 'number'
         ? subInput.page
@@ -371,15 +372,32 @@ function nisyroInfo(result: AgentToolResult) {
           : undefined;
     const pageLabel = pages.length
       ? i18nT('chat.document_pages', { pages: pages.join(i18nT('chat.list_separator')) })
-      : singlePage !== undefined
-        ? i18nT('chat.document_pages', { pages: String(singlePage) })
+      : rangeSpec
+        ? i18nT('chat.document_pages', { pages: rangeSpec })
+        : singlePage !== undefined
+          ? i18nT('chat.document_pages', { pages: String(singlePage) })
+          : '';
+    const partLabel = str('partPath') || str('part');
+    const mediaLabel =
+      Array.isArray(subInput.media) && typeof subInput.media[0] === 'string'
+        ? basename(subInput.media[0])
         : '';
     const outline = subInput.outline === true ? i18nT('chat.document_outline') : '';
     const query = str('query');
-    short = [path && basename(path), sheetLocation, pageLabel, outline, query]
+    short = [
+      path && basename(path),
+      sheetLocation,
+      pageLabel,
+      partLabel,
+      mediaLabel,
+      outline,
+      query,
+    ]
       .filter(Boolean)
       .join(' · ');
-    full = [path, sheetLocation, pageLabel, outline, query].filter(Boolean).join(' · ');
+    full = [path, sheetLocation, pageLabel, partLabel, mediaLabel, outline, query]
+      .filter(Boolean)
+      .join(' · ');
   } else if (command === 'prepare_document' || command === 'read_resource') {
     const ref =
       subInput.ref && typeof subInput.ref === 'object'

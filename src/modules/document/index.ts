@@ -31,7 +31,6 @@ import {
   documentDependency,
   removeDocumentToken,
   saveDocumentToken,
-  verifyDocumentToken,
 } from './main/mineru';
 
 export { exportOfficePdf } from './main/office-export';
@@ -45,6 +44,7 @@ export const documentModule = defineModule({
     stageRegionImage: (bytes) =>
       stageChatMedia(i18nT('document.document_selection_png'), Buffer.from(bytes)),
     createOffice: createOfficeDocument,
+    readerTokenStatus: () => documentDependency(),
     saveReaderToken: async (token) => {
       await saveDocumentToken(token);
       await setGlobalSkillEnabled(DOCUMENT_SKILL, true);
@@ -76,8 +76,8 @@ export const documentModule = defineModule({
     registerSecretLabel(MINERU_TOKEN, 'MinerU Token');
     registerDocumentReader({
       skill: DOCUMENT_SKILL,
-      dependency: documentDependency,
-      verify: () => verifyDocumentToken(),
+      dependency: () => ({ status: 'ready' }),
+      verify: async () => {},
       prepare: prepareDocumentFile,
     });
   },

@@ -6,8 +6,8 @@ description: Create, read, inspect, merge, split, rotate, crop, watermark, encry
 # PDF in Nisyro
 
 - **Privacy vs share:** Never save previews, rendered PNG/JPGs, cropped zoom images, validation images, intermediate split/chunk PDFs, or temporary scripts in `chat-share` (shared deliverables). Put all previews and scratch files in `chat-sessions` (private working directory). Put only finished deliverables in `chat-share` or the project directory.
-- **Built-in local tools:** Prefer `nisyro` `office_read` (`outline: true` for bookmarks, `page` for 1-based page text, `query` to search across pages), `office_check` (`pages`, `hasTextLayer`, `outlineCount`, `fillableFieldCount`, `metadata`, warnings for scanned PDFs), and `office_render` (up to 4 one-based page images per call + `totalPages`, no upload, no preview files written). Max 32 MiB.
-- **Cloud OCR (consent required):** For scanned/complex layouts where local text extraction is insufficient, use the `document-reading` skill (`prepare_document`) ONLY when the user authorizes uploading the file to MinerU.
+- **Built-in local tools:** Prefer `nisyro` `office_read` (`outline: true` for bookmarks, `page`/`pages`/`pageRange`, `part`: `text`/`fields`/`annotations`/`links`/`layout`/`metadata`, `query`/`regex`/`caseSensitive`/`maxChars`, `password`), `office_check` (`pages`, `hasTextLayer`, `pagesWithTextCount`, `pagesWithoutText`, `pageSizes`, `outlineCount`, `fillableFieldCount`, `fillableFields`, `annotationCount`, `metadata`, `samplePages`, `password`), and `office_render` (up to 16 pages per call, `pageRange`, `region` crop zoom at up to `maxEdge: 4096`, `imageFormat`, `password`, no upload, no preview files written). Max 512 MiB.
+- **Full extraction & optional cloud OCR:** Use `document-reading` (`prepare_document`) which runs locally by default (auto-rendering scanned pages). Set `engine: "mineru"` ONLY when the user explicitly authorizes uploading the file to MinerU.
 - **Environment & shell:** Run code via `command` matching the active shell (PowerShell 5.1, cmd, or Bash). Third-party packages and CLIs (`pypdf`, `pdfplumber`, `reportlab`, `pypdfium2`, `pdf-lib`, `qpdf`, `pdftotext`, `pdftoppm`, `pdfimages`, `pdftk`, `pytesseract`, `pdf2image`, `magick`) are NOT preinstalled — check availability before use.
 - **Navigation:** Use `read_skill` with `outline: true`, then `section` to jump straight to a workflow below (including [Filling PDF forms](#filling-pdf-forms)).
 
@@ -17,7 +17,7 @@ description: Create, read, inspect, merge, split, rotate, crop, watermark, encry
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | Read text / bookmarks / search (local)                 | `nisyro` `office_read`                                                                                                       |
 | Diagnostics (pages, text layer, form fields, metadata) | `nisyro` `office_check`                                                                                                      |
-| Visual inspection / QA                                 | `nisyro` `office_render` (up to 4 pages/call, zero preview files)                                                            |
+| Visual inspection / QA / zoom crop                     | `nisyro` `office_render` (up to 16 pages/call, `pageRange`, `region` crop zoom, zero preview files)                          |
 | Merge, split, rotate, watermark, crop, encrypt/decrypt | `pypdf` or `qpdf`                                                                                                            |
 | Structured text & table extraction                     | `pdfplumber`                                                                                                                 |
 | Create new PDFs (canvas, flow, styled tables)          | `reportlab` or `pdf-lib`                                                                                                     |
@@ -276,7 +276,7 @@ Follow **Track 1** if the PDF has fillable AcroForm fields, or **Track 2** other
 ### Track 1 — Fillable AcroForm fields
 
 1. **Extract field definitions:** inspect each field's unique name/ID, page number (1-based), rect (`[left, bottom, right, top]`, bottom-up coordinates), type (`text`, `checkbox` with `/On`/`/Off` or custom `checked_value`/`unchecked_value`, `radio_group` options, or `choice` options) via `pypdf` (`reader.get_fields()` + page `/Annots`) or `pdf-lib` (`pdfDoc.getForm().getFields()`).
-2. **Inspect form pages visually:** call `nisyro` `office_render` (batches of 4 pages) to verify the purpose and label of every field. Do NOT save preview images to `chat-share`.
+2. **Inspect form pages visually:** call `nisyro` `office_render` (batches of up to 16 pages or `pageRange`, using `region` for zoomed inspection) to verify the purpose and label of every field. Do NOT save preview images to `chat-share`.
 3. **Fill programmatically:**
    - **With `pdf-lib` (preferred for clean appearances):** use `form.getTextField(id).setText(...)`, `form.getCheckBox(id).check()` / `.uncheck()`, `form.getRadioGroup(id).select(...)`, `form.getDropdown(id).select(...)`, then `form.updateFieldAppearances()`.
    - **With `pypdf`:** clone pages into `PdfWriter`, call `writer.update_page_form_field_values(writer.pages[page_idx], values_dict)`, and ensure `/NeedAppearances` is set if appearances are not regenerated.
@@ -345,5 +345,5 @@ Build a transparent overlay PDF in `chat-sessions` with `reportlab.pdfgen.canvas
 ## Verification (Required)
 
 1. Run `nisyro` `office_check` on the output PDF to confirm page count, text layer presence, metadata, and fillable field count.
-2. Visually inspect key/modified pages via `nisyro` `office_render` (up to 4 one-based pages per call, using `totalPages`).
+2. Visually inspect key/modified pages via `nisyro` `office_render` (up to 16 one-based pages per call, `pageRange`, or `region` zoom crop, using `totalPages`).
 3. Report any verification gaps honestly (for example, digital signatures invalidated by editing, font substitution, or unverified viewer-specific JavaScript actions).

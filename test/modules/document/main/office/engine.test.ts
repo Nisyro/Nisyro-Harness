@@ -171,11 +171,15 @@ it('resumes long paragraphs without splitting a Unicode character', async () => 
 it.each([
   { page: 0 },
   { page: 2, pages: [1] },
+  { page: 1, pageRange: '1-2' },
+  { pages: [1], pageRange: '1-2' },
   { pages: [1, 1] },
   { pages: [] },
-  { pages: [1, 2, 3, 4, 5] },
+  { pages: Array.from({ length: 17 }, (_, i) => i + 1) },
   { pages: [1.2] },
-  { maxEdge: 2049 },
+  { maxEdge: 4097 },
+  { maxEdge: 255 },
+  { media: ['word/media/a.png'], page: 1 },
   { output: 'file.png' },
 ])('rejects invalid render options %j', (options) => {
   expect(renderSchema.safeParse({ path: 'file.docx', ...options }).success).toBe(false);
@@ -436,4 +440,294 @@ it('resolves shared formula masters in office_read and scans workbook errors in 
     errorCount: 1,
     cells: [{ id: 'C3', formula: true, formulaText: '=1/0', value: '#DIV/0!' }],
   });
+});
+
+it('supports extended OOXML formats, allows macros only for macro extensions, and reads non-default main part', async () => {
+  const parts = unzipSync(fixture('xlsx'));
+  parts['xl/vbaProject.bin'] = strToU8('fake-vba');
+  const xlsmBytes = zipSync(parts);
+  await expect(
+    runOfficeJob({
+      format: 'xlsx',
+      extension: 'xlsx',
+      bytes: xlsmBytes,
+      operation: { action: 'check', input: checkSchema.parse({ path: 'book.xlsx' }) },
+    }),
+  ).rejects.toThrow(/macro/i);
+  const macroCheck = await runOfficeJob({
+    format: 'xlsx',
+    extension: 'xlsm',
+    bytes: xlsmBytes,
+    operation: { action: 'check', input: checkSchema.parse({ path: 'book.xlsm' }) },
+  });
+  expect(macroCheck.report).toMatchObject({ opened: true, hasMacros: true });
+
+  const signedParts = unzipSync(fixture('docx'));
+  signedParts['_xmlsignatures/sig1.xml'] = strToU8(
+    '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"/>',
+  );
+  const signedCheck = await runOfficeJob({
+    format: 'docx',
+    extension: 'docx',
+    bytes: zipSync(signedParts),
+    operation: { action: 'check', input: checkSchema.parse({ path: 'signed.docx' }) },
+  });
+  expect(signedCheck.report).toMatchObject({ opened: true, hasDigitalSignature: true });
+
+  const altDocParts = unzipSync(fixture('docx'));
+  altDocParts['word/document2.xml'] = altDocParts['word/document.xml']!;
+  delete altDocParts['word/document.xml'];
+  altDocParts['_rels/.rels'] = strToU8(
+    strFromU8(altDocParts['_rels/.rels']!).replace('word/document.xml', 'word/document2.xml'),
+  );
+  altDocParts['[Content_Types].xml'] = strToU8(
+    strFromU8(altDocParts['[Content_Types].xml']!).replace(
+      '/word/document.xml',
+      '/word/document2.xml',
+    ),
+  );
+  altDocParts['word/_rels/document2.xml.rels'] = altDocParts['word/_rels/document.xml.rels']!;
+  delete altDocParts['word/_rels/document.xml.rels'];
+  const altRead = await read('docx', { part: 'package' }, zipSync(altDocParts));
+  expect(altRead).toMatchObject({ mainPart: 'word/document2.xml' });
+});
+
+it('supports regex, caseSensitive, partPath, part=tables/trackedChanges/metadata, and checkLayout on DOCX', async () => {
+  const bytes = wordFile(
+    '<w:p><w:r><w:t>Alpha 123</w:t></w:r><w:del w:id="9" w:author="Eva"><w:r><w:delText>OldWord</w:delText></w:r></w:del></w:p>' +
+      '<w:tbl><w:tblGrid><w:gridCol w:w="2100"/><w:gridCol w:w="2100"/></w:tblGrid>' +
+      '<w:tr><w:tc><w:p><w:r><w:t>ColA</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>ColB</w:t></w:r></w:p></w:tc></w:tr>' +
+      '<w:tr><w:tc><w:p><w:r><w:t>Val1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Val2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+  );
+  const regexHit = await read(
+    'docx',
+    { query: 'Alpha\\s+\\d+', regex: true, caseSensitive: true },
+    bytes,
+  );
+  expect(regexHit.items).toHaveLength(1);
+  const regexMiss = await read(
+    'docx',
+    { query: 'alpha\\s+\\d+', regex: true, caseSensitive: true },
+    bytes,
+  );
+  expect(regexMiss.items).toHaveLength(0);
+
+  const tables = await read('docx', { part: 'tables' }, bytes);
+  expect(tables.items).toMatchObject([
+    {
+      id: 'table.1',
+      rows: 2,
+      cols: 2,
+      data: [
+        ['ColA', 'ColB'],
+        ['Val1', 'Val2'],
+      ],
+    },
+  ]);
+  const tracked = await read('docx', { part: 'trackedChanges' }, bytes);
+  expect(tracked.items).toMatchObject([{ kind: 'del', author: 'Eva', text: 'OldWord' }]);
+
+  const xmlPart = await read('docx', { partPath: 'word/document.xml', query: 'ColA' }, bytes);
+  expect(xmlPart.total).toBeGreaterThan(0);
+
+  const layoutCheck = await runOfficeJob({
+    format: 'docx',
+    bytes,
+    operation: {
+      action: 'check',
+      input: checkSchema.parse({ path: 'doc.docx', checkLayout: true }),
+    },
+  });
+  expect(layoutCheck.report).toMatchObject({
+    opened: true,
+    layoutVerified: true,
+    totalPages: 1,
+    tableSummaries: [{ table: 1, rows: 2, cols: 2, hasMergedCells: false }],
+  });
+});
+
+it('detects PPTX overlaps, small fonts, placeholders, chart issues, and renders speaker notes pages', async () => {
+  const parts = unzipSync(fixture('pptx'));
+  const slide1 = strFromU8(parts['ppt/slides/slide1.xml']!);
+  parts['ppt/slides/slide1.xml'] = strToU8(
+    slide1.replace(
+      '</p:spTree>',
+      '<p:sp><p:nvSpPr><p:cNvPr id="90" name="A"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+        '<p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="2743200" cy="914400"/></a:xfrm></p:spPr>' +
+        '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="800"/><a:t>TODO lorem text</a:t></a:r></a:p></p:txBody></p:sp>' +
+        '<p:sp><p:nvSpPr><p:cNvPr id="91" name="B"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+        '<p:spPr><a:xfrm><a:off x="1000000" y="1000000"/><a:ext cx="2743200" cy="914400"/></a:xfrm></p:spPr>' +
+        '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="1400"/><a:t>Overlap</a:t></a:r></a:p></p:txBody></p:sp>' +
+        '</p:spTree>',
+    ),
+  );
+  parts['ppt/charts/chart1.xml'] = strToU8(
+    '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">' +
+      '<c:chart><c:plotArea><c:barChart><c:grouping val="stacked"/><c:dLbls><c:dLblPos val="outEnd"/></c:dLbls><c:axId val="1"/><c:axId val="2"/></c:barChart>' +
+      '<c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart></c:chartSpace>',
+  );
+  const bytes = zipSync(parts);
+  const diag = await runOfficeJob({
+    format: 'pptx',
+    bytes,
+    operation: { action: 'check', input: checkSchema.parse({ path: 'deck.pptx', minFontPt: 10 }) },
+  });
+  expect(diag.report.overlapCount as number).toBeGreaterThan(0);
+  expect(diag.report.smallFontCount as number).toBeGreaterThan(0);
+  expect((diag.report.placeholderLeftovers as unknown[]).length).toBeGreaterThan(0);
+  expect((diag.report.chartIssues as string[]).some((msg) => msg.includes('outEnd'))).toBe(true);
+
+  const renderedWithNotes = await render('pptx', { page: 1, includeNotes: true }, bytes);
+  expect(renderedWithNotes.drawings).toHaveLength(2);
+  expect(renderedWithNotes.report.labels).toEqual(['Slide 1', 'Slide 1 (Notes)']);
+});
+
+it('scans more than 200 hash-containing cells for XLSX errors and supports A:D, rows layout, and formatted values', async () => {
+  const parts = unzipSync(fixture('xlsx'));
+  const rows: string[] = [];
+  for (let r = 1; r <= 210; r++) {
+    rows.push(
+      '<row r="' +
+        r +
+        '"><c r="A' +
+        r +
+        '" t="inlineStr"><is><t>item #' +
+        r +
+        '</t></is></c></row>',
+    );
+  }
+  rows.push('<row r="211"><c r="A211" t="e"><f>1/0</f><v>#DIV/0!</v></c></row>');
+  rows.push('<row r="212"><c r="B212"><v>42</v></c></row>');
+  parts['xl/worksheets/sheet1.xml'] = strToU8(
+    strFromU8(parts['xl/worksheets/sheet1.xml']!).replace(
+      /<sheetData>[\s\S]*?<\/sheetData>/,
+      '<sheetData>' + rows.join('') + '</sheetData>',
+    ),
+  );
+  const bytes = zipSync(parts);
+  const checkRes = await runOfficeJob({
+    format: 'xlsx',
+    bytes,
+    operation: {
+      action: 'check',
+      input: checkSchema.parse({ path: 'many.xlsx', sheet: '工作表' }),
+    },
+  });
+  expect(checkRes.report).toMatchObject({
+    errorCount: 1,
+    errorCells: [{ id: 'A211', value: '#DIV/0!' }],
+  });
+  const colRange = await read('xlsx', { sheet: '工作表', range: 'B:B', layout: 'rows' }, bytes);
+  expect(colRange.items).toMatchObject([{ row: 212, cells: { B: '42' } }]);
+
+  const rangeCheck = await runOfficeJob({
+    format: 'xlsx',
+    bytes,
+    operation: {
+      action: 'check',
+      input: checkSchema.parse({ path: 'many.xlsx', sheet: '工作表', range: 'B210:B212' }),
+    },
+  });
+  expect(rangeCheck.report).toMatchObject({ stats: { numericCount: 1, sum: 42 } });
+});
+
+it('extracts embedded media for office_render(media) and exports Markdown for DOCX/PPTX/XLSX', async () => {
+  const parts = unzipSync(fixture('docx'));
+  const tinyPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  parts['word/media/pixel.png'] = tinyPng;
+  const docxBytes = zipSync(parts);
+  const mediaRes = await render('docx', { media: ['word/media/pixel.png'] }, docxBytes);
+  expect(mediaRes.media).toHaveLength(1);
+  expect(mediaRes.media?.[0]).toMatchObject({ path: 'word/media/pixel.png', mime: 'image/png' });
+
+  const docxMd = await runOfficeJob({
+    format: 'docx',
+    bytes: docxBytes,
+    operation: {
+      action: 'exportMarkdown',
+      input: { includeHidden: true, includeTrackedChanges: false, includeImages: true },
+    },
+  });
+  expect(docxMd.markdown).toContain('新文档');
+
+  const pptxMd = await runOfficeJob({
+    format: 'pptx',
+    bytes: fixture('pptx'),
+    operation: {
+      action: 'exportMarkdown',
+      input: { includeHidden: true, includeTrackedChanges: false, includeImages: true },
+    },
+  });
+  expect(pptxMd.markdown).toContain('## Slide 1');
+  expect(pptxMd.markdown).toContain('新演示文稿');
+
+  const xlsxMd = await runOfficeJob({
+    format: 'xlsx',
+    bytes: fixture('xlsx'),
+    operation: {
+      action: 'exportMarkdown',
+      input: { includeHidden: true, includeTrackedChanges: false, includeImages: true },
+    },
+  });
+  expect(xlsxMd.markdown).toContain('## 工作表');
+  expect(xlsxMd.markdown).toContain('新电子表格');
+});
+
+it('validates normalized and point-based region crop coordinates and cross-format guards', async () => {
+  expect(
+    renderSchema.parse({ path: 'file.pdf', region: { x: 0.1, y: 0.2, width: 0.5, height: 0.4 } })
+      .region,
+  ).toEqual({ x: 0.1, y: 0.2, width: 0.5, height: 0.4, units: 'normalized' });
+  expect(
+    renderSchema.safeParse({ path: 'file.pdf', region: { x: 0.8, y: 0, width: 0.5, height: 0.5 } })
+      .success,
+  ).toBe(false);
+  expect(
+    renderSchema.safeParse({
+      path: 'file.pdf',
+      region: { x: 100, y: 120, width: 200, height: 150 },
+    }).success,
+  ).toBe(false);
+  expect(
+    renderSchema.safeParse({
+      path: 'file.pdf',
+      region: { x: 100, y: 120, width: 200, height: 150, units: 'points' },
+    }).success,
+  ).toBe(true);
+
+  await expect(read('docx', { pages: [1] })).rejects.toThrow(/PDF/i);
+  await expect(read('docx', { slides: [1] })).rejects.toThrow(/PPTX/i);
+  await expect(read('docx', { sheets: ['Sheet1'] })).rejects.toThrow(/XLSX/i);
+  await expect(read('pptx', { table: 1 })).rejects.toThrow(/DOCX/i);
+  await expect(read('pptx', { includeDeleted: true })).rejects.toThrow(/DOCX/i);
+  await expect(
+    runOfficeJob({
+      format: 'xlsx',
+      bytes: fixture('xlsx'),
+      operation: {
+        action: 'check',
+        input: checkSchema.parse({ path: 'a.xlsx', checkLayout: true }),
+      },
+    }),
+  ).rejects.toThrow(/DOCX/i);
+  await expect(
+    runOfficeJob({
+      format: 'docx',
+      bytes: fixture('docx'),
+      operation: {
+        action: 'check',
+        input: checkSchema.parse({ path: 'a.docx', slideRange: '1-2' }),
+      },
+    }),
+  ).rejects.toThrow(/PPTX/i);
+  await expect(
+    runOfficeJob({
+      format: 'pptx',
+      bytes: fixture('pptx'),
+      operation: { action: 'check', input: checkSchema.parse({ path: 'a.pptx', sheets: ['S1'] }) },
+    }),
+  ).rejects.toThrow(/XLSX/i);
 });

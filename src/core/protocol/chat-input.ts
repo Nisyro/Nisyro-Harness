@@ -94,7 +94,7 @@ export const INLINE_IMAGE_MAX = 6;
 export const CHAT_ATTACHMENT_MAX = 5;
 export const CHAT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const CHAT_TEXT_ATTACHMENT_MAX_BYTES = 1024 * 1024;
-export const CHAT_DOCUMENT_MAX_BYTES = 128 * 1024 * 1024;
+export const CHAT_DOCUMENT_MAX_BYTES = 512 * 1024 * 1024;
 
 const chatImageMimes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 

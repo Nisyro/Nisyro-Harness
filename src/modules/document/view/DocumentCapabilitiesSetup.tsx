@@ -2,20 +2,16 @@ import { t as i18nT } from '../../../core/protocol/i18n';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { DocumentTextIcon } from '@heroicons/react/24/outline';
-import { createClient, errorMessage } from '../../../core/protocol/contract';
-import { capabilitiesContract, type SkillDependency } from '../../../core/protocol/capabilities';
+import { errorMessage } from '../../../core/protocol/contract';
+import type { SkillDependency } from '../../../core/protocol/capabilities';
 import type { OutlineIcon } from '../../../ui/outline-icon';
 import { Button } from '../../../ui/Button';
 import { Card } from '../../../ui/Card';
 import { ErrorText } from '../../../ui/Alert';
+import { documentClient } from './client';
 import { DocumentTokenDialog } from './DocumentTokenDialog';
 
-const capabilities = createClient(
-  capabilitiesContract,
-  typeof window === 'undefined' ? undefined : window.nisyro?.bridge,
-);
-const skillsQueryKey = ['capabilities', 'skills'];
-const READING_SKILL = 'document-reading';
+const tokenStatusQueryKey = ['document', 'reader-token-status'];
 
 export function DocumentCapabilitiesSetup() {
   return (
@@ -27,16 +23,13 @@ export function DocumentCapabilitiesSetup() {
 
 function DocumentReadingSetup() {
   const [configuring, setConfiguring] = useState(false);
-  const skills = useQuery({
-    queryKey: skillsQueryKey,
-    queryFn: () => capabilities.listSkills(),
+  const status = useQuery({
+    queryKey: tokenStatusQueryKey,
+    queryFn: () => documentClient.readerTokenStatus(),
     enabled: Boolean(window.nisyro),
   });
-  const skill = skills.data?.find((item) => item.name === READING_SKILL && item.dependency);
-  const dependency = skill?.dependency;
+  const dependency = status.data;
   const ready = dependency?.status === 'ready';
-
-  if (!skill && !skills.error) return null;
 
   return (
     <>
@@ -49,14 +42,9 @@ function DocumentReadingSetup() {
           </p>
         }
         dependency={dependency}
-        error={skills.error ? errorMessage(skills.error) : dependency?.error}
+        error={status.error ? errorMessage(status.error) : dependency?.error}
         action={
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!skill}
-            onClick={() => setConfiguring(true)}
-          >
+          <Button size="sm" variant="outline" onClick={() => setConfiguring(true)}>
             {ready ? i18nT('document.change_token') : i18nT('document.configure_token')}
           </Button>
         }

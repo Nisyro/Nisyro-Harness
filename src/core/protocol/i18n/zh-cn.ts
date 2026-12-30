@@ -932,7 +932,7 @@ export const messages: Record<string, string> = {
   'core.dispatch_sub_agent': '派发子 Agent',
   'core.dispatching_context_independent_sub':
     '派出上下文独立的子 Agent 并行处理子任务，可在后台运行。',
-  'core.document_attachment_exceeds_128': '文档附件超过 128 MiB 上限',
+  'core.document_attachment_exceeds_128': '文档附件超过 512 MiB 上限',
   'core.document_attachments_currently_only': '文档附件目前只支持本机会话，请切换到随聊或本地项目',
   'core.download_file': '下载文件',
   'core.duplicate_tags_within_group': '组内标签重复',
@@ -1990,7 +1990,7 @@ export const messages: Record<string, string> = {
   'document.document_opening_failed': '文档打开失败：',
   'document.document_reading': '文档读取',
   'document.document_reading_will_upload':
-    '文档读取会把文档上传到 MinerU 解析。Token 加密保存在本机，保存后自动启用文档读取。',
+    '内置引擎可本地解析 Word、Excel、PowerPoint 和 PDF，无需上传或 Token。如需对复杂扫描件使用云端 OCR，可按需配置 MinerU Token（加密保存在本机）。',
   'document.document_selection_png': '文档选区.png',
   'document.documenthostprovider_is_not_mounted': 'DocumentHostProvider 未挂载',
   'document.download': '下载',
@@ -2119,7 +2119,7 @@ export const messages: Record<string, string> = {
   'document.previous_page': '上一页',
   'document.re_export': '重新导出',
   'document.read_word_excel_powerpoint':
-    '读取 Word、Excel、PowerPoint 和 PDF。文档会上传到 MinerU 解析，需要你自己的 MinerU Token。',
+    '使用内置引擎在本地读取 Word、Excel、PowerPoint 和 PDF（无需上传或 Token）；如需云端 OCR，可按需配置 MinerU Token。',
   'document.redo': '重做',
   'document.reduce_document': '缩小文档',
   'document.reduce_pdf': '缩小 PDF',

@@ -7,6 +7,22 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 const profile = vi.hoisted(() => ({ root: '' }));
 profile.root = mkdtempSync(join(tmpdir(), 'nisyro-document-resource-'));
 vi.mock('electron', () => ({ app: { getPath: () => profile.root } }));
+vi.mock('../../../../src/modules/document/main/local-parse', async () => {
+  const { copyFile, mkdir } = await import('node:fs/promises');
+  return {
+    parseDocumentLocally: vi.fn(async (input: string, output: string) => {
+      await mkdir(output, { recursive: true });
+      await copyFile(input, join(output, 'content.md'));
+      return {
+        content: join(output, 'content.md'),
+        characters: 17,
+        images: [],
+        engine: 'local' as const,
+        format: 'pdf' as const,
+      };
+    }),
+  };
+});
 vi.mock('../../../../src/modules/document/main/mineru', async () => {
   const { copyFile, mkdir } = await import('node:fs/promises');
   return {
@@ -51,14 +67,16 @@ it('reads a snapshot and never removes the original workspace document', async (
   expect(await readFile(source, 'utf8')).toBe('edited after preparation');
 });
 
-it('rejects cleanup traversal and checks the token before acquiring files', async () => {
+it('rejects cleanup traversal and checks the token only when engine=mineru', async () => {
   await expect(releaseDocumentResource('../original.pdf')).rejects.toThrow();
   vi.mocked(documentToken).mockImplementationOnce(() => {
     throw new Error('missing token');
   });
-  await expect(prepareDocumentResource({ type: 'workspace', id: 'missing.pdf' })).rejects.toThrow(
-    'missing token',
-  );
+  await expect(
+    prepareDocumentResource({ type: 'workspace', id: 'missing.pdf' }, undefined, {
+      engine: 'mineru',
+    }),
+  ).rejects.toThrow('missing token');
 });
 
 it('forwards cancellation to parsing and removes the unfinished job', async () => {
@@ -76,6 +94,7 @@ it('forwards cancellation to parsing and removes the unfinished job', async () =
     },
     undefined,
     controller.signal,
+    { engine: 'mineru' },
   );
   const signal = await received.promise;
   const rejection = expect(pending).rejects.toThrow();

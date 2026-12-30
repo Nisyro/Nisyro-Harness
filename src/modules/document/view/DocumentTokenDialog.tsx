@@ -30,7 +30,10 @@ export function DocumentTokenDialog({
   const queryClient = useQueryClient();
   const [token, setToken] = useState('');
   const close = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['capabilities', 'skills'] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['capabilities', 'skills'] }),
+      queryClient.invalidateQueries({ queryKey: ['document', 'reader-token-status'] }),
+    ]);
     setToken('');
     onOpenChange(false);
   };
