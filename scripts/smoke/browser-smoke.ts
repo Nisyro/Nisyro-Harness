@@ -396,13 +396,23 @@ async function run(window: BrowserWindow) {
   await call('update', { ...prefs, internal: true });
   await exerciseAgent(window, scope, url + '/agent');
   await wait(
-    () => view()?.webContents.getURL() === new URL('/second', url).href,
-    'program followed the new workbench tab',
+    () => view()?.webContents.getURL() === url + '/agent#saved',
+    'program returned to the original workbench tab',
   );
   const follow = await state();
   assert.equal(follow.tabs.length, 3);
   assert.ok(follow.active);
-  await action({ type: 'close', id: follow.active });
+  const child = follow.tabs.find(
+    (tab: { url: string }) => tab.url === new URL('/second', url).href,
+  );
+  assert.ok(child && child.id !== follow.active);
+  assert.ok(
+    follow.actions.some(
+      (action: { action: string; tabId: string; status: string }) =>
+        action.action === 'returnToOpener' && action.tabId === child.id && action.status === 'ok',
+    ),
+  );
+  await action({ type: 'close', id: child.id });
   await wait(
     async () =>
       view()?.webContents.getURL() === url + '/agent#saved' &&
@@ -417,12 +427,12 @@ async function run(window: BrowserWindow) {
   await capture('browser-agent');
   await js('document.querySelector("[data-activity-toggle]").click()');
   await wait(
-    () => js('document.querySelectorAll("[data-activity-result=ok]").length===7'),
-    'seven successful source tab steps',
+    () => js('document.querySelectorAll("[data-activity-result=ok]").length===8'),
+    'eight successful source tab steps',
   );
   const review = await js('document.querySelector("[data-browser-activity]").innerText');
   assert.match(review, /填写/);
-  assert.match(review, /第 7\/8 步/);
+  assert.match(review, /第 10\/10 步/);
   assert.equal(review.match(/截图/g)?.length, 2);
   assert.match(review, /读取内容/);
   assert.match(review, /等待页面/);
@@ -433,7 +443,7 @@ async function run(window: BrowserWindow) {
   await wait(() => js('!document.querySelector("[data-activity-result]")'), 'review filter');
   await js('document.querySelector("[data-activity-filter]").click()');
   await wait(
-    () => js('document.querySelectorAll("[data-activity-result]").length===7'),
+    () => js('document.querySelectorAll("[data-activity-result]").length===8'),
     'restore action list',
   );
   await js('document.querySelector("[data-activity-clear]").click()');

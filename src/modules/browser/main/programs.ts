@@ -8,7 +8,8 @@ type Plan = {
   programId?: string;
   resumeFrom?: number;
 };
-type Entry = { fingerprint: string; progress: ProgramProgress };
+type Binding = { tabId: string; revision: number };
+type Entry = { fingerprint: string; progress: ProgramProgress; openers: Binding[] };
 
 export class ProgramLedger {
   private entries = new Map<string, Entry>();
@@ -56,6 +57,7 @@ export class ProgramLedger {
       throw new Error('No matching checkpoint in this chat. Inspect the tab before continuing.');
     const entry: Entry = {
       fingerprint,
+      openers: previous?.openers.slice() ?? [],
       progress: {
         programId,
         tabId: plan.tabId,
@@ -86,12 +88,29 @@ export class ProgramLedger {
     return {
       programId,
       from: entry.progress.nextStep,
+      opener: () => {
+        const last = entry.openers.at(-1);
+        if (!last) throw new Error('No verified opener in this program. Check browser_tabs.');
+        return { ...last };
+      },
       beforeInput: () => {
         dispatched = true;
       },
-      advance: (revision = entry.progress.revision, tabId = entry.progress.tabId) => {
+      advance: (
+        revision = entry.progress.revision,
+        tabId = entry.progress.tabId,
+        returning = false,
+      ) => {
         signal.throwIfAborted();
         if (this.live !== entry) throw new Error('Program was discarded.');
+        if (returning) {
+          const opener = entry.openers.at(-1);
+          if (!opener || opener.tabId !== tabId || opener.revision !== revision)
+            throw new Error('Opener changed. Inspect the page again.');
+          entry.openers.pop();
+        } else if (tabId !== entry.progress.tabId) {
+          entry.openers.push({ tabId: entry.progress.tabId, revision: entry.progress.revision });
+        }
         entry.progress.tabId = tabId;
         entry.progress.revision = revision;
         dispatched = false;

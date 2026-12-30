@@ -329,6 +329,7 @@ const scrollPosition = z.object({
 });
 const destination = z.strictObject({
   newTab: z.boolean().optional(),
+  popupButton: z.string().trim().min(1).max(200).optional(),
   url: z
     .string()
     .max(8192)
@@ -338,6 +339,13 @@ const destination = z.strictObject({
   timeout: z.int().min(500).max(20000).default(8000),
 });
 const programStep = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('returnToOpener'),
+    selector,
+    text: text.optional(),
+    timeout: z.int().min(500).max(20000).default(5000),
+    when,
+  }),
   z.strictObject({
     action: z.literal('screenshot'),
     label: z.string().trim().min(1).max(80),
@@ -527,6 +535,7 @@ function expectedLocation(tab: Tab, goal: z.output<typeof destination>) {
     throw new Error(
       'Expected navigation requires a same-origin web destination. Inspect the target first.',
     );
+  if (goal.popupButton && !goal.newTab) throw new Error('popupButton requires newTab:true.');
   if (tab.state.loading) throw new Error('Wait for the current page before following a link.');
   return url;
 }
@@ -580,7 +589,7 @@ async function followPopup(
 ) {
   const verify = async () => {
     check();
-    await page(opener, { action: 'verifyPopupLink', ref, url });
+    await page(opener, { action: 'verifyPopupLink', ref, url, button: goal.popupButton });
     check();
   };
   await verify();
@@ -614,6 +623,55 @@ async function followPopup(
   } finally {
     watcher.dispose();
   }
+}
+async function restoreOpener(
+  ctx: Context,
+  source: Tab,
+  binding: { tabId: string; revision: number },
+  step: Extract<z.output<typeof programStep>, { action: 'returnToOpener' }>,
+  dispatch: () => void,
+) {
+  const parent = checkedTab(ctx, binding);
+  if (parent === source || parent.source || parent.state.loading)
+    throw new Error('Opener is not ready. Inspect browser_tabs.');
+  const checkMarker = async () => {
+    const [marker] = await probePage(parent, [
+      { selector: step.selector, text: step.text, count: 1, state: 'visible' },
+    ]);
+    if (!marker?.matched)
+      throw new Error('Expected one visible marker in the opener. Inspect the original tab.');
+  };
+  const revision = source.revision;
+  const selected = ctx.owner.selectionVersion;
+  await checkMarker();
+  guard(ctx, source, revision);
+  if (selected !== ctx.owner.selectionVersion || checkedTab(ctx, binding) !== parent)
+    throw new Error('Tab changed before returning to opener.');
+  dispatch();
+  ctx.owner.select(parent.id);
+  const until = Date.now() + step.timeout;
+  const check = () => {
+    ctx.check();
+    if (
+      ctx.owner.selectionVersion !== selected + 1 ||
+      ctx.owner.active !== parent.id ||
+      ctx.owner.tabs.get(parent.id) !== parent ||
+      parent.revision !== binding.revision ||
+      ctx.owner.tabs.get(source.id) !== source ||
+      source.revision !== revision
+    )
+      throw new Error('Tabs changed during return. Check browser_tabs.');
+  };
+  while (!parent.attached) {
+    check();
+    if (Date.now() >= until) throw new Error('Opener is not visible. Inspect browser_tabs.');
+    await delay(50, undefined, { signal: ctx.signal });
+  }
+  check();
+  await checkMarker();
+  check();
+  guard(ctx, parent, binding.revision);
+  return parent;
 }
 async function runProgram(input: z.output<typeof program>, ctx: Context) {
   let tab = checkedTab(ctx, input);
@@ -688,7 +746,22 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           continue;
         }
       }
-      if (step.action === 'require') {
+      if (step.action === 'returnToOpener') {
+        const previousTabId = tab.id;
+        const previousRevision = revision;
+        tab = await restoreOpener(ctx, tab, run.opener(), step, () => {
+          run.beforeInput();
+          started = true;
+        });
+        revision = tab.revision;
+        result = {
+          navigation: 'returned',
+          previousTabId,
+          previousRevision,
+          tabId: tab.id,
+          revision,
+        };
+      } else if (step.action === 'require') {
         const [test] = await probePage(tab, [step.condition]);
         if (!test?.matched)
           throw new Error('Required page condition was not met. Inspect before proceeding.');
@@ -771,7 +844,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           throw new Error('Result limit exceeded. Split the remaining reads into smaller pages.');
       }
       finish('ok');
-      run.advance(revision, tab.id);
+      run.advance(revision, tab.id, step.action === 'returnToOpener');
       trace.push({
         index,
         action: step.action,
@@ -949,7 +1022,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes.',
+      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes.',
       program,
       runProgram,
       120000,

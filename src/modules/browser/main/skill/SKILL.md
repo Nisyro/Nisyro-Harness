@@ -401,3 +401,38 @@ return await tools.nisyro({ command: 'browser_program', input: { tabId, revision
 ```
 
 A confirmed click records previousTabId and the new tabId in the trace. For a change of origin the program checkpoints before any remaining steps and suppresses the final observation. Inspect the new page, check its origin against the user request and get any required authorization before resuming. Use the new tabId and revision, original steps and programId, and the exact resumeFrom. A final click with no steps left completes without an extra observation. The original page remains open.
+
+## Return from a detail tab or follow a popup button
+
+Use returnToOpener after a verified new-tab click to return to its original tab without closing either page. Supply a unique visible selector and optional text from the original page. The program remembers nested openers across checkpoints. It stops if the original tab was closed, reloaded or no longer contains the marker. Check browser_tabs before trying another operation. A return does not restore previous page content or undo changes.
+
+For a button that uses a script to open a known URL, supply destination.newTab, the exact URL and destination.popupButton with the exact accessible button name. The expected URL must come from independently verified task context. Avoid guessing from button text. Only use non-submit buttons. If a popup does not appear or its address differs, inspect existing tabs before doing anything else. Cross-origin checkpoints also apply to popup buttons.
+
+```js
+const start = await tools.nisyro({ command: 'browser_inspect', input: { limit: 20 } });
+if (start.isError) return start.error;
+const { tabId, revision } = start.data;
+return await tools.nisyro({
+  command: 'browser_program',
+  input: {
+    tabId,
+    revision,
+    steps: [
+      {
+        action: 'click',
+        target: { role: 'button', name: 'Preview order' },
+        destination: {
+          newTab: true,
+          popupButton: 'Preview order',
+          url: 'https://example.org/orders/7',
+          selector: 'h1',
+          text: 'Order 7',
+        },
+      },
+      { action: 'read', target: { selector: 'main' } },
+      { action: 'returnToOpener', selector: '#orders', text: 'Order 7' },
+      { action: 'inspect', selector: '#orders button' },
+    ],
+  },
+});
+```

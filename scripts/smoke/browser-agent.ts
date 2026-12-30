@@ -86,6 +86,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         },
       },
       { action: 'read', target: { selector: 'body > p:last-of-type' } },
+      { action: 'returnToOpener', selector: 'output', text: 'Agent draft' },
+      { action: 'assert', target: { selector: 'output' }, contains: 'Agent draft' },
     ],
   });
   const call = `const call = async(command,input={})=>{const result=await tools.nisyro({command,input});if(result.isError)throw new Error(JSON.stringify(result.error));return result.data};`;
@@ -136,6 +138,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         lastResult.includes('confirmed') &&
         lastResult.includes('previousTabId') &&
         lastResult.includes('/second') &&
+        lastResult.includes('returned') &&
         lastResult.includes('Draft field') &&
         lastResult.includes('Save control') &&
         !lastResult.includes('data:image/') &&
@@ -229,7 +232,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       text:
         'Open and inspect ' +
         url +
-        ' and save Agent draft as the topic, then open the details link and read its route using the nisyro tool.',
+        ' and save Agent draft as the topic, then open the details link, read its route, return to the original tab and verify the saved topic using the nisyro tool.',
       attachments: [],
       comments: [],
       context: [],

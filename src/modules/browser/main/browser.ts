@@ -117,11 +117,16 @@ export class Browser {
     if (!tab) throw new Error(t('browser.missing'));
     return tab;
   }
+  private selection = 0;
+  get selectionVersion() {
+    return this.selection;
+  }
   private popupListener?: (opener: Tab, child: Tab, url: string) => void;
   watchPopup(opener: Tab, expected: string) {
     if (this.popupListener) throw new Error('Another popup is pending.');
     if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
     const known = new Set(this.tabs.keys());
+    const initial = this.selection;
     let child: Tab | undefined;
     let mismatch = false;
     const listen = (parent: Tab, created: Tab, url: string) => {
@@ -133,6 +138,7 @@ export class Browser {
       current: () => {
         if (
           mismatch ||
+          this.selection !== initial + (child ? 1 : 0) ||
           this.tabs.get(opener.id) !== opener ||
           this.active !== (child ?? opener).id ||
           (child && this.tabs.get(child.id) !== child) ||
@@ -177,6 +183,7 @@ export class Browser {
   }
   select(id: string, reveal = true, aside = false) {
     this.get(id);
+    if (this.active !== id) this.selection++;
     this.active = id;
     this.publish();
     if (reveal) emit(browserContract, 'present', { scope: this.scope, id, aside });
@@ -190,7 +197,10 @@ export class Browser {
     this.programs.clear(id);
     this.activityLog = this.activityLog.filter((item) => item.tabId !== id);
     this.tabs.delete(id);
-    if (this.active === id) this.active = [...this.tabs.keys()][Math.max(0, index - 1)] ?? null;
+    if (this.active === id) {
+      this.selection++;
+      this.active = [...this.tabs.keys()][Math.max(0, index - 1)] ?? null;
+    }
     tab.dispose();
     this.publish();
   }

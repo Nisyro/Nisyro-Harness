@@ -13,6 +13,7 @@ import { t } from '../../../core/protocol/i18n';
 import type { BrowserActivity } from '../contract';
 
 const labels: Record<string, string> = {
+  returnToOpener: 'browser.activity_returnToOpener',
   click: 'browser.activity_click',
   screenshot: 'browser.activity_screenshot',
   doubleClick: 'browser.activity_doubleClick',

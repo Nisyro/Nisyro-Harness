@@ -60,6 +60,7 @@ export const messages: Record<string, string> = {
   'browser.activity_failed': '失败',
   'browser.activity_verify': '待核实',
   'browser.activity_unknown': '操作',
+  'browser.activity_returnToOpener': '返回来源标签页',
   'browser.activity_click': '点击',
   'browser.activity_screenshot': '截图',
   'browser.activity_doubleClick': '双击',

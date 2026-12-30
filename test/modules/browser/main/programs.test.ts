@@ -76,3 +76,26 @@ it('moves the checkpoint to the verified child and rejects any other tab even at
   ledger.clear(child);
   expect(ledger.list()).toEqual([]);
 });
+
+it('restores the nested opener chain across checkpoints and consumes only verified returns', () => {
+  const ledger = new ProgramLedger(() => {});
+  const signal = new AbortController().signal;
+  const initial = { ...plan, steps: Array.from({ length: 5 }, () => ({ action: 'click' })) };
+  const run = ledger.start(initial, signal);
+  expect(() => run.opener()).toThrow(/No verified opener/);
+  const first = crypto.randomUUID(),
+    second = crypto.randomUUID();
+  run.advance(1, first);
+  run.advance(3, first);
+  run.advance(1, second);
+  run.checkpoint();
+  const resume = ledger.start({ ...initial, tabId: second, revision: 1, resumeFrom: 3 }, signal);
+  expect(resume.opener()).toEqual({ tabId: first, revision: 3 });
+  expect(() => resume.advance(1, first, true)).toThrow(/Opener changed/);
+  expect(() => resume.advance(plan.revision, plan.tabId, true)).toThrow(/Opener changed/);
+  resume.advance(3, first, true);
+  expect(resume.opener()).toEqual({ tabId: plan.tabId, revision: plan.revision });
+  resume.advance(plan.revision, plan.tabId, true);
+  expect(ledger.list()[0]?.status).toBe('complete');
+  expect(() => resume.opener()).toThrow(/No verified opener/);
+});

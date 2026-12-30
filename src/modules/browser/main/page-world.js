@@ -1021,6 +1021,21 @@ export default function pageAction(input, nonce) {
   }
   if (input.action === 'verifyPopupLink') {
     const link = target();
+    if (input.button) {
+      if (
+        !link.matches('button,[role=button],input[type=button]') ||
+        link.closest('a[href],[inert],[aria-disabled=true]') ||
+        link.matches(':disabled') ||
+        !visible(link) ||
+        sensitive(link) ||
+        (link.form && link.type !== 'button') ||
+        describe(link).name !== input.button
+      )
+        throw Error(
+          'Expected an enabled, non-submit button with the exact name. Inspect the control again.',
+        );
+      return true;
+    }
     if (
       link.localName !== 'a' ||
       !visible(link) ||
