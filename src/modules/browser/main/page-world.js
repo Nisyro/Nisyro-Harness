@@ -25,7 +25,12 @@ export default function pageAction(input, nonce) {
       for (const node of root.querySelectorAll('*')) {
         if (++visited > 50000) return;
         if (node.shadowRoot) queue.push(node.shadowRoot);
-        if (node.localName === 'iframe' && node.contentDocument && visible(node))
+        if (
+          !input.documentOnly &&
+          node.localName === 'iframe' &&
+          node.contentDocument &&
+          visible(node)
+        )
           queue.push(node.contentDocument);
       }
     }

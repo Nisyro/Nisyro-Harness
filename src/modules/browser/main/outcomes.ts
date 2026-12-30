@@ -104,6 +104,7 @@ export async function waitForOutcome(
   signal: AbortSignal,
   check: () => void,
   network?: z.output<typeof requestWait>,
+  probe: (request: object) => Promise<unknown> = (request) => page(tab, request),
 ) {
   const { outcomes, stableMs, timeout } = input;
   const tests = outcomes.map((item) => ({ ...item.condition, stableMs }));
@@ -123,7 +124,7 @@ export async function waitForOutcome(
       previous = '';
       last = [];
     } else {
-      const samples = parse.parse(await page(tab, { action: 'probe', tests }));
+      const samples = parse.parse(await probe({ action: 'probe', tests }));
       ensure();
       if (Date.now() >= until) break;
       if (tab.state.loading) {

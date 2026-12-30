@@ -247,3 +247,29 @@ it('binds embedded program actions to the current tab and an explicit frame', ()
   expect(parse('frameAct', { action: 'click', ref: 'target', frameId })).toBe(false);
   expect(parse('frameRead', { action: 'form' }, 'invalid')).toBe(false);
 });
+
+it('checks frame outcomes only on specific documents and gates program continuation', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 1 };
+  const frameId = 'b'.repeat(32);
+  const condition = { selector: 'output', text: 'Saved' };
+  const stopOn = [{ label: 'invalid', condition: { role: 'alert' } }];
+  const parse = (verify: object, action = 'click') =>
+    tools.browser_frame_act.schema.safeParse({ ...scope, frameId, action, ref: 'item', verify })
+      .success;
+  expect(parse({ condition, stopOn })).toBe(true);
+  expect(parse({ condition, stopOn }, 'hover')).toBe(false);
+  expect(parse({ condition, network: { method: 'POST', pathIncludes: '/save' } })).toBe(false);
+  expect(parse({ condition, timeout: 250, stableMs: 250 })).toBe(false);
+  const request = { action: 'outcome', outcomes: [{ label: 'ok', condition }, ...stopOn] };
+  const program = (expect?: string) =>
+    tools.browser_program.schema.safeParse({
+      ...scope,
+      steps: [{ action: 'frameRead', frameId, request: { ...request, expect } }],
+    }).success;
+  expect(program()).toBe(false);
+  expect(program('missing')).toBe(false);
+  expect(program('ok')).toBe(true);
+  expect(tools.browser_frame_read.schema.safeParse({ ...scope, frameId, ...request }).success).toBe(
+    true,
+  );
+});

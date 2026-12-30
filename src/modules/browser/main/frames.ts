@@ -1,3 +1,12 @@
+import {
+  pageTest,
+  outcomeOptions,
+  timing,
+  validTiming,
+  stopOn,
+  waitForOutcome,
+  OutcomeMismatch,
+} from './outcomes';
 import { rangeEdit, key, sendKey } from './typing';
 import { collection, collectRows } from './collection';
 import { pagination as pagePlan, paginate } from './pagination';
@@ -43,8 +52,17 @@ const selector = z.string().trim().min(1).max(500);
 const scope = { ...frameScope, frameId };
 const offset = z.int().min(0).max(1000000).default(0);
 const pagination = { offset, limit: z.int().min(1).max(40).default(20) };
+const verify = z
+  .strictObject({ condition: pageTest, stopOn: stopOn.optional(), ...timing })
+  .refine(validTiming, 'Verification timeout must exceed stableMs.')
+  .optional();
 function readActions<T extends z.ZodRawShape>(scope: T) {
   return [
+    z.strictObject({
+      ...scope,
+      action: z.literal('probe'),
+      tests: z.array(pageTest).min(1).max(20),
+    }),
     z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
     z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
     z.strictObject({ ...scope, action: z.literal('selection'), ref }),
@@ -95,24 +113,39 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
 }
 export const frameRead = z.discriminatedUnion('action', [
   z.strictObject({ ...frameScope, action: z.literal('list') }),
+  z
+    .strictObject({ ...scope, action: z.literal('outcome'), ...outcomeOptions })
+    .refine(validTiming, 'Timeout must exceed stableMs.'),
   ...readActions(scope),
 ]);
-export const embeddedRead = z.discriminatedUnion('action', readActions({}));
+export const embeddedRead = z.discriminatedUnion('action', [
+  ...readActions({}),
+  z
+    .strictObject({ action: z.literal('outcome'), ...outcomeOptions, expect: z.string() })
+    .refine(validTiming, 'Timeout must exceed stableMs.')
+    .refine(
+      (input) => input.outcomes.some((item) => item.label === input.expect),
+      'Choose an expected outcome label.',
+    ),
+]);
 function inputActions<T extends z.ZodRawShape>(scope: T) {
   return [
-    z.strictObject({ ...scope, ref, action: z.enum(['click', 'hover']) }),
+    z.strictObject({ ...scope, ref, action: z.literal('hover') }),
+    z.strictObject({ ...scope, ref, action: z.literal('click'), verify }),
     z.strictObject({
       ...scope,
       ref,
       action: z.literal('press'),
+      verify,
       key,
       shift: z.boolean().optional(),
     }),
-    z.strictObject({ ...scope, ref, ...rangeEdit }),
+    z.strictObject({ ...scope, ref, ...rangeEdit, verify }),
     z.strictObject({
       ...scope,
       ref,
       action: z.literal('fill'),
+      verify,
       text: z.string().max(4000),
       append: z.boolean().default(false),
     }),
@@ -137,7 +170,7 @@ export async function visitFrame(
   input: Input,
   check: () => void,
   dispatched?: () => void,
-  requireSameDocument = false,
+  options: { requireSameDocument?: boolean; signal?: AbortSignal } = {},
 ) {
   check();
   if (tab.source) throw new Error('Frame commands require a web tab.');
@@ -366,6 +399,42 @@ export async function visitFrame(
         throw new Error('Frame is offscreen or obscured. Inspect the containing page.');
       check();
     };
+    const readDocument = async (request: object) => {
+      await verifyDocument();
+      const result = await evaluate({ ...request, documentOnly: true });
+      await verifyDocument();
+      return result;
+    };
+    const probe = async (tests: z.output<typeof pageTest>[]) =>
+      z
+        .array(z.object({ matched: z.boolean(), count: z.int().nonnegative() }))
+        .length(tests.length)
+        .parse(await readDocument({ action: 'probe', tests }));
+    const wait = async (
+      plan: Pick<
+        Extract<z.output<typeof frameRead>, { action: 'outcome' }>,
+        'outcomes' | 'timeout' | 'stableMs'
+      >,
+    ) => {
+      if (!options.signal) throw new Error('A cancellable frame operation is required.');
+      const { outcome } = await waitForOutcome(
+        tab,
+        plan,
+        options.signal,
+        check,
+        undefined,
+        readDocument,
+      );
+      return outcome;
+    };
+    if (input.action === 'probe')
+      return { ...info, untrusted: { tests: await probe(input.tests) } };
+    if (input.action === 'outcome') {
+      const outcome = await wait(input);
+      if ('expect' in input && (outcome.status !== 'matched' || outcome.label !== input.expect))
+        throw new OutcomeMismatch(outcome);
+      return { ...info, outcome };
+    }
     if (input.action === 'selection') {
       await verifyDocument();
       const untrusted = await evaluate({ action: 'selection', ref: input.ref, documentOnly: true });
@@ -376,9 +445,7 @@ export async function visitFrame(
       const deadline = Date.now() + input.timeout;
       do {
         check();
-        await verifyDocument();
-        const result = z.object({ matched: z.boolean() }).parse(await evaluate(input));
-        await verifyDocument();
+        const result = z.object({ matched: z.boolean() }).parse(await readDocument(input));
         if (result.matched) return { ...info, matched: true };
         await delay(75);
       } while (Date.now() < deadline);
@@ -403,12 +470,7 @@ export async function visitFrame(
       return { ...info, untrusted };
     }
     if (input.action === 'collect' || input.action === 'paginate') {
-      const read = async (request: object) => {
-        await verifyDocument();
-        const result = await evaluate({ ...request, documentOnly: true });
-        await verifyDocument();
-        return result;
-      };
+      const read = readDocument;
       const result =
         input.action === 'collect'
           ? await collectRows(input.plan, read, input.signal)
@@ -445,9 +507,27 @@ export async function visitFrame(
             });
       return { ...result, ...info };
     }
+    const proof = input.action === 'hover' ? undefined : input.verify;
+    const outcomes = proof
+      ? [{ label: 'success', condition: proof.condition }, ...(proof.stopOn ?? [])]
+      : [];
+    const preflight = async () => {
+      if (!proof) return;
+      if (!options.signal) throw new Error('A cancellable frame operation is required.');
+      const initial = await probe(outcomes.map((item) => item.condition));
+      if (initial.some((item) => item.matched))
+        throw new Error(
+          'A frame verification condition already holds. No input sent. Inspect the frame before continuing.',
+        );
+    };
+    await preflight();
     const response = await perform(input);
-    if (requireSameDocument) await verifyDocument();
-    return response;
+    if (options.requireSameDocument || proof) await verifyDocument();
+    if (!proof) return response;
+    const outcome = await wait({ outcomes, timeout: proof.timeout, stableMs: proof.stableMs });
+    if (outcome.status !== 'matched' || outcome.label !== 'success')
+      throw new OutcomeMismatch(outcome);
+    return { ...response, verified: true, outcome };
     async function perform(
       act: z.output<typeof frameAct>,
       confirm?: () => Promise<void>,
@@ -501,6 +581,7 @@ export async function visitFrame(
           );
         await rendered();
         await verifyDocument();
+        if (!confirm) await preflight();
         const after = await bounds(point);
         if (!after.exposed || !after.focused || after.x !== before.x || after.y !== before.y)
           throw new Error('Frame focus or position changed. No input sent.');
@@ -527,6 +608,7 @@ export async function visitFrame(
           });
         await mouse('mouseMoved');
         if (act.action === 'click') {
+          if (!confirm) await preflight();
           const next = location.parse(
             await evaluate({ action: 'locate', ref: act.ref, documentOnly: true }),
           );

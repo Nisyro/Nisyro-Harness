@@ -2118,14 +2118,22 @@ app
         frameId: child.frameId,
         request,
       });
+      const frameProof = {
+        condition: { selector: 'output', text: 'Embedded draft' },
+        stopOn: [{ label: 'manual', condition: { selector: 'output', text: 'Manual review' } }],
+      };
+      const frameOutcomes = [
+        { label: 'saved', condition: frameProof.condition },
+        ...frameProof.stopOn,
+      ];
       const framePlan = {
         ...frameScope,
         programId: randomUUID(),
         steps: [
           frameStep('frameAct', { action: 'fill', ref: embeddedField.ref, text: 'Embedded draft' }),
           frameStep('frameRead', { action: 'selection', ref: embeddedField.ref }),
-          frameStep('frameAct', { action: 'click', ref: updateButton.ref }),
-          frameStep('frameRead', { action: 'wait', selector: 'output', text: 'Embedded draft' }),
+          frameStep('frameAct', { action: 'click', ref: updateButton.ref, verify: frameProof }),
+          frameStep('frameRead', { action: 'outcome', outcomes: frameOutcomes, expect: 'saved' }),
           frameStep('frameRead', { action: 'text', selector: 'output' }),
         ],
       };
@@ -2145,6 +2153,71 @@ app
         ]),
       }).parse(frameHistory);
       assert.doesNotMatch(JSON.stringify(frameHistory), /Embedded draft|hidden-frame-value/);
+      assert.match(JSON.stringify(frameHistory), /"verified":true/);
+      const checkFrame = await runBrowser('browser_frame_read', {
+        ...childScope,
+        action: 'probe',
+        tests: frameOutcomes.map((item) => item.condition),
+      });
+      z.object({
+        untrusted: z.object({
+          tests: z.tuple([
+            z.object({ matched: z.literal(true) }),
+            z.object({ matched: z.literal(false) }),
+          ]),
+        }),
+      }).parse(checkFrame);
+      const frameDecision = await runBrowser('browser_frame_read', {
+        ...childScope,
+        action: 'outcome',
+        outcomes: frameOutcomes,
+      });
+      z.object({
+        outcome: z.object({ status: z.literal('matched'), label: z.literal('saved') }),
+      }).parse(frameDecision);
+      const prevented = await runBrowser('browser_program', {
+        ...frameScope,
+        steps: [
+          frameStep('frameRead', { action: 'outcome', outcomes: frameOutcomes, expect: 'manual' }),
+          frameStep('frameAct', { action: 'click', ref: nextButton.ref }),
+        ],
+      });
+      z.object({
+        ok: z.literal(false),
+        resumeFrom: z.literal(0),
+        outcome: z.object({ label: z.literal('saved') }),
+      }).parse(prevented);
+      await assert.rejects(
+        runBrowser('browser_frame_act', {
+          ...childScope,
+          action: 'click',
+          ref: updateButton.ref,
+          verify: frameProof,
+        }),
+        /already holds/,
+      );
+      await runBrowser('browser_frame_act', {
+        ...childScope,
+        action: 'fill',
+        ref: embeddedField.ref,
+        text: 'Manual review',
+      });
+      const frameReject = await runBrowser('browser_frame_act', {
+        ...childScope,
+        action: 'click',
+        ref: updateButton.ref,
+        verify: { ...frameProof, condition: { selector: 'output', text: 'Unexpected success' } },
+      });
+      z.object({
+        verified: z.literal(false),
+        uncertainWrite: z.object({ action: z.literal('click') }),
+        outcome: z.object({ label: z.literal('manual') }),
+      }).parse(frameReject);
+      await assert.rejects(
+        runBrowser('browser_frame_act', { ...childScope, action: 'click', ref: updateButton.ref }),
+        /UNVERIFIED_WRITE_RETRY/,
+      );
+      await runBrowser('browser_inspect', frameScope);
       await runBrowser('browser_frame_act', {
         ...childScope,
         action: 'fill',
@@ -2156,11 +2229,16 @@ app
       );
       assert.match(formData, /Frame value/);
       assert.doesNotMatch(formData, /hidden-frame-value/);
-      await runBrowser('browser_frame_act', {
+      const verifiedFrame = await runBrowser('browser_frame_act', {
         ...childScope,
         action: 'click',
         ref: updateButton.ref,
+        verify: { condition: { selector: 'output', text: 'Frame value' } },
       });
+      z.object({
+        verified: z.literal(true),
+        outcome: z.object({ label: z.literal('success') }),
+      }).parse(verifiedFrame);
       await runBrowser('browser_frame_read', {
         ...childScope,
         action: 'wait',
