@@ -1,4 +1,5 @@
-type Write = { action: string; revision: number };
+type ProgramStep = { programId: string; index: number };
+type Write = { action: string; revision: number; step?: ProgramStep };
 const pending = new WeakMap<object, Write>();
 export function unverifiedWrite(tab: object) {
   const entry = pending.get(tab);
@@ -18,9 +19,9 @@ export function requireVerified(tab: object) {
         ' may already have taken effect. Use browser_inspect on this tab and check the outcome before further input.',
     );
 }
-export function beginWrite(tab: { revision: number }, action: string) {
+export function beginWrite(tab: { revision: number }, action: string, step?: ProgramStep) {
   requireVerified(tab);
-  const entry = { action, revision: tab.revision };
+  const entry = { action, revision: tab.revision, ...(step ? { step: { ...step } } : {}) };
   return {
     dispatched: () => {
       pending.set(tab, entry);

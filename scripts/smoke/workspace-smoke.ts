@@ -738,6 +738,11 @@ app
         programs: z.tuple([z.object({ nextStep: z.literal(2), status: z.literal('complete') })]),
       }).parse(progress);
       assert.doesNotMatch(JSON.stringify(progress), /staged|textbox/);
+      z.object({
+        writes: z.tuple([
+          z.object({ index: z.literal(0), action: z.literal('fill'), status: z.literal('sent') }),
+        ]),
+      }).parse(progress);
       await assert.rejects(
         runBrowser('browser_act', { action: 'click', selector: '#confirm-action', ...scope }),
         /dialog opened/,
@@ -787,6 +792,18 @@ app
         programId: interruptedPlan.programId,
       });
       assert.match(JSON.stringify(blockedProgram), /verify/);
+      z.object({
+        writes: z.tuple([
+          z.object({
+            index: z.literal(0),
+            tabId: z.literal(scope.tabId),
+            revision: z.literal(scope.revision),
+            action: z.literal('click'),
+            status: z.literal('verify'),
+          }),
+        ]),
+      }).parse(blockedProgram);
+      assert.doesNotMatch(JSON.stringify(blockedProgram), /confirm-action|unexpected edit/);
       const secondDialog = z
         .object({ untrusted: z.object({ native: z.object({ dialogId: z.uuid() }) }) })
         .parse(await runBrowser('browser_dialogs', scope)).untrusted.native;
@@ -797,6 +814,30 @@ app
         accept: false,
       });
       await runBrowser('browser_wait', { selector: 'output', text: 'discarded' });
+      await assert.rejects(
+        runBrowser('browser_program', { ...interruptedPlan, resumeFrom: 0 }),
+        /uncertain/,
+      );
+      await assert.rejects(
+        runBrowser('browser_act', { ...scope, action: 'click', selector: '#confirm-action' }),
+        /UNVERIFIED_WRITE_RETRY/,
+      );
+      const alternate = await runBrowser('browser_program', {
+        ...interruptedPlan,
+        programId: randomUUID(),
+      });
+      z.object({
+        ok: z.literal(false),
+        resumeFrom: z.literal(0),
+        error: z.string().regex(/UNVERIFIED_WRITE_RETRY/),
+      }).parse(alternate);
+      const reviewed = await runBrowser('browser_inspect', scope);
+      z.object({
+        previousWrite: z.object({
+          action: z.literal('click'),
+          step: z.object({ programId: z.literal(interruptedPlan.programId), index: z.literal(0) }),
+        }),
+      }).parse(reviewed);
       await assert.rejects(
         runBrowser('browser_program', { ...interruptedPlan, resumeFrom: 0 }),
         /uncertain/,

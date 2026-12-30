@@ -713,6 +713,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     }
     const start = Date.now();
     let started = false;
+    let write: ReturnType<typeof beginWrite> | undefined;
     const finish = track(ctx, tab, step.action, {
       programId: run.programId,
       index,
@@ -795,11 +796,13 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
               throw new Error('Expected text was absent. Inspect the page before continuing.');
           } else result = data;
         } else {
-          requireVerified(tab);
+          const attempt = beginWrite(tab, step.action, { programId: run.programId, index });
+          write = attempt;
           const goal = step.action === 'click' ? step.destination : undefined;
           const url = goal ? expectedLocation(tab, goal) : undefined;
           const dispatch = () => {
-            run.beforeInput();
+            run.beforeInput(step.action);
+            attempt.dispatched();
             started = true;
           };
           if (goal?.newTab && url && ref) {
@@ -819,8 +822,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
               crossOrigin: reviewDestination,
             };
           } else {
-            dispatch();
-            await interact(tab, { ...step, ref }, check);
+            await interact(tab, { ...step, ref }, check, undefined, dispatch);
             if (goal && url) {
               const previous = revision;
               revision = await confirmDestination(ctx, tab, previous, url, goal);
@@ -835,8 +837,9 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         if (size > 32000)
           throw new Error('Result limit exceeded. Split the remaining reads into smaller pages.');
       }
-      finish('ok');
       run.advance(revision, tab.id, step.action === 'returnToOpener');
+      write?.complete();
+      finish('ok');
       trace.push({
         index,
         action: step.action,
@@ -865,7 +868,10 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         resumeFrom: started ? undefined : index,
         remaining: input.steps.length - index - 1,
         error: error instanceof Error ? error.message : 'Program stopped',
-        next: 'Inspect the page before resuming. Do not replay completed steps.',
+        ...(started ? { writes: ctx.owner.programs.writes(run.programId) } : {}),
+        next: started
+          ? 'Outcome uncertain. Check browser_program_status and browser_tabs. Inspect the original tab before any further input. Never replay this step automatically.'
+          : 'Inspect the page before resuming. Do not replay completed steps.',
       };
     }
   }
@@ -953,7 +959,7 @@ export const browserDomain = {
     ),
     browser_program_status: command(
       'read',
-      'Read recent program IDs, status and the zero-based nextStep in this chat. Supply the same plan and resumeFrom only for checkpoint or interrupted. Never replay an uncertain write.',
+      'Read recent program IDs, status and the zero-based nextStep in this chat. Supply the same plan and resumeFrom only for checkpoint or interrupted. With programId, writes lists input attempts in dispatch order across checkpoints with original tabId, revision and step index. Sent means dispatched, not confirmed by the website. Never replay an uncertain write.',
       z.strictObject({
         ...current,
         programId: z.uuid().optional(),
@@ -961,6 +967,7 @@ export const browserDomain = {
       }),
       ({ tabId, programId, limit }, ctx) => ({
         programs: ctx.owner.programs.list(tabId, programId).slice(0, limit),
+        ...(programId ? { writes: ctx.owner.programs.writes(programId, tabId) } : {}),
       }),
     ),
     browser_history: command(

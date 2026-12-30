@@ -9,7 +9,13 @@ type Plan = {
   resumeFrom?: number;
 };
 type Binding = { tabId: string; revision: number };
-type Entry = { fingerprint: string; progress: ProgramProgress; openers: Binding[] };
+type Dispatch = Binding & { index: number; action: string; status: 'pending' | 'sent' | 'verify' };
+type Entry = {
+  fingerprint: string;
+  progress: ProgramProgress;
+  openers: Binding[];
+  writes: Dispatch[];
+};
 
 export class ProgramLedger {
   private entries = new Map<string, Entry>();
@@ -24,6 +30,11 @@ export class ProgramLedger {
       .filter((item) => (!tabId || tabId === item.tabId) && (!id || item.programId === id))
       .reverse()
       .map((item) => ({ ...item }));
+  }
+  writes(programId: string, tabId?: string) {
+    const entry = this.entries.get(programId);
+    if (!entry || (tabId && entry.progress.tabId !== tabId)) return [];
+    return entry.writes.map((item) => ({ ...item }));
   }
   clear(tabId?: string) {
     for (const [id, item] of this.entries)
@@ -58,6 +69,7 @@ export class ProgramLedger {
     const entry: Entry = {
       fingerprint,
       openers: previous?.openers.slice() ?? [],
+      writes: previous?.writes.slice() ?? [],
       progress: {
         programId,
         tabId: plan.tabId,
@@ -75,9 +87,11 @@ export class ProgramLedger {
     }
     this.live = entry;
     let dispatched = false;
+    let currentWrite: Dispatch | undefined;
     const end = (status: ProgramProgress['status']) => {
       if (this.live !== entry) return;
       signal.removeEventListener('abort', stop);
+      if (currentWrite) currentWrite.status = 'verify';
       entry.progress.status = status;
       this.live = undefined;
       this.publish();
@@ -93,8 +107,16 @@ export class ProgramLedger {
         if (!last) throw new Error('No verified opener in this program. Check browser_tabs.');
         return { ...last };
       },
-      beforeInput: () => {
+      beforeInput: (action?: string) => {
+        signal.throwIfAborted();
+        if (this.live !== entry) throw new Error('Program was discarded.');
+        if (dispatched) return;
         dispatched = true;
+        if (action) {
+          const { tabId, revision, nextStep } = entry.progress;
+          currentWrite = { tabId, revision, index: nextStep, action, status: 'pending' };
+          entry.writes.push(currentWrite);
+        }
       },
       advance: (
         revision = entry.progress.revision,
@@ -113,6 +135,8 @@ export class ProgramLedger {
         }
         entry.progress.tabId = tabId;
         entry.progress.revision = revision;
+        if (currentWrite) currentWrite.status = 'sent';
+        currentWrite = undefined;
         dispatched = false;
         entry.progress.nextStep++;
         if (entry.progress.nextStep === entry.progress.total) end('complete');
