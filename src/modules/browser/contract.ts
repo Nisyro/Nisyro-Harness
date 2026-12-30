@@ -44,7 +44,18 @@ export interface ProgramProgress {
   nextStep: number;
   status: 'running' | 'checkpoint' | 'complete' | 'interrupted' | 'verify';
 }
+export interface BrowserActivity {
+  id: number;
+  tabId: string;
+  revision: number;
+  action: string;
+  time: number;
+  durationMs: number;
+  status: 'running' | 'ok' | 'failed' | 'verify' | 'skipped';
+  step?: { programId: string; index: number; total: number };
+}
 export interface BrowserState {
+  actions?: BrowserActivity[];
   program?: ProgramProgress;
   scope: string;
   tabs: BrowserTab[];
@@ -77,6 +88,7 @@ export const browserAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('zoom'), id, zoom: z.number().min(0.25).max(3) }),
   z.object({
     type: z.enum([
+      'clearActivity',
       'duplicate',
       'select',
       'focus',

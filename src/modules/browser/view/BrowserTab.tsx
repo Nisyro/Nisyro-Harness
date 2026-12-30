@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import {
   PlusIcon,
+  QueueListIcon,
   XMarkIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -47,6 +48,7 @@ import {
   type Bookmark,
   type BrowserAction,
 } from '../contract';
+import { AgentActivity } from './AgentActivity';
 import { mountTab } from './placement';
 import { act as send, useBrowser, shortcut, failure, browserTitle } from './store';
 
@@ -101,6 +103,9 @@ function Page({
   const toggle = state.paused ? 'resume' : 'pause';
   const [draft, setDraft] = useState<string | null>(null);
   const [find, setFind] = useState<string | null>(null);
+  const [activity, setActivity] = useState(false);
+  const history = useBrowser((s) => s.preferences?.history);
+  const items = state.actions?.filter((item) => item.tabId === id) ?? [];
   const [library, setLibrary] = useState(false);
   const address = useRef<HTMLInputElement>(null);
   const saved = state.bookmarks.some((item) => item.url === tab.url);
@@ -282,6 +287,18 @@ function Page({
             {state.paused ? <PlayIcon /> : <PauseIcon />}
           </IconButton>
         )}
+        {items.length > 0 && (
+          <IconButton
+            data-activity-toggle=""
+            title={t('browser.activity_title')}
+            aria-label={t('browser.activity_title')}
+            aria-pressed={activity}
+            className={activity ? 'bg-selected text-accent' : undefined}
+            onClick={() => setActivity(!activity)}
+          >
+            <QueueListIcon />
+          </IconButton>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton title={t('browser.more')} aria-label={t('browser.more')}>
@@ -304,6 +321,10 @@ function Page({
             <DropdownMenuItem disabled={empty} onSelect={startFind}>
               <MagnifyingGlassIcon />
               {t('browser.find')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActivity(!activity)}>
+              <QueueListIcon />
+              {t('browser.activity_title')}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setLibrary(!library)}>
               <ClockIcon />
@@ -344,6 +365,14 @@ function Page({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {activity && !tab.dialog && (
+        <AgentActivity
+          items={items}
+          enabled={history !== false}
+          close={() => setActivity(false)}
+          clear={() => act({ type: 'clearActivity', id })}
+        />
+      )}
       {tab.dialog && (
         <section
           role="alertdialog"

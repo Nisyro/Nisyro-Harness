@@ -371,9 +371,14 @@ async function resolveTarget(tab: Tab, target: z.output<typeof programTarget>) {
     throw new Error(`Matched ${result.total} targets. Use browser_locate to narrow the target.`);
   return result.matches[0].ref;
 }
-function track(ctx: Context, tab: Tab, action: string) {
+function track(
+  ctx: Context,
+  tab: Tab,
+  action: string,
+  step?: { programId: string; index: number; total: number },
+) {
   if (!preferences().history) return () => {};
-  const done = ctx.owner.record(tab, action);
+  const done = ctx.owner.record(tab, action, step);
   const stop = () => done('verify');
   ctx.signal.addEventListener('abort', stop, { once: true });
   return (status: 'ok' | 'failed' | 'verify' | 'skipped') => {
@@ -424,7 +429,11 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     }
     const start = Date.now();
     let started = false;
-    const finish = track(ctx, tab, step.action);
+    const finish = track(ctx, tab, step.action, {
+      programId: run.programId,
+      index,
+      total: input.steps.length,
+    });
     try {
       check();
       let result: unknown;
@@ -582,7 +591,14 @@ export const browserDomain = {
         const tab = ctx.owner.get(input.tabId);
         guard(ctx, tab, input.revision);
         if (!tab.dialogs?.current) throw new Error('No pending page dialog.');
-        tab.dialogs.respond(input.dialogId, input.accept, true);
+        const finish = track(ctx, tab, input.accept ? 'acceptDialog' : 'dismissDialog');
+        try {
+          tab.dialogs.respond(input.dialogId, input.accept, true);
+          finish('ok');
+        } catch (error) {
+          finish('failed');
+          throw error;
+        }
         return { answered: true, tabId: tab.id };
       },
     ),
@@ -874,6 +890,8 @@ export const browserDomain = {
       }),
       async ({ observe, ...input }, ctx) => {
         const tab = checkedTab(ctx, input);
+        const visible = visibleTab(ctx, tab.id);
+        const finish = track(ctx, tab, 'scroll');
         const position = z
           .object({
             x: z.number(),
@@ -885,7 +903,13 @@ export const browserDomain = {
             atBottom: z.boolean(),
             remainingY: z.number(),
           })
-          .parse(await page(visibleTab(ctx, tab.id), { ...input, action: 'scroll' }));
+          .parse(
+            await page(visible, { ...input, action: 'scroll' }).catch((error: unknown) => {
+              finish('failed');
+              throw error;
+            }),
+          );
+        finish('ok');
         return { ...position, ...(await observed(tab, observe, ctx)) };
       },
     ),

@@ -4,6 +4,7 @@ import { t } from '../../../core/protocol/i18n';
 import {
   browserContract,
   type BrowserState,
+  type BrowserActivity,
   type BrowserAction,
   type Bookmark,
   type PreviewSource,
@@ -35,16 +36,12 @@ export class Browser {
   private partition?: Session;
   active: string | null = null;
   paused = false;
-  private readonly activityLog: {
-    tabId: string;
-    revision: number;
-    action: string;
-    time: number;
-    durationMs: number;
-    status: 'running' | 'ok' | 'failed' | 'verify' | 'skipped';
-  }[] = [];
-  record(tab: Tab, action: string) {
-    const entry: (typeof this.activityLog)[number] = {
+  private sequence = 0;
+  private activityLog: BrowserActivity[] = [];
+  record(tab: Tab, action: string, step?: BrowserActivity['step']) {
+    const entry: BrowserActivity = {
+      id: ++this.sequence,
+      step,
       tabId: tab.id,
       revision: tab.revision,
       action,
@@ -54,10 +51,12 @@ export class Browser {
     };
     this.activityLog.push(entry);
     if (this.activityLog.length > 100) this.activityLog.shift();
+    this.publish();
     return (status: 'ok' | 'failed' | 'verify' | 'skipped') => {
       if (entry.status !== 'running') return;
       entry.status = status;
       entry.durationMs = Date.now() - entry.time;
+      if (this.activityLog.includes(entry)) this.publish();
     };
   }
   history(tabId: string | undefined, limit: number) {
@@ -99,6 +98,7 @@ export class Browser {
       paused: this.paused,
       activity: this.operation?.activity,
       program: this.programs.current,
+      actions: this.history(undefined, 100),
       recent: this.recent,
       bookmarks: bookmarks(),
     };
@@ -157,6 +157,7 @@ export class Browser {
     if (url && preferences().history) this.closed = [url, ...this.closed].slice(0, 10);
     if (this.programs.current?.tabId === id) this.interrupt();
     this.programs.clear(id);
+    this.activityLog = this.activityLog.filter((item) => item.tabId !== id);
     this.tabs.delete(id);
     if (this.active === id) this.active = [...this.tabs.keys()][Math.max(0, index - 1)] ?? null;
     tab.dispose();
@@ -185,6 +186,9 @@ export class Browser {
       case 'focus':
         if (action.id !== this.active) this.select(action.id, false);
         return;
+      case 'clearActivity':
+        this.activityLog = this.activityLog.filter((item) => item.tabId !== action.id);
+        break;
       case 'pause':
         this.paused = true;
         this.interrupt();

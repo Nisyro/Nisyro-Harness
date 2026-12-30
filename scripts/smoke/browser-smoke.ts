@@ -365,6 +365,34 @@ async function run(window: BrowserWindow) {
     'Agent draft',
   );
   await capture('browser-agent');
+  await js('document.querySelector("[data-activity-toggle]").click()');
+  await wait(
+    () => js('document.querySelectorAll("[data-activity-result=ok]").length===4'),
+    'four successful agent steps',
+  );
+  const review = await js('document.querySelector("[data-browser-activity]").innerText');
+  assert.match(review, /填写/);
+  assert.match(review, /第 4\/4 步/);
+  assert.doesNotMatch(review, /Agent draft/);
+  await capture('browser-activity');
+  await js('document.querySelector("[data-activity-filter]").click()');
+  await wait(() => js('!document.querySelector("[data-activity-result]")'), 'review filter');
+  await js('document.querySelector("[data-activity-filter]").click()');
+  await wait(
+    () => js('document.querySelectorAll("[data-activity-result]").length===4'),
+    'restore action list',
+  );
+  await js('document.querySelector("[data-activity-clear]").click()');
+  await wait(async () => !(await state()).actions.length, 'clear activity');
+  await js('document.querySelector("[data-activity-close]").click()');
+  await wait(
+    () => js('!document.querySelector("[data-browser-activity]")'),
+    'dismiss agent activity',
+  );
+  assert.equal(
+    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
+    'Agent draft',
+  );
   const beforeProgress = await state();
   const targetTab = beforeProgress.active;
   const showStep = (tabId: string, index: number) =>
