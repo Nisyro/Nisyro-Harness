@@ -112,7 +112,7 @@ return await tools.nisyro({
 });
 ```
 
-Programs stop at navigation, a changed active tab, a failed assertion or an ambiguous target. The trace uses zero-based step indices. A step marked verify may have changed the page. Check the current state before deciding whether to resume. A version change requires a new plan covering only the remaining work. For uploads, use browser_upload separately with the tabId, revision and ref of a visible top-level file input. The user selects files in the desktop picker. A cancelled selection ends the attempt. The page may send selected files immediately. Never submit again without checking.
+Programs stop at unexpected navigation, an unexpected active tab, a failed assertion or an ambiguous target. The trace uses zero-based step indices. A step marked verify may have changed the page. Check the current state before deciding whether to resume. A version change requires a new plan covering only the remaining work. For uploads, use browser_upload separately with the tabId, revision and ref of a visible top-level file input. The user selects files in the desktop picker. A cancelled selection ends the attempt. The page may send selected files immediately. Never submit again without checking.
 
 Use browser_frames to list visible frames. A frame marked accessible can be passed as within to browser_locate or browser_inspect. For a frame marked inaccessible, ask the user to complete that portion of the task in the visible tab.
 
@@ -122,7 +122,7 @@ Use browser_history for recent interactions in this chat when history is enabled
 
 ## Checkpoint a long task
 
-Keep a stable UUID as programId when you may need to retry. With stepBudget smaller than the remaining plan, the browser stops between steps and returns complete false with a resumeFrom index. Inspect the resulting state before continuing. Send the same tabId, revision, programId and complete steps array with the returned resumeFrom. The browser skips completed steps. A checkpoint does not store your input text or page results.
+Keep a stable UUID as programId when you may need to retry. With stepBudget smaller than the remaining plan, the browser stops between steps and returns complete false with a resumeFrom index. Inspect the resulting state before continuing. Send the checkpoint tabId and revision, original programId and complete steps array with the returned resumeFrom. The browser skips completed steps. A checkpoint does not store your input text or page results.
 
 Use browser_program_status after a timeout or pause. A checkpoint or interrupted program can resume at nextStep if the tab and page revision still match. A verify result means a write may have happened. Read back the actual outcome and make a new plan for unfinished work only. A complete program must not be replayed. The most recent 100 entries live in memory for this chat and expire when the tab closes. Each invocation can run for up to two minutes.
 
@@ -357,7 +357,7 @@ Read resultX and resultY separately. A boundary means no further movement in tha
 
 ## Follow a known same-site link during a program
 
-For one expected navigation in the current tab, supply destination on the click. Inspect the link first. Use an exact absolute URL on the current origin including the query and fragment, plus a unique visible destination selector. Optional text checks that marker. Only use this for a known workflow. Inspect unfamiliar or cross-origin pages separately. Avoid private URL parameters. A new tab, extra navigation, different URL or missing marker stops the plan. Do not replay the click. Check browser_tabs, browser_program_status and the current page.
+For one expected navigation in the current tab, supply destination on the click. Inspect the link first. Use an exact absolute URL on the current origin including the query and fragment, plus a unique visible destination selector. Optional text checks that marker. Only use this for a known workflow. Inspect unfamiliar or cross-origin pages separately. Avoid private URL parameters. An unexpected new tab, extra navigation, different URL or missing marker stops the plan. Do not replay the click. Check browser_tabs, browser_program_status and the current page.
 
 ```js
 const start = await tools.nisyro({ command: 'browser_inspect', input: { limit: 10 } });
@@ -375,3 +375,29 @@ return await tools.nisyro({ command: 'browser_program', input: { tabId, revision
 ```
 
 The click trace records previousRevision and revision. Resolve fresh targets on each page. Resume with the latest confirmed revision from the checkpoint, the same programId and all original steps. A navigation without destination still stops the program. Use a require step before a mandatory navigation. A false when condition skips the entire click including its destination check. A click with an uncertain outcome cannot be resumed automatically.
+
+## Continue on a link that opens a new tab
+
+For a visible link with an explicit target of _blank, inspect the href before clicking. Include destination.newTab and the exact absolute HTTP(S) URL. Only the popup created by the current tab can be followed. A user-selected tab, an extra popup, a redirect to another URL or an unconfirmed page stops the program. Do not open the link a second time. Check browser_tabs and browser_program_status. Leave existing tabs intact.
+
+```js
+const start = await tools.nisyro({ command: 'browser_inspect', input: { limit: 20 } });
+if (start.isError) return start.error;
+const { tabId, revision } = start.data;
+const steps = [
+  {
+    action: 'click',
+    target: { role: 'link', name: 'Open details' },
+    destination: {
+      newTab: true,
+      url: 'https://example.org/details',
+      selector: 'h1',
+      text: 'Details',
+    },
+  },
+  { action: 'read', target: { selector: 'main' } },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
+A confirmed click records previousTabId and the new tabId in the trace. For a change of origin the program checkpoints before any remaining steps and suppresses the final observation. Inspect the new page, check its origin against the user request and get any required authorization before resuming. Use the new tabId and revision, original steps and programId, and the exact resumeFrom. A final click with no steps left completes without an extra observation. The original page remains open.

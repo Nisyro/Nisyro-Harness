@@ -362,6 +362,15 @@ app
         );
         return;
       }
+      if (request.url === '/links') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<a id="same" href="/detail?item=7" target="_blank">Same</a>
+        <a id="other" href="http://localhost:${request.headers.host?.split(':').at(-1)}/detail?item=7" target="_blank">Other</a>
+        <a id="swap" href="/detail?item=7" target="_blank" onmouseenter="this.href='/journey'">Change</a>
+        <a id="wrong" href="/detail?item=7" target="_blank" onclick="event.preventDefault();window.open('/journey')">Wrong</a>
+        <a id="none" href="/detail?item=7" target="_blank" onclick="event.preventDefault()">No popup</a>`);
+        return;
+      }
       if (request.url === '/pages-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<main></main><button id="next">Next page</button><button id="stuck">No change</button><button id="switch">More</button><button id="leave">Leave</button><output></output><script>
@@ -1427,6 +1436,119 @@ app
               : detail,
           );
           await runBrowser('browser_tab', { tabId: start.tabId, action: 'close' });
+        }
+      }
+      {
+        const scope = z.object({ tabId: z.uuid(), revision: z.number() });
+        const detail = new URL('/detail?item=7', url);
+        for (const kind of ['same', 'other', 'swap', 'wrong', 'none']) {
+          const source = z
+            .object({ tabId: z.uuid() })
+            .parse(await runBrowser('browser_open', { url: new URL('/links', url).href }));
+          const place = async (id: string) =>
+            browserModule.ipc!.call('placement', {
+              id,
+              lease: randomUUID(),
+              bounds: { x: 0, y: 0, width: 720, height: 500 },
+            });
+          await place(source.tabId);
+          await runBrowser('browser_wait', { ...source, selector: '#same' });
+          const origin = scope.parse(await runBrowser('browser_inspect', source));
+          const expected = new URL(detail.href);
+          if (kind === 'other') expected.hostname = 'localhost';
+          const plan = {
+            ...origin,
+            programId: randomUUID(),
+            steps: [
+              {
+                action: 'click',
+                target: { selector: '#' + kind },
+                destination: {
+                  newTab: true,
+                  url: expected.href,
+                  selector: 'main h1',
+                  text: 'Item seven',
+                  timeout: kind === 'none' ? 600 : 3500,
+                },
+              },
+              { action: 'read', target: { selector: 'h1' } },
+            ],
+            observe: { kind: 'text' },
+          };
+          const current = async () =>
+            z
+              .object({ active: z.uuid(), tabs: z.array(z.object({ id: z.uuid() })) })
+              .parse(await browserModule.ipc!.call('state', session));
+          const before = await current();
+          const work = runBrowser('browser_program', plan);
+          const attach = async () => {
+            for (let i = 0; i < 100; i++) {
+              const now = await current();
+              if (now.active !== source.tabId) {
+                await place(now.active);
+                return;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 25));
+            }
+          };
+          const [result] = await Promise.all([
+            work,
+            kind === 'same' || kind === 'other' ? attach() : Promise.resolve(),
+          ]);
+          const after = await current();
+          const saved = await runBrowser('browser_program_status', { programId: plan.programId });
+          const status = z
+            .object({
+              programs: z.tuple([scope.extend({ status: z.string(), nextStep: z.number() })]),
+            })
+            .parse(saved).programs[0];
+          if (kind === 'same' || kind === 'other') {
+            assert.equal(
+              z.object({ ok: z.boolean() }).parse(result).ok,
+              true,
+              JSON.stringify(result),
+            );
+            const child = scope.parse(result);
+            assert.notEqual(child.tabId, origin.tabId);
+            assert.equal(after.active, child.tabId);
+            assert.equal(after.tabs.length, before.tabs.length + 1);
+            assert.equal(status.tabId, child.tabId);
+            assert.equal(status.revision, child.revision);
+            assert.equal(status.status, kind === 'other' ? 'checkpoint' : 'complete');
+            assert.match(JSON.stringify(result), /previousTabId/);
+            if (kind === 'other') {
+              z.object({
+                complete: z.literal(false),
+                reason: z.literal('cross-origin'),
+                resumeFrom: z.literal(1),
+              }).parse(result);
+              assert.doesNotMatch(JSON.stringify(result), /Item seven|observation/);
+              await assert.rejects(
+                runBrowser('browser_inspect', { ...child, revision: child.revision + 1 }),
+                /revision/i,
+              );
+              const inspected = scope.parse(await runBrowser('browser_inspect', child));
+              const resumed = await runBrowser('browser_program', {
+                ...plan,
+                ...inspected,
+                resumeFrom: 1,
+              });
+              assert.match(JSON.stringify(resumed), /Item seven/);
+              z.object({ complete: z.literal(true) }).parse(resumed);
+            } else assert.match(JSON.stringify(result), /Item seven/);
+          } else {
+            z.object({ ok: z.literal(false), stoppedAt: z.literal(0) }).parse(result);
+            assert.equal(
+              status.status,
+              kind === 'swap' ? 'interrupted' : 'verify',
+              JSON.stringify(result),
+            );
+            assert.equal(status.nextStep, 0);
+            assert.equal(after.tabs.length, before.tabs.length + (kind === 'wrong' ? 1 : 0));
+          }
+          if (after.active !== source.tabId)
+            await runBrowser('browser_tab', { tabId: after.active, action: 'close' });
+          await runBrowser('browser_tab', { ...source, action: 'close' });
         }
       }
       {

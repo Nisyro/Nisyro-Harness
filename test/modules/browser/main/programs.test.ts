@@ -57,3 +57,22 @@ it('binds a checkpoint to the verified destination without changing the plan ide
   continued.advance();
   expect(ledger.list()[0]).toMatchObject({ nextStep: 2, revision: 3, status: 'complete' });
 });
+
+it('moves the checkpoint to the verified child and rejects any other tab even at the same revision', () => {
+  const ledger = new ProgramLedger(() => {});
+  const signal = new AbortController().signal;
+  const child = crypto.randomUUID();
+  const run = ledger.start(plan, signal);
+  run.beforeInput();
+  run.advance(plan.revision, child);
+  run.checkpoint();
+  const resume = { ...plan, resumeFrom: 1 };
+  expect(() => ledger.start(resume, signal)).toThrow(/tab/);
+  expect(() => ledger.start({ ...resume, tabId: crypto.randomUUID() }, signal)).toThrow(/tab/);
+  ledger.clear(plan.tabId);
+  expect(ledger.list(child)[0]).toMatchObject({ tabId: child, nextStep: 1, status: 'checkpoint' });
+  ledger.start({ ...resume, tabId: child }, signal).advance();
+  expect(ledger.list(child)[0]?.status).toBe('complete');
+  ledger.clear(child);
+  expect(ledger.list()).toEqual([]);
+});

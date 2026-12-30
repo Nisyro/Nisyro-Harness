@@ -75,6 +75,17 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         target: { role: 'button', name: 'Save' },
         padding: 0,
       },
+      {
+        action: 'click',
+        target: { role: 'link', name: 'Open details' },
+        destination: {
+          newTab: true,
+          url: new URL('/second', url).href,
+          selector: 'h2',
+          text: 'Project notes',
+        },
+      },
+      { action: 'read', target: { selector: 'body > p:last-of-type' } },
     ],
   });
   const call = `const call = async(command,input={})=>{const result=await tools.nisyro({command,input});if(result.isError)throw new Error(JSON.stringify(result.error));return result.data};`;
@@ -123,6 +134,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         lastResult.includes(id) &&
         lastResult.includes('previousRevision') &&
         lastResult.includes('confirmed') &&
+        lastResult.includes('previousTabId') &&
+        lastResult.includes('/second') &&
         lastResult.includes('Draft field') &&
         lastResult.includes('Save control') &&
         !lastResult.includes('data:image/') &&
@@ -213,7 +226,10 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
     );
     const ask = {
       sessionId,
-      text: 'Open and inspect ' + url + ' and save Agent draft as the topic using the nisyro tool.',
+      text:
+        'Open and inspect ' +
+        url +
+        ' and save Agent draft as the topic, then open the details link and read its route using the nisyro tool.',
       attachments: [],
       comments: [],
       context: [],

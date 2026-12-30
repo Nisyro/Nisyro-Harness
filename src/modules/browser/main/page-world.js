@@ -1019,6 +1019,20 @@ export default function pageAction(input, nonce) {
     if (field && sensitive(field))
       throw Error('Ask the user to take over sensitive fields and file selection.');
   }
+  if (input.action === 'verifyPopupLink') {
+    const link = target();
+    if (
+      link.localName !== 'a' ||
+      !visible(link) ||
+      link.target?.toLowerCase() !== '_blank' ||
+      link.hasAttribute('download') ||
+      link.href !== input.url
+    )
+      throw Error(
+        'Expected a visible new-tab link with the exact destination. Inspect the link again.',
+      );
+    return true;
+  }
   if (input.action === 'verifyFocus') {
     const el = target();
     ensureOrdinaryField(el);

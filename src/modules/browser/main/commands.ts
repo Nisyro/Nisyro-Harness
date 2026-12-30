@@ -328,6 +328,7 @@ const scrollPosition = z.object({
   height: z.number(),
 });
 const destination = z.strictObject({
+  newTab: z.boolean().optional(),
   url: z
     .string()
     .max(8192)
@@ -517,7 +518,12 @@ async function probePage(tab: Tab, tests: z.output<typeof pageTest>[]) {
 function expectedLocation(tab: Tab, goal: z.output<typeof destination>) {
   const source = webUrl(tab.contents.getURL());
   const url = webUrl(goal.url);
-  if (tab.source || !source || !url || new URL(source).origin !== new URL(url).origin)
+  if (
+    tab.source ||
+    !source ||
+    !url ||
+    (!goal.newTab && new URL(source).origin !== new URL(url).origin)
+  )
     throw new Error(
       'Expected navigation requires a same-origin web destination. Inspect the target first.',
     );
@@ -563,8 +569,54 @@ async function confirmDestination(
   }
   throw new Error('Navigation was not confirmed. Inspect before repeating a click.');
 }
+async function followPopup(
+  ctx: Context,
+  opener: Tab,
+  ref: string,
+  url: string,
+  goal: z.output<typeof destination>,
+  check: () => void,
+  dispatch: () => void,
+) {
+  const verify = async () => {
+    check();
+    await page(opener, { action: 'verifyPopupLink', ref, url });
+    check();
+  };
+  await verify();
+  const watcher = ctx.owner.watchPopup(opener, url);
+  const original = opener.revision;
+  const crossOrigin = new URL(opener.contents.getURL()).origin !== new URL(url).origin;
+  try {
+    await interact(opener, { action: 'click', ref }, check, async () => {
+      await verify();
+      if (watcher.current())
+        throw new Error('A tab opened before the click. Inspect browser_tabs.');
+      dispatch();
+    });
+    const until = Date.now() + goal.timeout;
+    while (Date.now() < until) {
+      ctx.check();
+      const child = watcher.current();
+      if (opener.revision !== original)
+        throw new Error('The opener navigated. Inspect browser_tabs.');
+      if (child && child.attached) {
+        const timeout = until - Date.now();
+        if (timeout <= 150) break;
+        const revision = await confirmDestination(ctx, child, 0, url, { ...goal, timeout });
+        if (watcher.current() !== child || opener.revision !== original)
+          throw new Error('Popup changed during verification.');
+        return { child, revision, crossOrigin };
+      }
+      await delay(60, undefined, { signal: ctx.signal });
+    }
+    throw new Error('New tab was not confirmed. Inspect browser_tabs before retrying.');
+  } finally {
+    watcher.dispose();
+  }
+}
 async function runProgram(input: z.output<typeof program>, ctx: Context) {
-  const tab = checkedTab(ctx, input);
+  let tab = checkedTab(ctx, input);
   let revision = input.revision;
   const check = () => guard(ctx, tab, revision);
   check();
@@ -588,19 +640,26 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     untrusted?: unknown;
   }[] = [];
   let size = 0;
+  let reviewDestination = false;
   for (const [index, step] of input.steps.entries()) {
     if (index < run.from) continue;
-    if (index >= run.from + input.stepBudget) {
+    if (reviewDestination || index >= run.from + input.stepBudget) {
       run.checkpoint();
       return {
         ok: true,
         complete: false,
+        ...(reviewDestination
+          ? {
+              reason: 'cross-origin',
+              next: 'Inspect the new tab and verify its origin before resuming.',
+            }
+          : {}),
         programId: run.programId,
         resumeFrom: index,
         tabId: tab.id,
         revision: tab.revision,
         trace,
-        ...(await observe()),
+        ...(reviewDestination ? attachments() : await observe()),
       };
     }
     const start = Date.now();
@@ -674,13 +733,34 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         } else {
           const goal = step.action === 'click' ? step.destination : undefined;
           const url = goal ? expectedLocation(tab, goal) : undefined;
-          run.beforeInput();
-          started = true;
-          await interact(tab, { ...step, ref }, check);
-          if (goal && url) {
-            const previous = revision;
-            revision = await confirmDestination(ctx, tab, previous, url, goal);
-            result = { navigation: 'confirmed', previousRevision: previous, revision };
+          const dispatch = () => {
+            run.beforeInput();
+            started = true;
+          };
+          if (goal?.newTab && url && ref) {
+            const previousTabId = tab.id;
+            const previousRevision = revision;
+            const popup = await followPopup(ctx, tab, ref, url, goal, check, dispatch);
+            tab = popup.child;
+            revision = popup.revision;
+            reviewDestination = popup.crossOrigin;
+            result = {
+              navigation: 'confirmed',
+              previousTabId,
+              previousRevision,
+              tabId: tab.id,
+              revision,
+              newTab: true,
+              crossOrigin: reviewDestination,
+            };
+          } else {
+            dispatch();
+            await interact(tab, { ...step, ref }, check);
+            if (goal && url) {
+              const previous = revision;
+              revision = await confirmDestination(ctx, tab, previous, url, goal);
+              result = { navigation: 'confirmed', previousRevision: previous, revision };
+            }
           }
         }
       }
@@ -691,7 +771,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           throw new Error('Result limit exceeded. Split the remaining reads into smaller pages.');
       }
       finish('ok');
-      run.advance(revision);
+      run.advance(revision, tab.id);
       trace.push({
         index,
         action: step.action,
@@ -731,7 +811,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     tabId: tab.id,
     revision: tab.revision,
     trace,
-    ...(await observe()),
+    ...(reviewDestination ? attachments() : await observe()),
   };
 }
 async function compareTabs(input: z.output<typeof comparison>, ctx: Context) {
@@ -869,7 +949,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps on one visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. Use the new revision for resume. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes.',
+      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes.',
       program,
       runProgram,
       120000,
@@ -1032,9 +1112,9 @@ export const browserDomain = {
     ),
     browser_inspect: command(
       'read',
-      'List visible controls, links and headings with opaque refs and states. Filter by accessible name text or CSS selector. Results may be paginated.',
+      'List visible controls, links and headings with opaque refs and states. Filter by accessible name text or CSS selector. Pass a checkpoint revision to reject stale inspection. Results may be paginated.',
       z.strictObject({
-        ...current,
+        ...versioned,
         selector: selector.optional(),
         text: text.optional(),
         within: ref.optional(),
@@ -1044,8 +1124,12 @@ export const browserDomain = {
         limit: z.int().min(1).max(150).default(60),
       }),
       async (input, ctx) => {
-        const tab = ctx.tab(input.tabId);
-        return { ...summary(tab), untrusted: await page(tab, { ...input, action: 'inspect' }) };
+        const tab = checkedTab(ctx, input);
+        const revision = tab.revision;
+        const untrusted = await page(tab, { ...input, action: 'inspect' });
+        if (tab.revision !== revision || ctx.owner.tabs.get(tab.id) !== tab)
+          throw new Error('Page changed during inspection. Inspect the destination again.');
+        return { ...summary(tab), untrusted };
       },
     ),
     browser_locate: command(

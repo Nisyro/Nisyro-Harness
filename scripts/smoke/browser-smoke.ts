@@ -396,6 +396,14 @@ async function run(window: BrowserWindow) {
   await call('update', { ...prefs, internal: true });
   await exerciseAgent(window, scope, url + '/agent');
   await wait(
+    () => view()?.webContents.getURL() === new URL('/second', url).href,
+    'program followed the new workbench tab',
+  );
+  const follow = await state();
+  assert.equal(follow.tabs.length, 3);
+  assert.ok(follow.active);
+  await action({ type: 'close', id: follow.active });
+  await wait(
     async () =>
       view()?.webContents.getURL() === url + '/agent#saved' &&
       (await js('!!document.querySelector("[data-slot=prompt-input-toolbar]")')),
@@ -409,12 +417,12 @@ async function run(window: BrowserWindow) {
   await capture('browser-agent');
   await js('document.querySelector("[data-activity-toggle]").click()');
   await wait(
-    () => js('document.querySelectorAll("[data-activity-result=ok]").length===6'),
-    'six successful agent steps',
+    () => js('document.querySelectorAll("[data-activity-result=ok]").length===7'),
+    'seven successful source tab steps',
   );
   const review = await js('document.querySelector("[data-browser-activity]").innerText');
   assert.match(review, /填写/);
-  assert.match(review, /第 6\/6 步/);
+  assert.match(review, /第 7\/8 步/);
   assert.equal(review.match(/截图/g)?.length, 2);
   assert.match(review, /读取内容/);
   assert.match(review, /等待页面/);
@@ -425,7 +433,7 @@ async function run(window: BrowserWindow) {
   await wait(() => js('!document.querySelector("[data-activity-result]")'), 'review filter');
   await js('document.querySelector("[data-activity-filter]").click()');
   await wait(
-    () => js('document.querySelectorAll("[data-activity-result]").length===6'),
+    () => js('document.querySelectorAll("[data-activity-result]").length===7'),
     'restore action list',
   );
   await js('document.querySelector("[data-activity-clear]").click()');

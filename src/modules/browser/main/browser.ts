@@ -117,6 +117,35 @@ export class Browser {
     if (!tab) throw new Error(t('browser.missing'));
     return tab;
   }
+  private popupListener?: (opener: Tab, child: Tab, url: string) => void;
+  watchPopup(opener: Tab, expected: string) {
+    if (this.popupListener) throw new Error('Another popup is pending.');
+    if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
+    const known = new Set(this.tabs.keys());
+    let child: Tab | undefined;
+    let mismatch = false;
+    const listen = (parent: Tab, created: Tab, url: string) => {
+      if (parent !== opener || url !== expected || child) mismatch = true;
+      else child = created;
+    };
+    this.popupListener = listen;
+    return {
+      current: () => {
+        if (
+          mismatch ||
+          this.tabs.get(opener.id) !== opener ||
+          this.active !== (child ?? opener).id ||
+          (child && this.tabs.get(child.id) !== child) ||
+          [...this.tabs.keys()].some((id) => !known.has(id) && id !== child?.id)
+        )
+          throw new Error('Unexpected tab change. Inspect browser_tabs before proceeding.');
+        return child;
+      },
+      dispose: () => {
+        if (this.popupListener === listen) this.popupListener = undefined;
+      },
+    };
+  }
   create(source?: PreviewSource, aside = false) {
     if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
     const tab = new Tab({
@@ -138,6 +167,7 @@ export class Browser {
           return;
         }
         const child = this.create();
+        this.popupListener?.(tab, child, url);
         void child.load(url);
       },
     });
