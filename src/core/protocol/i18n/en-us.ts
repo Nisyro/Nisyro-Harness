@@ -66,6 +66,7 @@ export const messages: Record<string, string> = {
   'browser.activity_verify': 'Verify',
   'browser.activity_unknown': 'Action',
   'browser.activity_click': 'Click',
+  'browser.activity_screenshot': 'Screenshot',
   'browser.activity_doubleClick': 'Double-click',
   'browser.activity_hover': 'Hover',
   'browser.activity_drag': 'Drag',

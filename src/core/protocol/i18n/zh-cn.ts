@@ -61,6 +61,7 @@ export const messages: Record<string, string> = {
   'browser.activity_verify': '待核实',
   'browser.activity_unknown': '操作',
   'browser.activity_click': '点击',
+  'browser.activity_screenshot': '截图',
   'browser.activity_doubleClick': '双击',
   'browser.activity_hover': '悬停',
   'browser.activity_drag': '拖动',

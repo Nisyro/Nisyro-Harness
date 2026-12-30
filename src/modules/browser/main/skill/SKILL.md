@@ -322,3 +322,29 @@ return await tools.nisyro({
 ```
 
 The pages array gives each page's offset and added row count in untrusted.rows. Use the source total to check coverage. Check the current page if the next control is missing, changed or disabled. On a repeated page, key conflict or unconfirmed transition, stop and inspect. Never assume partial data covers all records. At a page limit the current page has already been collected. A navigation result only includes rows from the old document. Inspect the destination and get a new revision before continuing.
+
+## Visual evidence during a program
+
+Use a screenshot step with a short label to check an interface that text cannot describe. Omit target for a viewport or scope it to a visible control. Include at most four screenshots per plan counting a final screenshot observation. Keep private data outside the capture. Wait for the desired state before taking each image.
+
+```js
+const page = await tools.nisyro({ command: 'browser_inspect', input: { limit: 10 } });
+if (page.isError) return page.error;
+const { tabId, revision } = page.data;
+const target = { selector: '#chart' };
+return await tools.nisyro({
+  command: 'browser_program',
+  input: {
+    tabId,
+    revision,
+    steps: [
+      { action: 'screenshot', label: 'Original chart', target, padding: 0 },
+      { action: 'click', target: { role: 'button', name: 'Weekly' } },
+      { action: 'wait', condition: { selector: '#chart', text: 'Weekly' } },
+      { action: 'screenshot', label: 'Weekly chart', target, padding: 0 },
+    ],
+  },
+});
+```
+
+Read each successful screenshot step's untrusted.label, page, pixels and optional clip. Page numbers start at one within each result, including after a checkpoint. A final observation comes last. A failed step can still return earlier images. Check ok and complete before drawing conclusions. If images were omitted, use text, form or rows for evidence and report the visual limitation. Never replay an input just to recreate a screenshot.

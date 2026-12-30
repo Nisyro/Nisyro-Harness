@@ -39,6 +39,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
   const vision = process.env.NISYRO_SMOKE_TEXT_ONLY !== '1';
   let media: string[] = [];
   let omitted = false;
+  let programMedia: string[] = [];
+  let programOmitted = false;
   let calls = 0;
   let receivedPage = false;
   let completed = false;
@@ -54,12 +56,24 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         append: true,
       },
       {
+        action: 'screenshot',
+        label: 'Draft field',
+        target: { selector: '#name' },
+        padding: 0,
+      },
+      {
         action: 'click',
         target: { role: 'button', name: 'Save' },
         when: { role: 'button', name: 'Save', state: 'enabled', count: 1 },
       },
       { action: 'wait', condition: { selector: 'output', text: 'Agent draft' } },
       { action: 'read', target: { selector: 'output' } },
+      {
+        action: 'screenshot',
+        label: 'Save control',
+        target: { role: 'button', name: 'Save' },
+        padding: 0,
+      },
     ],
   });
   const call = `const call = async(command,input={})=>{const result=await tools.nisyro({command,input});if(result.isError)throw new Error(JSON.stringify(result.error));return result.data};`;
@@ -95,6 +109,10 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         media = receivedImages(input.messages);
         omitted = lastResult.includes('Images omitted');
       }
+      if (usesTools && calls === turns.length) {
+        programMedia = receivedImages(input.messages).slice(-2);
+        programOmitted = lastResult.includes('Images omitted');
+      }
       const issue = usesTools && calls < turns.length;
       const code = turns[calls];
       if (
@@ -102,6 +120,9 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         calls === turns.length &&
         lastResult.includes('Agent draft') &&
         lastResult.includes(id) &&
+        lastResult.includes('Draft field') &&
+        lastResult.includes('Save control') &&
+        !lastResult.includes('data:image/') &&
         lastResult.includes('complete')
       )
         completed = true;
@@ -233,6 +254,12 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       }),
     );
     assert.ok(completed, lastResult.slice(0, 1000));
+    assert.deepEqual(
+      programMedia.map((item) => item.split(' ')[0]),
+      vision ? ['blue', 'red'] : [],
+      JSON.stringify({ programMedia, lastResult: lastResult.slice(-800) }),
+    );
+    assert.equal(programOmitted, !vision);
     assert.match(reply.content, /Verified page content/);
     assert.equal(omitted, !vision, JSON.stringify({ vision, media, omitted }));
     assert.deepEqual(

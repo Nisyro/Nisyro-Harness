@@ -14,6 +14,7 @@ import type { BrowserActivity } from '../contract';
 
 const labels: Record<string, string> = {
   click: 'browser.activity_click',
+  screenshot: 'browser.activity_screenshot',
   doubleClick: 'browser.activity_doubleClick',
   hover: 'browser.activity_hover',
   drag: 'browser.activity_drag',

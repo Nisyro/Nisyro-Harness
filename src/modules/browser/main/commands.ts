@@ -228,7 +228,10 @@ async function observed(tab: Tab, observe: z.output<typeof observation> | undefi
     ctx.check();
     if (ctx.owner.tabs.get(tab.id) !== tab) throw new Error('Tab closed during observation.');
     if (observe.kind === 'screenshot') {
-      const shot = await screenshot(visibleTab(ctx, tab.id));
+      const revision = tab.revision;
+      const shot = await screenshot(visibleTab(ctx, tab.id), { selector: observe.selector });
+      if (tab.revision !== revision || !tab.attached)
+        throw new Error('Page changed while capturing. Inspect again.');
       return { ...shot, observation: { ok: true, tabId: tab.id, revision: tab.revision } };
     }
     const revision = tab.revision;
@@ -303,6 +306,13 @@ const programTarget = z.union([
   z.strictObject({ selector, ...scopedTarget }),
 ]);
 const programStep = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('screenshot'),
+    label: z.string().trim().min(1).max(80),
+    target: programTarget.optional(),
+    padding: z.int().min(0).max(300).optional(),
+    when,
+  }),
   z.strictObject({ action: z.literal('require'), condition: pageTest, when }),
   z.strictObject({
     action: z.literal('scroll'),
@@ -365,15 +375,23 @@ const programStep = z.discriminatedUnion('action', [
   }),
   z.strictObject({ when, action: z.literal('press'), key, shift: z.boolean().optional() }),
 ]);
-const program = z.strictObject({
-  programId: z.uuid().optional(),
-  resumeFrom: z.int().min(0).max(24).optional(),
-  stepBudget: z.int().min(1).max(25).default(25),
-  tabId: z.uuid(),
-  revision: z.int().nonnegative(),
-  steps: z.array(programStep).min(1).max(25),
-  observe: observation.optional(),
-});
+const program = z
+  .strictObject({
+    programId: z.uuid().optional(),
+    resumeFrom: z.int().min(0).max(24).optional(),
+    stepBudget: z.int().min(1).max(25).default(25),
+    tabId: z.uuid(),
+    revision: z.int().nonnegative(),
+    steps: z.array(programStep).min(1).max(25),
+    observe: observation.optional(),
+  })
+  .refine(
+    (input) =>
+      input.steps.filter((step) => step.action === 'screenshot').length +
+        (input.observe?.kind === 'screenshot' ? 1 : 0) <=
+      4,
+    'Use at most four screenshots including the final observation.',
+  );
 function guard(ctx: Context, tab: Tab, revision: number) {
   ctx.check();
   if (ctx.owner.active !== tab.id || !tab.attached || ctx.owner.tabs.get(tab.id) !== tab)
@@ -463,6 +481,17 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
   const check = () => guard(ctx, tab, input.revision);
   check();
   const run = ctx.owner.programs.start(input, ctx.signal);
+  const images: { page: number; dataUrl: string }[] = [];
+  const attachments = () => (images.length ? { pageImages: images.length, images } : {});
+  const observe = async () => {
+    const result = await observed(tab, input.observe, ctx);
+    if ('images' in result && result.images) {
+      const { images: final, ...metadata } = result;
+      for (const image of final) images.push({ ...image, page: images.length + 1 });
+      return { ...metadata, ...attachments() };
+    }
+    return { ...result, ...attachments() };
+  };
   const trace: {
     index: number;
     action: string;
@@ -483,7 +512,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         tabId: tab.id,
         revision: tab.revision,
         trace,
-        ...(await observed(tab, input.observe, ctx)),
+        ...(await observe()),
       };
     }
     const start = Date.now();
@@ -517,6 +546,15 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         if (!test?.matched)
           throw new Error('Required page condition was not met. Inspect before proceeding.');
         result = test;
+      } else if (step.action === 'screenshot') {
+        const ref = step.target ? await resolveTarget(tab, step.target, ctx, check) : undefined;
+        check();
+        const shot = await screenshot(tab, { ref, padding: step.padding });
+        check();
+        const image = shot.images[0];
+        if (!image) throw new Error('No screenshot available.');
+        images.push({ ...image, page: images.length + 1 });
+        result = { label: step.label, page: images.length, pixels: shot.pixels, clip: shot.clip };
       } else if (step.action === 'inspect') result = await page(tab, step);
       else if (step.action === 'form' || step.action === 'scroll') {
         const ref = step.target ? await resolveTarget(tab, step.target, ctx, check) : undefined;
@@ -581,6 +619,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         tabId: tab.id,
         revision: tab.revision,
         trace,
+        ...attachments(),
         stoppedAt: index,
         programId: run.programId,
         resumeFrom: started ? undefined : index,
@@ -597,7 +636,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     tabId: tab.id,
     revision: tab.revision,
     trace,
-    ...(await observed(tab, input.observe, ctx)),
+    ...(await observe()),
   };
 }
 async function compareTabs(input: z.output<typeof comparison>, ctx: Context) {
@@ -735,7 +774,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps on one visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. Stops at first failure or navigation and returns a per-step trace. Never replay completed writes.',
+      'Run up to 25 sequential steps on one visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. Stops at first failure or navigation and returns a per-step trace. Never replay completed writes.',
       program,
       runProgram,
       120000,

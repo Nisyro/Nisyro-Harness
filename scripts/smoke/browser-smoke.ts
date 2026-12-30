@@ -409,19 +409,23 @@ async function run(window: BrowserWindow) {
   await capture('browser-agent');
   await js('document.querySelector("[data-activity-toggle]").click()');
   await wait(
-    () => js('document.querySelectorAll("[data-activity-result=ok]").length===4'),
-    'four successful agent steps',
+    () => js('document.querySelectorAll("[data-activity-result=ok]").length===6'),
+    'six successful agent steps',
   );
   const review = await js('document.querySelector("[data-browser-activity]").innerText');
   assert.match(review, /填写/);
-  assert.match(review, /第 4\/4 步/);
+  assert.match(review, /第 6\/6 步/);
+  assert.equal(review.match(/截图/g)?.length, 2);
+  assert.match(review, /读取内容/);
+  assert.match(review, /等待页面/);
+  assert.match(review, /点击/);
   assert.doesNotMatch(review, /Agent draft/);
   await capture('browser-activity');
   await js('document.querySelector("[data-activity-filter]").click()');
   await wait(() => js('!document.querySelector("[data-activity-result]")'), 'review filter');
   await js('document.querySelector("[data-activity-filter]").click()');
   await wait(
-    () => js('document.querySelectorAll("[data-activity-result]").length===4'),
+    () => js('document.querySelectorAll("[data-activity-result]").length===6'),
     'restore action list',
   );
   await js('document.querySelector("[data-activity-clear]").click()');

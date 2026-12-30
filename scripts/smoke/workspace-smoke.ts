@@ -1316,6 +1316,53 @@ app
         });
         assert.match(JSON.stringify(preserved), /Boston/);
         assert.doesNotMatch(JSON.stringify(preserved), /Seattle/);
+        const evidence = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            { action: 'screenshot', label: 'missing', when: { selector: '.never' } },
+            { action: 'screenshot', label: 'result', target: { selector: 'output' }, padding: 0 },
+            { action: 'require', condition: { selector: '.never' } },
+          ],
+        });
+        const frames = z.object({
+          pageImages: z.number(),
+          images: z.array(
+            z.object({
+              page: z.number(),
+              dataUrl: z.string().startsWith('data:image/jpeg;base64,'),
+            }),
+          ),
+          trace: z.array(z.object({ status: z.string(), untrusted: z.unknown().optional() })),
+        });
+        const partial = frames.parse(evidence);
+        assert.equal(partial.pageImages, 1);
+        assert.deepEqual(
+          partial.trace.map((item) => item.status),
+          ['skipped', 'ok', 'failed'],
+        );
+        z.object({ label: z.literal('result'), page: z.literal(1) }).parse(
+          partial.trace[1]?.untrusted,
+        );
+        assert.doesNotMatch(JSON.stringify(partial.trace), /data:image/);
+        const paired = frames.parse(
+          await runBrowser('browser_program', {
+            ...binding,
+            steps: [{ action: 'screenshot', label: 'start', target: { selector: 'output' } }],
+            observe: { kind: 'screenshot', selector: 'output' },
+          }),
+        );
+        assert.equal(paired.pageImages, 2);
+        assert.deepEqual(
+          paired.images.map((item) => item.page),
+          [1, 2],
+        );
+        await assert.rejects(async () =>
+          runBrowser('browser_program', {
+            ...binding,
+            steps: Array.from({ length: 4 }, () => ({ action: 'screenshot', label: 'duplicate' })),
+            observe: { kind: 'screenshot' },
+          }),
+        );
         const expired = await runBrowser('browser_program', {
           ...binding,
           steps: [
