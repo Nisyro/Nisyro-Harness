@@ -861,6 +861,10 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     );
     const start = Date.now();
     let started = false;
+    const beforeInput = (action?: string) => {
+      if (!started) ctx.owner.programs.results.checkBeforeInput(run.programId, input.steps, index);
+      run.beforeInput(action);
+    };
     let verified = false;
     let write: ReturnType<typeof beginWrite> | undefined;
     const finish = track(ctx, tab, step.action, {
@@ -931,7 +935,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
             { ...binding, ...step.request },
             check,
             () => {
-              run.beforeInput(action);
+              beforeInput(action);
               attempt.dispatched();
               started = true;
             },
@@ -944,7 +948,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         const previousTabId = tab.id;
         const previousRevision = revision;
         tab = await restoreOpener(ctx, tab, run.opener(), step, () => {
-          run.beforeInput();
+          beforeInput();
           started = true;
         });
         revision = tab.revision;
@@ -980,7 +984,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         const ref = step.target ? await resolveTarget(tab, step.target, ctx, check) : undefined;
         check();
         if (step.action === 'scroll') {
-          run.beforeInput();
+          beforeInput();
           started = true;
         }
         result = await page(tab, { ...step, ref });
@@ -1039,7 +1043,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           await verification?.preflight();
           const dispatch = () => {
             verification?.dispatch();
-            run.beforeInput(step.action);
+            beforeInput(step.action);
             attempt.dispatched();
             started = true;
           };

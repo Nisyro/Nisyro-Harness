@@ -103,6 +103,16 @@ export class ProgramResults {
     }
     return { programId, missing, untrusted: { results } };
   }
+  checkBeforeInput(programId: string, steps: readonly Step[], index: number) {
+    const future = new Set<string>();
+    for (const step of steps.slice(index + 1)) {
+      if (step.saveAs) future.add(step.saveAs);
+      if (step.action !== 'compareText' || !step.name) continue;
+      const owner = step.fromProgramId ?? programId;
+      if (owner === programId && future.has(step.name)) continue;
+      this.require(owner, step.name);
+    }
+  }
   require(programId: string, name: string) {
     this.expire();
     const result = this.records.get(programId)?.get(name);

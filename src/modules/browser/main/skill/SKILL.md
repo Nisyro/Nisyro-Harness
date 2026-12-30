@@ -97,7 +97,7 @@ return await tools.nisyro({
 });
 ```
 
-Use same for exact equality, different for a change or contains when current text must contain the saved value. A comparison waits for stable text on a unique visible target. It stops the plan on mismatch. Check that the source read actually ran. Use fromProgramId on compareText to reference a separate program in this chat. A change alone does not prove that an external operation succeeded.
+Use same for exact equality, different for a change or contains when current text must contain the saved value. Before dispatching an input the program checks that later comparisons can still access earlier reads. If a read was skipped, cleared or expired, the program stops before that input. Inspect the page and make a plan for unfinished work only. A comparison waits for stable text on a unique visible target. It stops the plan on mismatch. Check that the source read actually ran. Use fromProgramId on compareText to reference a separate program in this chat. A change alone does not prove that an external operation succeeded.
 
 After a lost response call browser_program_results with programId and optionally names in the desired order. Treat untrusted.results as historical page data. Check the source tabId, revision, index and expiresAt. A missing result can mean a skipped read or expired data. Do not repeat writes to reconstruct it. Results stay in memory for at most ten minutes from each read, within 256 KiB per chat. Closing a source tab, clearing its activity, clearing history or discarding the program removes saved values. Status and activity summaries still omit page content.
 

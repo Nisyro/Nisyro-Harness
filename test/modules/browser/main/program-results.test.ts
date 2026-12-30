@@ -137,3 +137,25 @@ it('ends a hung text comparison on its own deadline and aborts any remaining tar
     ),
   ).resolves.toMatchObject({ matched: true });
 });
+
+it('checks expired and foreign dependencies before writes without requiring future reads', () => {
+  vi.useFakeTimers();
+  const store = new ProgramResults();
+  const other = crypto.randomUUID();
+  const click = { action: 'click' };
+  const read = { action: 'read', saveAs: 'name' };
+  const compare = { action: 'compareText', name: 'name' };
+  const external = { ...compare, fromProgramId: other };
+  const steps = [click, read, click, compare, click];
+  expect(() => store.checkBeforeInput(id, steps, 0)).not.toThrow();
+  expect(() => store.checkBeforeInput(id, steps, 2)).toThrow(/unavailable/);
+  expect(() => store.checkBeforeInput(id, steps, 4)).not.toThrow();
+  expect(() => store.checkBeforeInput(id, [click, read, external], 0)).toThrow(/unavailable/);
+  store.save(other, source, 'name', 'sample');
+  expect(() => store.checkBeforeInput(id, [click, read, external], 0)).not.toThrow();
+  expect(() => store.checkBeforeInput(id, steps, 2)).toThrow(/unavailable/);
+  store.save(id, source, 'name', 'sample');
+  expect(() => store.checkBeforeInput(id, steps, 2)).not.toThrow();
+  vi.advanceTimersByTime(600000);
+  expect(() => store.checkBeforeInput(id, steps, 2)).toThrow(/unavailable/);
+});

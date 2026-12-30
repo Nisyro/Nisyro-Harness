@@ -1270,6 +1270,50 @@ app
         z.object({ missing: z.tuple([z.literal('before'), z.literal('after')]) }).parse(
           await saved('before', 'after'),
         );
+        const expectNoWrite = async (steps: object[], index: number) => {
+          const id = randomUUID();
+          const result = await runBrowser('browser_program', { ...stamp, programId: id, steps });
+          z.object({
+            ok: z.literal(false),
+            stoppedAt: z.literal(index),
+            resumeFrom: z.literal(index),
+            error: z.string().regex(/Saved text unavailable/),
+          }).parse(result);
+          z.object({ writes: z.tuple([]) }).parse(
+            await runBrowser('browser_program_status', { programId: id }),
+          );
+          await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Refresh 2' });
+        };
+        await expectNoWrite([refresh, compare], 0);
+        const localRead = { action: 'read', target, saveAs: 'baseline' };
+        const localCheck = { action: 'compareText', target, name: 'baseline', expect: 'different' };
+        await expectNoWrite(
+          [{ ...localRead, when: { selector: '#not-here' } }, refresh, localCheck],
+          1,
+        );
+        const interrupted = {
+          ...stamp,
+          programId: randomUUID(),
+          steps: [localRead, refresh, localCheck],
+          stepBudget: 1,
+        };
+        z.object({ resumeFrom: z.literal(1) }).parse(
+          await runBrowser('browser_program', interrupted),
+        );
+        await browserModule.ipc!.call('action', {
+          scope: session,
+          action: { type: 'clearActivity', id: stamp.tabId },
+        });
+        z.object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(1),
+          resumeFrom: z.literal(1),
+          error: z.string().regex(/Saved text unavailable/),
+        }).parse(await runBrowser('browser_program', { ...interrupted, resumeFrom: 1 }));
+        z.object({ writes: z.tuple([]) }).parse(
+          await runBrowser('browser_program_status', { programId: interrupted.programId }),
+        );
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Refresh 2' });
 
         await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
