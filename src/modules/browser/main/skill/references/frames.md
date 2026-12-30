@@ -1,0 +1,97 @@
+# Frames
+
+## Cross-origin embedded pages
+
+Use browser_frames first. When an embedded document is marked inaccessible, use browser_frame_read with action list, tabId and revision for the visible active tab. Check the returned ancestors, origin and title against the user's intended destination. With the returned frameId, call browser_frame_read with inspect, form or text. The controls, positions and refs are scoped to that frame. Use browser_frame_act with the same tabId, revision, frameId and an inspected ref for click, hover, fill, press or replaceText. For targeted keys send the exact ref, key and optional shift. For partial edits use browser_frame_read with action selection and a ref from that exact frame. Use the entire untrusted.value as expected, UTF-16 start and exclusive end, and nonempty text in browser_frame_act. Read the selection again to confirm the change. For rich editors check the surrounding formatting. Input requires a focused, exposed chain of frames. A nested document needs its own frameId and refs. If an operation is interrupted, inspect the original tab, list the frames again and verify the field before further input. For ordinary buttons, checkboxes and radio buttons, click uses the control's built-in activation after checking the target. Sites requiring a trusted pointer event may ignore this activation. Check the result and ask the user to take over if needed. For asynchronous changes use browser_frame_read with action wait, a selector, optional text or state and a timeout in milliseconds, then read the changed region. If it times out, verify before retrying. A frame navigation invalidates its handle even if the surrounding page did not change. List again and inspect the destination. Never send passwords, verification codes or payment details. HTTP(S) frame chains up to eight levels are supported. Every ancestor must expose the target. If truncated is true, the list is incomplete. After any ancestor reloads, refresh the list before acting. Two-dimensional translation, scaling, rotation and skew are supported. Leave hidden, perspective, three-dimensional or ambiguous frames to the user.
+
+## Work inside an embedded page in a program
+
+List embedded pages with browser_frame_read first. Verify the origin and ancestors, inspect that frame and use only its own refs. In browser_program use frameRead or frameAct with the frameId and a nested request. The program supplies the current tab and revision. Put only the frame operation and its parameters in request. Read the trace at a checkpoint before acting on unfamiliar controls.
+
+```json
+[
+  {
+    "action": "frameAct",
+    "frameId": "0123456789abcdef0123456789abcdef",
+    "request": { "action": "fill", "ref": "field-ref", "text": "Draft" }
+  },
+  {
+    "action": "frameRead",
+    "frameId": "0123456789abcdef0123456789abcdef",
+    "request": { "action": "selection", "ref": "field-ref" }
+  }
+]
+```
+
+For a result inside the same frame use verify on click, press, fill or replaceText in browser_frame_act or inside the frameAct request. Supply condition and optional stopOn, timeout and stableMs as for browser_act. Use only page conditions here. A matching request elsewhere in a tab cannot establish the result of a frame operation. If the frame disappears after input, check browser_tabs and inspect the original tab and the new frame list. Do not submit again.
+
+Use browser_frame_read with action probe and tests for immediate checks or outcome with labeled outcomes for a stable decision in this frame. In a frameRead program request add expect to outcome. Only the expected result lets the plan continue. For example, after inspecting the correct frame and its Update button, a frameAct request can be
+
+```json
+{
+  "action": "click",
+  "ref": "update-button-ref",
+  "verify": {
+    "condition": { "selector": "output", "text": "Updated" },
+    "stopOn": [{ "label": "invalid", "condition": { "selector": "[role=alert]" } }]
+  }
+}
+```
+
+Use the actual frameId and ref from inspection. For a click that may navigate the frame use a single browser_frame_act and list frames again. A replaced or obscured frame stops the program. A dispatched input can have taken effect. Verify it before sending more input. Program status lists frame actions without the typed text.
+
+## Read tables inside a frame
+
+List embedded pages with browser_frame_read and check the origin, ancestors and title before choosing an exposed frame. Use action datasets and then action rows with the same tabId, revision and frameId. A nested document is a separate source. A CSS selector from one frame can match unrelated content in another. Keep the frame binding across every batch. After a frame changes, discard old refs and list frames again. Never use the main tab's row command for these selectors.
+
+```js
+const list = await tools.nisyro({
+  command: 'browser_frame_read',
+  input: { tabId, revision, action: 'list' },
+});
+if (list.isError || list.truncation?.truncated || list.data.untrusted.truncated) return list;
+const matches = list.data.untrusted.frames.filter(
+  (frame) =>
+    frame.exposed &&
+    frame.origin === 'https://reports.example.org' &&
+    frame.title === 'Receipts' &&
+    frame.ancestors.length === 0,
+);
+if (matches.length !== 1) return list.data;
+const scope = { tabId, revision, frameId: matches[0].frameId };
+const read = async (input) =>
+  tools.nisyro({ command: 'browser_frame_read', input: { ...scope, ...input } });
+const found = await read({ action: 'datasets', sample: 2 });
+if (found.isError || found.truncation?.truncated) return found;
+const { datasets, nextOffset, truncated } = found.data.untrusted;
+if (
+  truncated ||
+  nextOffset !== null ||
+  datasets.length !== 1 ||
+  datasets[0].warnings.length ||
+  !datasets[0].selector
+)
+  return found.data;
+const { selector, fields } = datasets[0];
+return await read({ action: 'rows', selector, fields, limit: 10 });
+```
+
+Use nextOffset on the row result to continue. For additional controls use inspect inside the same frame. A covered frame must be revealed before reading it. An offset only pages through rendered rows. For virtualized lists pass the verified frameId to browser_collect. For a same-document next button use browser_paginate with that frameId and its exact accessible name. Use selectors discovered in that frame. Verify the returned frameId and origin, the stop reason and the expected row count. Never retry a click after navigation, obstruction or an uncertain transition. List the frames again before reading a replacement document.
+
+```js
+const collected = await tools.nisyro({
+  command: 'browser_collect',
+  input: {
+    tabId,
+    revision,
+    frameId,
+    selector: '.entry',
+    container: '.results',
+    fields: { code: { selector: 'strong' }, title: { selector: 'span' } },
+    key: 'code',
+    limit: 50,
+  },
+});
+if (collected.isError || collected.truncation?.truncated) return collected;
+return collected.data;
+```

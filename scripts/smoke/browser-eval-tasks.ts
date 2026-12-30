@@ -24,6 +24,7 @@ export type Message = {
   content: z.output<typeof messageContent>;
 };
 export const allowed = [
+  'browser_guide',
   'help',
   'browser_inspect',
   'browser_text',

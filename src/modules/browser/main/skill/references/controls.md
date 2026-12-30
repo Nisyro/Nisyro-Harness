@@ -1,0 +1,114 @@
+# Controls
+
+## Reading page structure
+
+When controls repeat, start with browser_outline. It returns the visible controls and headings nested under their enclosing regions, dialogs, lists, rows and forms. Inspect untrusted.tree and its children. Use nextOffset to continue with identical filters. Parent groups can span multiple batches. Match them by ref in the same tab and revision. Follow a group ref with browser_outline or browser_locate using within. Empty regions and ordinary body paragraphs may be absent. Use browser_text for prose. Use browser_form only when actual field values are needed.
+
+```js
+const outline = await tools.nisyro({ command: 'browser_outline', input: { limit: 50 } });
+if (outline.isError || outline.truncation?.truncated) return outline;
+const { tabId, revision, untrusted } = outline.data;
+const nodes = untrusted.tree.slice();
+for (const item of nodes) if (item.children) nodes.push(...item.children);
+const groups = nodes.filter((item) => item.role === 'form' && item.name === 'Shipping');
+if (groups.length !== 1 || untrusted.nextOffset !== null) return outline.data;
+return await tools.nisyro({
+  command: 'browser_locate',
+  input: { tabId, revision, within: groups[0].ref, role: 'button', name: 'Edit' },
+});
+```
+
+## Discover commands and verify results
+
+Use `help` with `domain: "browser"` for the command list. If nextOffset is present, call help again with that offset and the same domain and view until nextOffset is absent. Request `view: "schema"` and `command: "browser_act"` for a specific schema. Pass only the arguments in the selected action. The following examples run inside run_code. Await each browser call individually.
+
+```js
+const call = async (command, input = {}) => {
+  const result = await tools.nisyro({ command, input });
+  if (result.isError) throw new Error(result.error.message);
+  return result.data;
+};
+const tabs = await call('browser_tabs');
+const controls = await call('browser_inspect', { role: 'button', inViewport: true });
+return { tabs, controls };
+```
+
+Use browser_locate with a selector when it matches multiple elements or fails during a click. Read the reason, bounds and blocker of each match. Use a specific ref from the intended tab. Avoid clicking through a modal. Ask the user to take over a sensitive field. Use browser_form to read visible values, required fields, invalid controls and selection states before and after editing. Use check with a desired boolean for checkboxes. Paste inserts plain supplied text in an editable ref without reading the system clipboard. Set append to true to add text at the end. Use press with shift and Tab for reverse focus traversal.
+
+```js
+return await tools.nisyro({
+  command: 'browser_act',
+  input: {
+    action: 'click',
+    selector: 'button.save',
+    observe: { kind: 'text', selector: '[role=status]', wait: { text: 'Saved', timeout: 4000 } },
+  },
+});
+```
+
+When observation.ok is false the action may already have taken effect. Inspect the original tab and list new tabs before deciding whether to repeat anything. Observe supports text, inspect, form, locate and screenshot after opening, scrolling or acting. Use browser_wait with urlIncludes for routes or selector with state hidden, visible, enabled, checked or focused. A route change invalidates the previous revision.
+
+```js
+return await tools.nisyro({
+  command: 'browser_rows',
+  input: {
+    selector: 'article',
+    fields: {
+      title: { selector: 'h2' },
+      link: { selector: 'a', read: 'href' },
+      open: { selector: 'a', read: 'ref' },
+    },
+  },
+});
+```
+
+For paginated results, pass nextOffset back as offset with the same query. Missing fields are null. Keep field names compact and extract only what the task requires.
+
+## Repeated controls and rerenders
+
+Start with `browser_locate` using role and name. Name matching is case insensitive and exact by default. For identical buttons, find the parent row with `role: "row"` or `role: "listitem"`, `name` and `exact: false`. Use its ref as `within` to restrict the second lookup. Inspect the row text to verify the intended record. If a control is replaced, look up its new ref in the same row. A stale ref must never be replaced with the first result on the page.
+
+```js
+const locate = async (input) => {
+  const result = await tools.nisyro({ command: 'browser_locate', input });
+  if (result.isError || result.truncation?.truncated)
+    throw new Error(result.error?.message || 'Narrow the query');
+  return result.data;
+};
+const rows = await locate({ role: 'listitem', name: 'Project Delta', exact: false });
+if (rows.untrusted.total !== 1) return rows;
+const { tabId, revision } = rows;
+const within = rows.untrusted.matches[0].ref;
+const buttons = await locate({ tabId, revision, within, role: 'button', name: 'Details' });
+if (buttons.untrusted.total !== 1) return buttons;
+const target = buttons.untrusted.matches[0];
+if (target.reason !== 'ready') return target;
+return await tools.nisyro({
+  command: 'browser_act',
+  input: {
+    tabId,
+    revision,
+    action: 'click',
+    ref: target.ref,
+    observe: { kind: 'inspect' },
+  },
+});
+```
+
+## Identify ambiguous controls
+
+Browser screenshots are attached to the model request in tool call order when the current model supports images. The script receives metadata such as pixels and clip. It does not receive image bytes. Keep the returned metadata and the intended control name together when comparing multiple crops. If the response says images were omitted, rely on browser_context, browser_form, browser_text or browser_changes to check the result. Never claim a visual detail based on crop coordinates alone.
+
+For repeated rows or an unlabeled icon, call browser_context with one inspected ref. Check the nearest ancestors, descriptions, icon hints and siblings. A returned selector uniquely matched this element at inspection time. Recheck the region after a rerender. For a visual check use browser_screenshot with the ref and padding up to 300 CSS pixels. The image shows only the visible part of the region, including any overlays. To convert a crop point to a viewport point, multiply the image point by clip.width / pixels.width and clip.height / pixels.height respectively and add clip.left and clip.top. Prefer an inspected ref for input.
+
+## Targeted keys and text changes
+
+For browser_act press, pass an inspected ref or a unique selector to focus that control before sending the key. In browser_program use a target with the same locator rules as click. Without a target press uses the current focus. If the focus moves unexpectedly, inspect again before sending further input. Use shift with arrows, Home or End to select text. Leave sensitive fields to the user.
+
+For a partial text edit use browser_selection on a specific ordinary input, textarea or contenteditable editing host in the active visible tab. Check untrusted.value, start, end, focused and readOnly against the user request. Call browser_act with action replaceText, the returned tabId and revision, untrusted.ref, expected equal to the entire original value, the starting and exclusive ending UTF-16 offsets and the new text. Equal offsets insert at the caret. In a program use target in place of ref. The operation rejects outdated values or changed selections before insertion. Re-read the field to verify any formatting performed by the site. Never repeat an uncertain edit. Do not put sensitive content in an edit or read request.
+
+For rich editors use the exact value returned by browser_selection. It includes paragraph and line breaks. Offsets can be null if the selection is outside the editor. The spans list records inline tags such as strong, em and a using the same offsets. Check spansTruncated before assuming the list is complete. Choose the smallest range that covers the intended change. Insert plain text only. Formatting at a boundary follows the editor's native behavior. Re-read the selection and affected content after editing. Leave embedded media, nested editing hosts and protected widgets to the user.
+
+## Compare page states
+
+Call browser_changes before expanding a menu, switching a filter or waiting for a live update. Save result.data.untrusted.snapshotId, tabId and revision. Repeat with the same scope and filters plus since set to that snapshotId. Each comparison returns a new snapshotId, so subsequent checks can discard changes already observed. Inspect the affected region if truncated. A removed ref cannot be used to act. A replacement element appears as a removal and an addition, even if its label stayed the same. Use browser_form to verify actual field values and browser_text for ordinary paragraphs.

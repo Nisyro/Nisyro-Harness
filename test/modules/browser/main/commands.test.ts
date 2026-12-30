@@ -1,3 +1,5 @@
+import { commandHelp } from '../../../../src/core/capabilities/catalog/command-help';
+import { catalogBudget } from '../../../../src/core/capabilities/catalog/definition';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { z } from 'zod';
 import { browserDomain } from '../../../../src/modules/browser/main/commands';
@@ -353,4 +355,87 @@ it('checks saved result names and comparison dependencies before dispatching any
   expect(parse({ ...compare, fromProgramId: scope.programId })).toBe(false);
   expect(parse({ ...compare, fromProgramId: crypto.randomUUID() })).toBe(true);
   expect(parse(read, { ...compare, stableMs: 300, timeout: 300 })).toBe(false);
+});
+
+it('serves the installed references without gaps, duplicated text or missing commands', async () => {
+  const guide = (input: object) => tools.browser_guide.execute(input, session);
+  expect(tools.browser_guide.effect).toBe('read');
+  const { topics } = z
+    .object({ topics: z.array(z.object({ topic: z.string() })).length(8) })
+    .parse(await guide({}));
+  const files = new Map(browserDomain.skill.files.map((item) => [item.path, item.content]));
+  const entry = files.get('SKILL.md')!;
+  expect(entry.length).toBeLessThan(6500);
+  for (const { topic } of topics) {
+    const path = 'references/' + topic + '.md';
+    expect(entry).toContain('(' + path + ')');
+    let offset: number | undefined = 0;
+    let body = '';
+    do {
+      const page: { text: string; offset: number; nextOffset?: number } = z
+        .object({
+          text: z.string().min(1).max(6000),
+          offset: z.number(),
+          nextOffset: z.number().optional(),
+        })
+        .parse(await guide({ topic, offset }));
+      expect(page.offset).toBe(body.length);
+      body += page.text;
+      if (page.nextOffset !== undefined) expect(page.nextOffset).toBe(body.length);
+      offset = page.nextOffset;
+    } while (offset !== undefined);
+    expect(body).toBe(files.get(path));
+    expect(body.split('```').length % 2).toBe(1);
+    for (const name of body.match(/\bbrowser_[a-z_]+\b/g) ?? [])
+      expect(Object.hasOwn(tools, name), name).toBe(true);
+  }
+  await expect(guide({ topic: 'research', offset: 999999 })).rejects.toThrow(/nextOffset/);
+  expect(
+    tools.browser_guide.schema.safeParse({ topic: 'programs', command: 'browser_act' }).success,
+  ).toBe(false);
+});
+it('resolves every browser action to the matching live help fragment', async () => {
+  const guide = (input: object) => tools.browser_guide.execute(input, session);
+  const map = new Map(Object.entries(tools));
+  const commands = z
+    .object({ commands: z.array(z.string()).length(5) })
+    .parse(await guide({})).commands;
+  const budget = { ...catalogBudget(), tokens: 1000000, count: (value: string) => value.length };
+  for (const command of commands) {
+    const { actions } = z
+      .object({ actions: z.array(z.string()).min(2) })
+      .parse(await guide({ command }));
+    expect(new Set(actions).size).toBe(actions.length);
+    for (const action of actions) {
+      const result = z
+        .object({
+          help: z.object({
+            view: z.literal('schema'),
+            command: z.literal(command),
+            pointer: z.string().optional(),
+          }),
+          fields: z.array(z.string()),
+          required: z.array(z.string()),
+        })
+        .parse(await guide({ command, action }));
+      const help = commandHelp([browserDomain], map, result.help, budget);
+      const fragment = z.object({
+        properties: z.record(z.string(), z.unknown()),
+        required: z.array(z.string()),
+      });
+      const raw = z.object({ definition: z.unknown() }).parse(help).definition;
+      const schema = result.help.pointer
+        ? fragment.parse(raw)
+        : z.object({ parameters: fragment }).parse(raw).parameters;
+      const key = z
+        .object({ const: z.string().optional(), enum: z.array(z.string()).optional() })
+        .parse(schema.properties.action);
+      expect(key.enum ?? [key.const]).toContain(action);
+      expect(result.fields).toEqual(Object.keys(schema.properties));
+      expect(result.required).toEqual(schema.required);
+    }
+  }
+  await expect(guide({ command: 'browser_program', action: 'madeUp' })).rejects.toThrow(
+    /Unknown action/,
+  );
 });

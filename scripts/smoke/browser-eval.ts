@@ -412,6 +412,7 @@ const researchResults = z.object({
     .length(2),
 });
 const researchCatalog = [
+  'browser_guide',
   'help',
   'browser_tabs',
   'browser_inspect',
@@ -543,7 +544,20 @@ async function evaluate(task: Task, url: string, model: string) {
       let image: string | undefined;
       try {
         if (command === 'help') {
-          const spec = await call('help', { command: input.command });
+          const spec = await call(
+            'help',
+            input.view === 'schema'
+              ? z
+                  .object({
+                    command: z.string(),
+                    view: z.literal('schema'),
+                    pointer: z.string().optional(),
+                    offset: z.int().nonnegative().optional(),
+                    revision: z.string().optional(),
+                  })
+                  .parse(input)
+              : { command: input.command },
+          );
           content = JSON.stringify({ data: spec });
         } else {
           const result = await call(command, input);
