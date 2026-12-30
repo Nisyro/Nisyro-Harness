@@ -125,6 +125,9 @@ export class Browser {
         : (this.partition ??= webProfile((id) =>
             Array.from(this.tabs.values()).find((tab) => tab.contents.id === id),
           )),
+      dialogOpened: () => {
+        if (this.active === tab.id) this.operation?.controller.abort('dialog');
+      },
       update: () => this.publish(),
       visit: (tab) => this.visit(tab),
       popup: (url) => {
@@ -220,6 +223,9 @@ export class Browser {
         const tab = this.get(action.id);
         const wc = tab.contents;
         switch (action.type) {
+          case 'answerDialog':
+            tab.dialogs?.respond(action.dialogId, action.accept);
+            break;
           case 'duplicate': {
             const copy = this.create(tab.source);
             const url = tab.source ? localPage : tab.state.url;

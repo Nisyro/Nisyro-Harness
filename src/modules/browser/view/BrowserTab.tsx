@@ -344,6 +344,47 @@ function Page({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {tab.dialog && (
+        <section
+          role="alertdialog"
+          aria-label={t('browser.page_dialog')}
+          className="flex min-w-0 flex-col gap-1 border-b border-line px-3 py-2"
+          data-page-dialog=""
+        >
+          <div className="truncate text-ui-caption text-ink-2">{tab.dialog.origin}</div>
+          <div
+            className="max-h-32 overflow-auto whitespace-pre-wrap break-words text-ui-body"
+            dir="auto"
+          >
+            {tab.dialog.message}
+          </div>
+          <div className="flex justify-end gap-2">
+            {tab.dialog.type === 'confirm' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-page-dismiss=""
+                onClick={() =>
+                  tab.dialog &&
+                  act({ type: 'answerDialog', id, dialogId: tab.dialog.dialogId, accept: false })
+                }
+              >
+                {t('browser.dialog_cancel')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              data-page-accept=""
+              onClick={() =>
+                tab.dialog &&
+                act({ type: 'answerDialog', id, dialogId: tab.dialog.dialogId, accept: true })
+              }
+            >
+              {t('browser.dialog_ok')}
+            </Button>
+          </div>
+        </section>
+      )}
       {tab.download && (
         <div className="flex min-w-0 items-center gap-2 px-2 pb-1 text-ui-caption text-ink-2">
           <span role="status">{t('browser.' + tab.download.status)}</span>

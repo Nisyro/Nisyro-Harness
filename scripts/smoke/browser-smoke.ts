@@ -61,12 +61,12 @@ async function run(window: BrowserWindow) {
     console.error(await js('document.body.innerText.slice(-900)'));
     throw new Error('Timed out waiting for ' + label);
   };
-  const capture = async (name: string) => {
+  const capture = async (name: string, includeChildren = true) => {
     if (!process.env.NISYRO_SMOKE_CAPTURE) return;
     await delay(250);
     const { width, height } = window.getContentBounds();
     const pixels = (await window.webContents.capturePage()).resize({ width, height }).toBitmap();
-    for (const child of window.contentView.children) {
+    for (const child of includeChildren ? window.contentView.children : []) {
       if (!(child instanceof WebContentsView) || child.webContents === window.webContents) continue;
       const bounds = child.getBounds();
       const content = (await child.webContents.capturePage())
@@ -126,6 +126,19 @@ async function run(window: BrowserWindow) {
       writeFileSync(join(root, '.tools/fixture.png'), frame.toPNG());
     return true;
   }, 'first browser frame');
+  const decision = wc.executeJavaScript(`confirm('Cancel this edit?')`);
+  await wait(
+    () =>
+      js('document.querySelector("[data-page-dialog]")?.textContent.includes("Cancel this edit?")'),
+    'native dialog',
+  );
+  await capture('browser-confirm', false);
+  await js('document.querySelector("[data-page-dismiss]").click()');
+  assert.equal(await decision, false);
+  const alert = wc.executeJavaScript(`alert('Saved');true`);
+  await wait(() => js('!!document.querySelector("[data-page-accept]")'), 'native alert');
+  await js('document.querySelector("[data-page-accept]").click()');
+  assert.equal(await alert, true);
   const tab = { contents: wc, revision: 1 };
   const inspected = z
     .object({ elements: z.array(z.object({ name: z.string(), ref: z.string() })) })

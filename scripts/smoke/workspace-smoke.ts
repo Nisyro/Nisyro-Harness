@@ -314,6 +314,7 @@ app
         <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
         <a id="route" href="#details">Details</a>
         <input type="file" id="attachment" onchange="this.files[0].text().then(t=>document.querySelector('output').textContent=t)"><output></output>
+        <button id="confirm-action" onclick="document.querySelector('output').textContent=confirm('Keep changes?')?'kept':'discarded'">Keep changes</button>
         <button id="ask" onclick="document.querySelector('dialog').showModal()">Review</button>
         <dialog>Review notes<button onclick="this.closest('dialog').close()">Cancel</button></dialog>
         <iframe title="Preview" srcdoc="<button>Inside</button>"></iframe>`);
@@ -567,6 +568,67 @@ app
         programs: z.tuple([z.object({ nextStep: z.literal(2), status: z.literal('complete') })]),
       }).parse(progress);
       assert.doesNotMatch(JSON.stringify(progress), /staged|textbox/);
+      await assert.rejects(
+        runBrowser('browser_act', { action: 'click', selector: '#confirm-action', ...scope }),
+        /dialog opened/,
+      );
+      const native = z
+        .object({
+          untrusted: z.object({
+            native: z.object({
+              dialogId: z.uuid(),
+              message: z.literal('Keep changes?'),
+              type: z.literal('confirm'),
+            }),
+          }),
+        })
+        .parse(await runBrowser('browser_dialogs', scope)).untrusted.native;
+      await assert.rejects(
+        runBrowser('browser_answer_dialog', { ...scope, dialogId: randomUUID(), accept: true }),
+        /Dialog changed/,
+      );
+      await runBrowser('browser_answer_dialog', {
+        ...scope,
+        dialogId: native.dialogId,
+        accept: true,
+      });
+      await runBrowser('browser_wait', { selector: 'output', text: 'kept' });
+      const interruptedPlan = {
+        ...scope,
+        programId: randomUUID(),
+        steps: [
+          { action: 'click', target: { selector: '#confirm-action' } },
+          {
+            action: 'fill',
+            target: { selector: 'input[aria-label=Name]' },
+            text: 'unexpected edit',
+          },
+        ],
+      };
+      await assert.rejects(runBrowser('browser_program', interruptedPlan), /dialog/i);
+      const blockedProgram = await runBrowser('browser_program_status', {
+        programId: interruptedPlan.programId,
+      });
+      assert.match(JSON.stringify(blockedProgram), /verify/);
+      const secondDialog = z
+        .object({ untrusted: z.object({ native: z.object({ dialogId: z.uuid() }) }) })
+        .parse(await runBrowser('browser_dialogs', scope)).untrusted.native;
+      assert.notEqual(secondDialog.dialogId, native.dialogId);
+      await runBrowser('browser_answer_dialog', {
+        ...scope,
+        dialogId: secondDialog.dialogId,
+        accept: false,
+      });
+      await runBrowser('browser_wait', { selector: 'output', text: 'discarded' });
+      await assert.rejects(
+        runBrowser('browser_program', { ...interruptedPlan, resumeFrom: 0 }),
+        /uncertain/,
+      );
+      assert.doesNotMatch(JSON.stringify(await runBrowser('browser_form')), /unexpected edit/);
+      await assert.rejects(
+        runBrowser('browser_answer_dialog', { ...scope, dialogId: native.dialogId, accept: true }),
+        /No pending/,
+      );
       const attachment = located.parse(
         await runBrowser('browser_locate', { selector: '#attachment' }),
       ).untrusted.matches[0];

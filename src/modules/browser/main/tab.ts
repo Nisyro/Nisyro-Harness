@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { shell, type Session, type DownloadItem, type MenuItemConstructorOptions } from 'electron';
 import { attachContextMenu } from '../../workspace';
+import { PageDialogs } from './dialogs';
 import { Surface } from './surfaces';
 import { attachDocument, localPage, profile } from './profile';
 import { webUrl, searchUrl } from './address';
@@ -12,12 +13,14 @@ interface TabOptions {
   id?: string;
   source?: PreviewSource;
   partition?: Session;
+  dialogOpened?: () => void;
   update: () => void;
   popup: (url: string) => void;
   visit?: (tab: Tab) => void;
 }
 export class Tab extends Surface {
   readonly source?: PreviewSource;
+  readonly dialogs?: PageDialogs;
   private requested = '';
   private error: string | null = null;
   private matches = '';
@@ -38,6 +41,7 @@ export class Tab extends Surface {
     const update = () => {
       if (!wc.isDestroyed()) options.update();
     };
+    if (!options.id) this.dialogs = new PageDialogs(wc, update, () => options.dialogOpened?.());
     attachContextMenu(wc, (params) => {
       const items: MenuItemConstructorOptions[] = [];
       const href = webUrl(params.linkURL);
@@ -231,6 +235,7 @@ export class Tab extends Surface {
       muted: wc.isAudioMuted(),
       matches: this.matches,
       download: this.download,
+      dialog: this.dialogs?.current,
     };
   }
   get revision() {
@@ -268,6 +273,7 @@ export class Tab extends Surface {
     this.contents.setZoomFactor(zoom);
   }
   override dispose() {
+    this.dialogs?.dismiss();
     if (this.source && !this.contents.isDestroyed())
       this.contents.session.protocol.unhandle('nisyro-resource');
     this.item?.cancel();

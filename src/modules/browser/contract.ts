@@ -12,7 +12,14 @@ export const browserPreferences = z.object({
 });
 export type BrowserPreferences = z.output<typeof browserPreferences>;
 export type Bookmark = { title: string; url: string };
+export interface PageDialog {
+  dialogId: string;
+  type: 'alert' | 'confirm';
+  origin: string;
+  message: string;
+}
 export interface BrowserTab extends Bookmark {
+  dialog?: PageDialog;
   id: string;
   local: boolean;
   loading: boolean;
@@ -56,6 +63,7 @@ const preview = z.object({
   text: z.string().max(20_000_000),
 });
 export const browserAction = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('answerDialog'), id, dialogId: id, accept: z.boolean() }),
   z.object({ type: z.literal('open'), address: address.optional() }),
   z.object({ type: z.literal('preview'), source: preview }),
   z.object({ type: z.literal('navigate'), id, address }),
