@@ -577,7 +577,14 @@ app
           assert.equal(full.tabs.length, 20);
           await assert.rejects(async () => restore());
           assert.deepEqual(await tabState(), full);
-          await perform('browser_tab', { action: 'close', tabId: full.tabs[0]!.tabId });
+          await assert.rejects(
+            perform('browser_tab', { action: 'close', tabId: full.tabs[0]!.tabId }),
+            /user tab/,
+          );
+          await browserModule.ipc!.call('action', {
+            scope,
+            action: { type: 'close', id: full.tabs[0]!.tabId },
+          });
           await restore();
           const reopened = await tabState();
           assert.equal(
@@ -596,6 +603,71 @@ app
           assert.deepEqual(restoreRequests, { posts: 1, gets: 1 });
           await restore();
           assert.deepEqual(await tabState(), reopened);
+          const userTab = z
+            .object({
+              tabId: z.uuid(),
+              revision: z.number(),
+              openedBy: z.literal('user'),
+              temporary: z.literal(false),
+            })
+            .parse(await perform('browser_inspect', { tabId: reopened.active }));
+          const user = { tabId: userTab.tabId, revision: userTab.revision };
+          await assert.rejects(perform('browser_open', { tabId: user.tabId, url }), /user tab/);
+          await assert.rejects(
+            perform('browser_open', { ...user, revision: user.revision + 1, url }),
+            /revision changed/,
+          );
+          for (const item of reopened.tabs.slice(0, 3))
+            await browserModule.ipc!.call('action', {
+              scope,
+              action: { type: 'close', id: item.tabId },
+            });
+          const temporary = async () => {
+            const opened = z
+              .object({ tabId: z.uuid(), openedBy: z.literal('agent'), temporary: z.literal(true) })
+              .parse(
+                await perform('browser_open', {
+                  url: new URL('/find-text', url).href,
+                  temporary: true,
+                }),
+              );
+            await perform('browser_wait', { tabId: opened.tabId, selector: 'main' });
+            return z
+              .object({ tabId: z.uuid(), revision: z.number() })
+              .parse(await perform('browser_inspect', { tabId: opened.tabId }));
+          };
+          const a = await temporary(),
+            b = await temporary(),
+            c = await temporary();
+          const release = (sources: object[]) => perform('browser_release_tabs', { sources });
+          const before = await tabState();
+          await assert.rejects(release([a, user]), /temporary agent/);
+          await assert.rejects(
+            release([a, { ...b, revision: b.revision + 1 }]),
+            /revision changed/,
+          );
+          await assert.rejects(
+            perform('browser_tab', { ...a, revision: a.revision + 1, action: 'close' }),
+            /revision changed/,
+          );
+          await perform('browser_tab', { ...c, action: 'keep' });
+          await assert.rejects(release([b, c]), /temporary agent/);
+          assert.deepEqual(await tabState(), before);
+          const released = await release([a, b]);
+          z.object({
+            released: z.tuple([z.literal(a.tabId), z.literal(b.tabId)]),
+            active: z.literal(c.tabId),
+          }).parse(released);
+          const remaining = await tabState();
+          assert.equal(remaining.tabs.length, 18);
+          assert.ok(remaining.tabs.some((item) => item.tabId === user.tabId));
+          const d = await temporary();
+          await browserModule.ipc!.call('action', {
+            scope,
+            action: { type: 'navigate', id: d.tabId, address: new URL('/restore-form', url).href },
+          });
+          await perform('browser_wait', { tabId: d.tabId, selector: 'form' });
+          await assert.rejects(release([d]), /temporary agent/);
         } finally {
           await browserModule.ipc!.call('action', { scope, action: { type: 'closeAll' } });
         }

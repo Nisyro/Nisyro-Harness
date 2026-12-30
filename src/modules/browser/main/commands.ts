@@ -1,3 +1,4 @@
+import { tabOrigin, retainTab, releaseTabs } from './tab-origin';
 import {
   findOptions,
   findScope,
@@ -150,6 +151,7 @@ function summary(tab: Tab) {
   const { id, title, url, local, error, loading, back, forward } = tab.state;
   return {
     tabId: id,
+    ...tabOrigin(tab),
     title,
     url,
     local,
@@ -1386,20 +1388,24 @@ export const browserDomain = {
     ),
     browser_tabs: command(
       'read',
-      'List this chat’s tabs, visibility, page revisions and current tab.',
+      'List this chat’s tabs, current selection, openedBy (user, agent or page), temporary status, visibility and page revisions. Preserve user tabs.',
       z.strictObject({}),
       (_, ctx) => active(ctx.owner),
     ),
     browser_open: command(
       'write',
-      'Open an HTTP(S) URL or an absolute workspace HTML file path/entry ID. Opens a new tab by default. Use tabId to navigate an existing web tab.',
+      'Open an HTTP(S) URL or an absolute workspace HTML file path/entry ID. Opens a new tab by default. Pass tabId and revision to navigate an existing web tab. Set temporary:true only for new research tabs. Explicitly release those with browser_release_tabs or retain results with browser_tab keep.',
       z.strictObject({
-        ...current,
+        ...versioned,
+        temporary: z.boolean().optional(),
         url: z.string().max(8192).optional(),
         documentId: workspaceEntryIdSchema.optional(),
         observe: observation.optional(),
       }),
-      async ({ tabId, url, documentId, observe }, ctx) => {
+      async ({ tabId, revision, temporary = false, url, documentId, observe }, ctx) => {
+        if (temporary && tabId) throw new Error('Only a newly created tab can be temporary.');
+        if (revision !== undefined && !tabId)
+          throw new Error('Supply the tabId that owns this revision.');
         const { session, owner, check } = ctx;
         if (documentId && !tabId && !url) {
           const absolute = isAbsolute(documentId);
@@ -1410,30 +1416,81 @@ export const browserDomain = {
           if (doc.format !== 'html' || doc.truncated || doc.text === undefined)
             throw new Error('Expected a complete HTML file.');
           check();
-          const tab = owner.create({ documentId, title: doc.title, text: doc.text }, true);
+          const tab = owner.create(
+            { documentId, title: doc.title, text: doc.text },
+            true,
+            'agent',
+            temporary,
+          );
           await tab.load(localPage);
           return { ...summary(tab), ...(await observed(tab, observe, ctx)) };
         }
         const href = url && webUrl(url);
         if (!href || documentId)
           throw new Error('Provide one HTTP(S) URL or one workspace HTML documentId.');
-        const tab = tabId ? owner.get(tabId) : owner.create(undefined, true);
+        const tab = tabId ? owner.get(tabId) : owner.create(undefined, true, 'agent', temporary);
+        if (tabId) {
+          if (revision !== undefined && tab.revision !== revision)
+            throw new Error('Page revision changed. Inspect browser_tabs again.');
+          if (tabOrigin(tab).openedBy === 'user' && revision === undefined)
+            throw new Error('Supply the inspected revision before navigating a user tab.');
+          requireVerified(tab);
+        }
         if (tab.source) throw new Error('Open a new tab to leave the local preview.');
         if (tabId) owner.select(tabId);
         await tab.load(href);
         return { ...summary(tab), ...(await observed(tab, observe, ctx)) };
       },
     ),
+    browser_release_tabs: command(
+      'write',
+      'Close only temporary research tabs explicitly created with browser_open temporary:true. Supply sources [{tabId,revision}] from browser_tabs. All must be distinct, ready and unchanged with no dialog or pending write. Keep user pages, results and drafts. One ineligible tab prevents cleanup of the entire group.',
+      releaseTabs,
+      ({ sources }, ctx) => {
+        const approved = sources.map(({ tabId, revision }) => {
+          const tab = ctx.owner.get(tabId);
+          if (!tabOrigin(tab).temporary)
+            throw new Error('Only temporary agent tabs can be released. Check browser_tabs.');
+          if (tab.revision !== revision)
+            throw new Error('Page revision changed. Inspect browser_tabs again.');
+          if (tab.state.loading || tab.dialogs?.current || tab.contents.isDestroyed())
+            throw new Error('A tab is busy or blocked. Inspect browser_tabs before cleanup.');
+          requireVerified(tab);
+          return tab.id;
+        });
+        ctx.check();
+        for (const id of approved) ctx.owner.close(id);
+        return { ...active(ctx.owner), released: approved };
+      },
+    ),
     browser_tab: command(
       'write',
-      'Select, close, reload or traverse one tab.',
-      z.strictObject({
-        ...current,
-        action: z.enum(['select', 'close', 'back', 'forward', 'reload', 'stop']),
-      }),
-      async ({ tabId, action }, { owner }) => {
+      'Select, close, reload, keep or traverse one tab. Use keep with tabId and revision to exclude a temporary page from cleanup. For user tabs supply tabId and revision before closing or navigating and only do so on user request.',
+      z
+        .strictObject({
+          ...versioned,
+          action: z.enum(['select', 'close', 'back', 'forward', 'reload', 'stop', 'keep']),
+        })
+        .refine(
+          (input) =>
+            input.action !== 'keep' || Boolean(input.tabId && input.revision !== undefined),
+          'Keep requires tabId and revision.',
+        ),
+      async ({ tabId, revision, action }, { owner }) => {
         const tab = owner.get(tabId);
-        await owner.act({ type: action, id: tab.id });
+        if (revision !== undefined && (!tabId || tab.revision !== revision))
+          throw new Error('Page revision changed. Inspect browser_tabs again.');
+        if (action === 'keep') {
+          retainTab(tab);
+          return active(owner);
+        }
+        if (
+          action !== 'select' &&
+          tabOrigin(tab).openedBy === 'user' &&
+          (!tabId || revision === undefined)
+        )
+          throw new Error('Supply the tabId and revision for this user tab.');
+        await owner.act({ type: action, id: tab.id }, true);
         return active(owner);
       },
     ),

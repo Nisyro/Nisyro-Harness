@@ -1,3 +1,4 @@
+import { recordOrigin, retainTab, type TabOrigin } from './tab-origin';
 import { exportPagePdf } from './pdf-export';
 import { ClipboardItem, clipboard, shell, type Session } from 'electron';
 import { emit } from '../../../core/ports';
@@ -152,7 +153,7 @@ export class Browser {
       },
     };
   }
-  create(source?: PreviewSource, aside = false) {
+  create(source?: PreviewSource, aside = false, openedBy: TabOrigin = 'user', temporary = false) {
     if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
     const tab = new Tab({
       source,
@@ -172,11 +173,12 @@ export class Browser {
           followLink(url);
           return;
         }
-        const child = this.create();
+        const child = this.create(undefined, false, 'page');
         this.popupListener?.(tab, child, url);
         void child.load(url);
       },
     });
+    recordOrigin(tab, openedBy, temporary);
     this.tabs.set(tab.id, tab);
     this.select(tab.id, true, aside);
     return tab;
@@ -222,7 +224,17 @@ export class Browser {
     this.publish();
     if (partition) await eraseProfile(partition);
   }
-  async act(action: BrowserAction) {
+  async act(action: BrowserAction, byAgent = false) {
+    if (
+      !byAgent &&
+      (action.type === 'navigate' ||
+        action.type === 'back' ||
+        action.type === 'forward' ||
+        action.type === 'reload' ||
+        action.type === 'bookmark')
+    ) {
+      retainTab(this.get(action.id));
+    }
     switch (action.type) {
       case 'focus':
         if (action.id !== this.active) this.select(action.id, false);
