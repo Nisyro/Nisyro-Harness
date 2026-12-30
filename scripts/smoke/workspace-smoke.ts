@@ -388,7 +388,11 @@ app
         response.end(`<table id="invoice:table"><caption>Invoices</caption><thead><tr><th>Code</th><th>State</th><th>Private</th></tr></thead><tbody><tr><td>A</td><td>Open</td><td><input type="password" value="never-return"></td></tr><tr><td>B</td><td>Open</td><td><input value="never-return"></td></tr></tbody></table>
         <div role="grid" aria-label="Jobs"><div role="row"><span role="columnheader">Job</span></div><div role="row"><span role="gridcell">Alpha</span></div><div role="row"><span role="gridcell">Beta</span></div></div>
         <ul><li><a href="/a">Item</a></li><li><a href="/b">Item</a></li></ul>
-        <table><tbody><tr><td colspan="2">Merged</td></tr><tr><td>One</td><td>Two</td></tr></tbody></table>`);
+        <table><tbody><tr><td colspan="2">Merged</td></tr><tr><td>One</td><td>Two</td></tr></tbody></table>
+        <section id="catalog" aria-label="Catalog"><h2>Products</h2>
+        <div class="promo"><b>Advertisement</b></div>
+        ${[1, 2, 3, 4].map((i) => `<div class="item:card ${i === 1 ? 'special' : ''}" ${i === 4 ? 'hidden' : ''}><a href="/shop/${i}"><h3>Product ${i}</h3></a><div><span class="price">${i * 7}</span><time datetime="2026-01-0${i}">Today</time></div><span hidden>never-return</span><input type="password" value="never-return"></div>`).join('')}
+        </section><section aria-label="Quotes">${[1, 2, 3].map((i) => `<div><span>Quote ${i}</span><span>${i * 12}</span></div>`).join('')}</section><nav>${[1, 2, 3].map((i) => `<div><b>Skip ${i}</b><span>Link</span></div>`).join('')}</nav>`);
         return;
       }
       if (request.url === '/pages-test') {
@@ -1908,6 +1912,81 @@ app
         assert.equal(more.untrusted.nextOffset, null);
         assert.deepEqual(more.untrusted.datasets[0]?.candidateKeys, ['link']);
         assert.ok(more.untrusted.datasets[1]?.warnings.includes('irregular-cells'));
+        assert.equal(more.untrusted.datasets.length, 4);
+        const quotes = more.untrusted.datasets[3];
+        assert.ok(quotes);
+        assert.equal(quotes.title, 'Quotes');
+        assert.ok(quotes.warnings.includes('positional-fields'));
+        assert.deepEqual(quotes.samples, [
+          { field1: 'Quote 1', field2: '12' },
+          { field1: 'Quote 2', field2: '24' },
+        ]);
+        const quoteRows = z
+          .object({
+            untrusted: z.object({
+              rows: z.array(
+                z.object({ fields: z.object({ field1: z.string(), field2: z.string() }) }),
+              ),
+            }),
+          })
+          .parse(
+            await runBrowser('browser_rows', {
+              ...source,
+              revision: batch.revision,
+              selector: quotes.selector,
+              fields: quotes.fields,
+            }),
+          );
+        assert.deepEqual(
+          quoteRows.untrusted.rows.map((row) => row.fields),
+          [1, 2, 3].map((i) => ({ field1: 'Quote ' + i, field2: String(i * 12) })),
+        );
+        const catalog = more.untrusted.datasets[2];
+        assert.ok(catalog);
+        assert.equal(catalog.type, 'cards');
+        assert.equal(catalog.title, 'Catalog');
+        assert.ok(catalog.warnings.includes('inferred-layout'));
+        assert.equal(catalog.labels.field2, 'price');
+        assert.ok(catalog.candidateKeys.includes('link'));
+        assert.equal(catalog.samples[0]?.date, '2026-01-01');
+        const verifiedCards = z
+          .object({
+            untrusted: z.object({
+              rows: z.array(
+                z.object({
+                  fields: z.object({
+                    heading: z.string(),
+                    field2: z.string(),
+                    date: z.string(),
+                    link: z.string(),
+                  }),
+                }),
+              ),
+            }),
+          })
+          .parse(
+            await runBrowser('browser_rows', {
+              ...source,
+              revision: batch.revision,
+              selector: catalog.selector,
+              fields: catalog.fields,
+            }),
+          );
+        assert.deepEqual(
+          verifiedCards.untrusted.rows.map((row) => row.fields),
+          [1, 2, 3].map((i) => ({
+            heading: 'Product ' + i,
+            field2: String(i * 7),
+            date: '2026-01-0' + i,
+            link: new URL('/shop/' + i, url).href,
+          })),
+        );
+        assert.doesNotMatch(JSON.stringify(more), /never-return|Advertisement|Skip 1|Product 4/);
+        const cardScope = schema.parse(
+          await runBrowser('browser_datasets', { ...source, within: catalog.ref, sample: 0 }),
+        );
+        assert.equal(cardScope.untrusted.datasets.length, 1);
+        assert.deepEqual(cardScope.untrusted.datasets[0]?.samples, []);
         const scoped = schema.parse(
           await runBrowser('browser_datasets', { ...source, within: invoices.ref, sample: 0 }),
         );

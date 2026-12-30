@@ -831,6 +831,168 @@ export default function pageAction(input, nonce) {
       if (!kinds.has(type)) kinds.set(type, []);
       kinds.get(type).push(row);
     }
+    const cards = new Map();
+    const excluded =
+      'nav,form,aside,header,footer,table,ul,ol,li,article,[role=navigation],[role=menu],[role=toolbar],[role=grid],[role=list],[role=table],[role=row],[role=listitem],[role=article],[contenteditable=true]';
+    const cardElements = 'div:not([role]),section:not([role])';
+    const cardParents = new Set();
+    for (const node of scope.querySelectorAll(cardElements)) {
+      if (++scanned > 6000) {
+        truncated = true;
+        break;
+      }
+      const parent = node.parentElement;
+      if (
+        !parent ||
+        parent.childElementCount < 3 ||
+        parent.childElementCount > 1000 ||
+        parent === document.body ||
+        parent.closest(excluded) ||
+        node.childElementCount === 0
+      )
+        continue;
+      cardParents.add(parent);
+    }
+    function cardFields(rows) {
+      const first = rows[0];
+      const fields = [];
+      const paths = new Set();
+      const walk = (node, path, depth) => {
+        if (depth > 4 || fields.length >= 10 || paths.size >= 48) return;
+        for (const child of Array.from(node.children).slice(0, 16)) {
+          if (fields.length >= 10 || paths.size >= 48) break;
+          if (
+            !visible(child) ||
+            child.matches(
+              'button,textarea,input,select,script,style,svg,form,[role=button],[contenteditable=true]',
+            )
+          )
+            continue;
+          const tag = globalThis.CSS.escape(child.localName);
+          const siblings = node.querySelectorAll(':scope > ' + tag);
+          const token = Array.from(child.classList)
+            .slice(0, 6)
+            .find((value) => {
+              if (value.length > 48) return false;
+              const match = path + ' > ' + tag + '.' + globalThis.CSS.escape(value);
+              return rows.every((row) => row.querySelectorAll(match).length === 1);
+            });
+          const index = Array.from(siblings).indexOf(child) + 1;
+          const positional = !token && siblings.length > 1;
+          if (
+            positional &&
+            !rows.every(
+              (row) => row.querySelectorAll(path + ' > ' + tag).length === siblings.length,
+            )
+          )
+            continue;
+          const part = token
+            ? tag + '.' + globalThis.CSS.escape(token)
+            : positional
+              ? tag + ':nth-of-type(' + index + ')'
+              : tag;
+          const selector = path + ' > ' + part;
+          if (paths.has(selector) || selector.length > 450) continue;
+          paths.add(selector);
+          if (child.childElementCount && !child.matches('time[datetime]')) {
+            walk(child, selector, depth + 1);
+            continue;
+          }
+          const nodes = [];
+          for (const row of rows) {
+            const matches = row.querySelectorAll(selector);
+            const match = matches[0];
+            if (
+              matches.length !== 1 ||
+              !visible(match) ||
+              sensitive(match) ||
+              match.childElementCount ||
+              match.closest('form,button,[contenteditable=true],[role=button]') ||
+              !compact(rendered(match))
+            )
+              break;
+            nodes.push(match);
+          }
+          if (nodes.length !== rows.length) continue;
+          const date = nodes.every((item) => item.matches('time[datetime]') && item.dateTime);
+          const title = child.matches('h1,h2,h3,h4,h5,h6,[role=heading]');
+          const name = date ? 'date' : title ? 'heading' : 'field' + (fields.length + 1);
+          if (fields.some((field) => field.name === name)) continue;
+          fields.push({
+            name,
+            label: token ?? child.localName,
+            spec: { selector, read: date ? 'datetime' : 'text' },
+            nodes,
+          });
+        }
+      };
+      walk(first, ':scope', 0);
+      return fields;
+    }
+    let candidates = 0;
+    let work = 0;
+    for (const parent of cardParents) {
+      if (++candidates > 200 || work > 12000) {
+        truncated = true;
+        break;
+      }
+      if (groups.has(parent)) continue;
+      const siblings = Array.from(parent.children).filter(
+        (node) => node.matches(cardElements) && visible(node),
+      );
+      if (siblings.length < 3) continue;
+      const patterns = new Map();
+      for (const row of siblings) {
+        const tag = row.localName;
+        for (const suffix of [
+          tag,
+          ...Array.from(row.classList)
+            .filter((value) => value.length <= 48)
+            .slice(0, 4)
+            .map((value) => tag + '.' + globalThis.CSS.escape(value)),
+        ]) {
+          if (!patterns.has(suffix)) patterns.set(suffix, []);
+          patterns.get(suffix).push(row);
+        }
+      }
+      const choices = Array.from(patterns)
+        .filter(([, rows]) => rows.length >= 3)
+        .sort(
+          (a, b) =>
+            b[1].length - a[1].length || Number(b[0].includes('.')) - Number(a[0].includes('.')),
+        );
+      const tried = new Set();
+      for (const [suffix, rows] of choices.slice(0, 6)) {
+        const sample = rows.slice(0, 100);
+        const signature = sample.map((row) => siblings.indexOf(row)).join(',');
+        if (tried.has(signature)) continue;
+        tried.add(signature);
+        work += sample.length * 12;
+        if (work > 12000) {
+          truncated = true;
+          break;
+        }
+        if (
+          sample.some(
+            (row) =>
+              row.matches(excluded) ||
+              row.querySelector('table,form,ul,ol,article,[role=grid],[role=list]'),
+          )
+        )
+          continue;
+        const layout = cardFields(sample);
+        if (
+          layout.length < 2 ||
+          !layout.some(
+            (field) => new Set(field.nodes.map((node) => compact(rendered(node)))).size > 1,
+          )
+        )
+          continue;
+        cards.set(parent, { suffix, layout });
+        groups.set(parent, new Map([['cards', rows]]));
+        break;
+      }
+    }
     const entries = [];
     let index = 0;
     let size = 0;
@@ -842,13 +1004,20 @@ export default function pageAction(input, nonce) {
           return { datasets: entries, nextOffset: index - 1, truncated };
         const base = locator(parent);
         const suffix =
-          type === 'table'
-            ? ':is(tr,[role=row]):not(:has(> [role=columnheader]))'
-            : type === 'list'
-              ? ':is(li,[role=listitem])'
-              : ':is(article,[role=article])';
+          type === 'cards'
+            ? cards.get(parent).suffix
+            : type === 'table'
+              ? ':is(tr,[role=row]):not(:has(> [role=columnheader]))'
+              : type === 'list'
+                ? ':is(li,[role=listitem])'
+                : ':is(article,[role=article])';
         const selector = base && base + ' > ' + suffix;
-        const warnings = [];
+        const warnings = type === 'cards' ? ['inferred-layout'] : [];
+        if (
+          type === 'cards' &&
+          cards.get(parent).layout.some((field) => field.spec.selector.includes(':nth-of-type('))
+        )
+          warnings.push('positional-fields');
         const valid =
           selector &&
           selector.length <= 500 &&
@@ -871,7 +1040,10 @@ export default function pageAction(input, nonce) {
           }
         }
         const region =
-          parent.closest('table,[role=table],[role=grid],ul,ol,[role=list],section,main') ?? parent;
+          type === 'cards'
+            ? parent
+            : (parent.closest('table,[role=table],[role=grid],ul,ol,[role=list],section,main') ??
+              parent);
         const title = compact(
           region.getAttribute('aria-label') ||
             region.querySelector(':scope > caption,:scope > h1,:scope > h2')?.innerText,
@@ -922,6 +1094,7 @@ export default function pageAction(input, nonce) {
               node.querySelector('input,textarea,select,[contenteditable=true]')
             )
               return null;
+            if (spec.read === 'datetime') return compact(node.getAttribute('datetime')) || null;
             if (spec.read === 'href')
               return /^https?:/.test(node.href) && node.href.length < 1024 ? node.href : null;
             return compact(rendered(node)) || null;
@@ -951,6 +1124,9 @@ export default function pageAction(input, nonce) {
               nodes,
             );
           }
+        } else if (type === 'cards') {
+          for (const field of cards.get(parent).layout)
+            add(field.name, field.label, field.spec, field.nodes);
         } else add('text', '', { read: 'text' }, inspected);
         if (inspected.every((row) => row.querySelectorAll('a[href]').length === 1))
           add(
