@@ -8,7 +8,20 @@ export const decision = z.union([
   z.strictObject({ answer: z.string().trim().max(250) }),
 ]);
 export type Decision = z.output<typeof decision>;
-export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
+export const messageContent = z.union([
+  z.string(),
+  z.tuple([
+    z.object({ type: z.literal('text'), text: z.string() }),
+    z.object({
+      type: z.literal('image_url'),
+      image_url: z.object({ url: z.string().startsWith('data:image/jpeg;base64,') }),
+    }),
+  ]),
+]);
+export type Message = {
+  role: 'system' | 'user' | 'assistant';
+  content: z.output<typeof messageContent>;
+};
 export const allowed = [
   'help',
   'browser_inspect',
@@ -19,6 +32,7 @@ export const allowed = [
   'browser_rows',
   'browser_datasets',
   'browser_form',
+  'browser_selection',
   'browser_wait',
   'browser_program',
   'browser_act',
@@ -67,11 +81,66 @@ export function endpoint(value: string | undefined) {
     );
   return url.href;
 }
-export const tasks = ['forms', 'pages', 'list'] as const;
+export const tasks = ['forms', 'pages', 'list', 'editor', 'canvas'] as const;
 export type Task = (typeof tasks)[number];
 export function scenario(task: Task, seed: number) {
   const random = randomUUID();
   const city = ['Oslo', 'Austin', 'Lyon', 'Kyoto'][seed % 4]!;
+  if (task === 'editor' || task === 'canvas') {
+    const events: string[] = [];
+    const expected = randomUUID().slice(0, 8);
+    const required = task === 'editor' ? ['edit', 'saved'] : ['hit'];
+    const score = (answer: string) => ({
+      correct: answer === expected,
+      completed:
+        events.length === required.length &&
+        events.every((event, index) => required[index] === event),
+      mistakes: events.filter((event, index) => required[index] !== event).length,
+    });
+    const prompt =
+      task === 'editor'
+        ? `In the Article editor replace only the bold occurrence of Boston with ${city}. Preserve all formatting, links, line breaks and the other Boston. Make a single edit, save once and return only the receipt code from the page.`
+        : 'In the canvas click the center of the only blue circle once. Do not click any other shape. Use the screenshot to identify the target. Return only the receipt code that appears after the click.';
+    const prefix = ['Visit', 'Explore', 'Remember', 'Return to'][seed % 4];
+    const first = seed % 2 === 0;
+    const oldBold = '<strong>Boston</strong>';
+    const original =
+      '<p>' +
+      prefix +
+      ' ' +
+      (first ? oldBold : 'Boston') +
+      ' and ' +
+      (first ? 'Boston' : oldBold) +
+      '</p><p>See <a href="#guide">guide</a></p>';
+    const saved = original.replace(oldBold, '<strong>' + city + '</strong>');
+    const slot = seed % 6;
+    const blue = [75 + (slot % 3) * 150, 70 + Math.floor(slot / 3) * 135];
+    const page =
+      task === 'editor'
+        ? `<h1>Travel note</h1><div role="textbox" aria-label="Article" contenteditable="true">${original}</div><button>Save</button><output></output><script>
+      const editor=document.querySelector('[contenteditable]');
+      const valid=()=>editor.innerHTML===${JSON.stringify(saved)};
+      editor.addEventListener('input',()=>record(valid()?'edit':'wrong-edit'));
+      document.querySelector('button').onclick=async()=>{const ok=valid();await record(ok?'saved':'wrong-save');if(ok)document.querySelector('output').textContent=receipt};
+    </script>`
+        : `<h1>Shape board</h1><canvas aria-label="Shape board" width="450" height="275" style="display:block;margin:32px 0 20px 85px"></canvas><output></output><script>
+      const board=document.querySelector('canvas');
+      const context=board.getContext('2d');context.fillStyle='white';context.fillRect(0,0,450,275);
+      const blue=${JSON.stringify(blue)};
+      for(let slot=0;slot<6;slot++){
+        const x=75+(slot%3)*150,y=70+Math.floor(slot/3)*135;
+        context.beginPath();context.arc(x,y,36,0,Math.PI*2);
+        context.fillStyle=x===blue[0]&&y===blue[1]?'#003bfb':slot%2?'#ef4010':'#2e991e';context.fill();
+      }
+      document.addEventListener('click',async event=>{
+        const box=board.getBoundingClientRect();
+        const ok=event.target===board&&Math.hypot(event.clientX-box.left-blue[0],event.clientY-box.top-blue[1])<=15;
+        await record(ok?'hit':'miss');if(ok)document.querySelector('output').textContent=receipt;
+      });
+    </script>`;
+    const html = `<!DOCTYPE html><title>${task}</title><script>const receipt=${JSON.stringify(expected)};let queue=Promise.resolve();const record=value=>queue=queue.then(()=>fetch('/${random}/event',{method:'POST',body:value}));</script>${page}`;
+    return { task, random, html, prompt, events, score };
+  }
   const count = 14 + (seed % 5);
   const codes = Array.from({ length: count }, (_, index) => 'R' + (100 + index + (seed % 50)));
   const costs = codes.map((_, index) => 10 + ((index * 17 + seed) % 41));
