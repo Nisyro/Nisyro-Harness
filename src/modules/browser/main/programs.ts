@@ -9,7 +9,12 @@ type Plan = {
   resumeFrom?: number;
 };
 type Binding = { tabId: string; revision: number };
-type Dispatch = Binding & { index: number; action: string; status: 'pending' | 'sent' | 'verify' };
+type Dispatch = Binding & {
+  verified?: true;
+  index: number;
+  action: string;
+  status: 'pending' | 'sent' | 'verify';
+};
 type Entry = {
   fingerprint: string;
   progress: ProgramProgress;
@@ -122,6 +127,7 @@ export class ProgramLedger {
         revision = entry.progress.revision,
         tabId = entry.progress.tabId,
         returning = false,
+        verified = false,
       ) => {
         signal.throwIfAborted();
         if (this.live !== entry) throw new Error('Program was discarded.');
@@ -135,7 +141,10 @@ export class ProgramLedger {
         }
         entry.progress.tabId = tabId;
         entry.progress.revision = revision;
-        if (currentWrite) currentWrite.status = 'sent';
+        if (currentWrite) {
+          currentWrite.status = 'sent';
+          if (verified) currentWrite.verified = true;
+        }
         currentWrite = undefined;
         dispatched = false;
         entry.progress.nextStep++;

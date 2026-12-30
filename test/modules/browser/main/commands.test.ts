@@ -138,3 +138,22 @@ describe('Browser command domain', () => {
     expect(openLink('https://example.org')).toBe(false);
   });
 });
+
+it('rejects ambiguous program proof requests before dispatch', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 1 };
+  const step = { action: 'click', target: { selector: 'button' } };
+  const condition = { selector: 'output', text: 'Saved' };
+  const parses = (verify: unknown, extra: object = {}) =>
+    tools.browser_program.schema.safeParse({ ...scope, steps: [{ ...step, ...extra, verify }] })
+      .success;
+  expect(parses({ condition })).toBe(true);
+  expect(parses({ condition: {} })).toBe(false);
+  expect(parses({ condition, timeout: 500, stableMs: 500 })).toBe(false);
+  expect(parses({ condition, network: { after: 0, method: 'POST', pathIncludes: '/save' } })).toBe(
+    false,
+  );
+  expect(parses({ condition, network: { method: 'POST' } })).toBe(false);
+  expect(
+    parses({ condition }, { destination: { url: 'https://example.org/', selector: 'main' } }),
+  ).toBe(false);
+});

@@ -334,6 +334,21 @@ const destination = z.strictObject({
   text: text.optional(),
   timeout: z.int().min(500).max(20000).default(8000),
 });
+const verify = z
+  .strictObject({
+    condition: pageTest,
+    network: requestFilter
+      .omit({ after: true })
+      .extend({
+        method: z.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']),
+        pathIncludes: z.string().trim().min(1).max(256),
+      })
+      .optional(),
+    stableMs: z.int().min(0).max(5000).default(120),
+    timeout: z.int().min(200).max(20000).default(5000),
+  })
+  .refine((input) => input.stableMs < input.timeout, 'Verification timeout must exceed stableMs.')
+  .optional();
 const programStep = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('returnToOpener'),
@@ -391,39 +406,56 @@ const programStep = z.discriminatedUnion('action', [
     limit: z.int().positive().max(20).default(5),
   }),
   z.strictObject({ when, action: z.literal('assert'), target: programTarget, contains: text }),
+  z
+    .strictObject({
+      when,
+      verify,
+      action: z.literal('click'),
+      target: programTarget,
+      destination: destination.optional(),
+    })
+    .refine(
+      (step) => !(step.destination && step.verify),
+      'Choose destination for navigation or verify for an in-page change.',
+    ),
+  z.strictObject({ when, action: z.literal('hover'), target: programTarget }),
   z.strictObject({
     when,
-    action: z.literal('click'),
+    verify,
+    action: z.literal('doubleClick'),
     target: programTarget,
-    destination: destination.optional(),
   }),
   z.strictObject({
     when,
-    action: z.enum(['hover', 'doubleClick']),
-    target: programTarget,
-  }),
-  z.strictObject({
-    when,
+    verify,
     action: z.enum(['fill', 'paste']),
     target: programTarget,
     text: z.string().max(4000),
     append: z.boolean().default(false),
   }),
-  z.strictObject({ when, action: z.literal('check'), target: programTarget, checked: z.boolean() }),
   z.strictObject({
     when,
+    verify,
+    action: z.literal('check'),
+    target: programTarget,
+    checked: z.boolean(),
+  }),
+  z.strictObject({
+    when,
+    verify,
     action: z.literal('select'),
     target: programTarget,
     value: z.string().max(1000),
   }),
   z.strictObject({
     when,
+    verify,
     action: z.literal('press'),
     target: programTarget.optional(),
     key,
     shift: z.boolean().optional(),
   }),
-  z.strictObject({ when, ...rangeEdit, target: programTarget }),
+  z.strictObject({ when, verify, ...rangeEdit, target: programTarget }),
 ]);
 const program = z
   .strictObject({
@@ -725,6 +757,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     }
     const start = Date.now();
     let started = false;
+    let verified = false;
     let write: ReturnType<typeof beginWrite> | undefined;
     const finish = track(ctx, tab, step.action, {
       programId: run.programId,
@@ -820,7 +853,21 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           write = attempt;
           const goal = step.action === 'click' ? step.destination : undefined;
           const url = goal ? expectedLocation(tab, goal) : undefined;
+          const proof = 'verify' in step ? step.verify : undefined;
+          const preflight = async () => {
+            if (!proof) return;
+            check();
+            const [initial] = await probePage(tab, [proof.condition]);
+            check();
+            if (!initial || initial.matched)
+              throw new Error(
+                'Verification condition already holds. No input sent. Inspect the previous outcome before continuing.',
+              );
+          };
+          if (proof) await preflight();
+          let cursor: number | undefined;
           const dispatch = () => {
+            if (proof?.network && cursor === undefined) cursor = tab.network.query({}, 1).cursor;
             run.beforeInput(step.action);
             attempt.dispatched();
             started = true;
@@ -842,7 +889,37 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
               crossOrigin: reviewDestination,
             };
           } else {
-            await interact(tab, { ...step, ref }, check, undefined, dispatch);
+            await interact(
+              tab,
+              { ...step, ref },
+              check,
+              proof && (step.action === 'click' || step.action === 'doubleClick')
+                ? preflight
+                : undefined,
+              dispatch,
+            );
+            if (proof) {
+              check();
+              if (!started)
+                throw new Error(
+                  'No input was dispatched. Inspect the control state before continuing.',
+                );
+              const outcome = await waitFor(
+                tab,
+                {
+                  ...proof.condition,
+                  timeout: proof.timeout,
+                  stableMs: proof.stableMs,
+                  ...(proof.network && cursor !== undefined
+                    ? { network: { ...proof.network, after: cursor } }
+                    : {}),
+                },
+                ctx.signal,
+              );
+              check();
+              result = { verified: true, ...outcome };
+              verified = true;
+            }
             if (goal && url) {
               const previous = revision;
               revision = await confirmDestination(ctx, tab, previous, url, goal);
@@ -857,7 +934,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         if (size > 32000)
           throw new Error('Result limit exceeded. Split the remaining reads into smaller pages.');
       }
-      run.advance(revision, tab.id, step.action === 'returnToOpener');
+      run.advance(revision, tab.id, step.action === 'returnToOpener', verified);
       write?.complete();
       finish('ok');
       trace.push({
@@ -1041,7 +1118,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes.',
+      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
       program,
       runProgram,
       120000,

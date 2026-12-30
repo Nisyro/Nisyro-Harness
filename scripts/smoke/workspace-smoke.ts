@@ -338,6 +338,23 @@ app
     const childAddress = childSite.address();
     assert.ok(childAddress && typeof childAddress === 'object');
     const site = createServer((request, response) => {
+      if (request.url === '/draft-confirm?private=omit' && request.method === 'POST') {
+        response.writeHead(200, { 'Content-Type': 'text/plain' });
+        response.end('Saved');
+        return;
+      }
+      if (request.url === '/program-proof') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<!doctype html><button id="save">Save draft</button><button id="blocked">Blocked</button><button id="next">Next</button><button id="hover">Hover</button><output>Waiting</output><span>0</span><script>
+        const out=document.querySelector('output');const hits=document.querySelector('span');
+        const count=()=>hits.textContent=String(Number(hits.textContent)+1);
+        document.querySelector('#save').onclick=async()=>{count();await fetch('/draft-confirm?private=omit',{method:'POST'});setTimeout(()=>out.textContent='Draft saved',170)};
+        document.querySelector('#blocked').onclick=()=>{count();out.textContent='Pending'};
+        document.querySelector('#next').onclick=()=>out.textContent='Continued';
+        const hover=document.querySelector('#hover');hover.onmouseenter=()=>out.textContent='Preexisting';hover.onclick=count;
+        </script>`);
+        return;
+      }
       if (request.url === '/keyboard-target') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(
@@ -490,6 +507,99 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/program-proof', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: '#save' });
+        const stamp = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', opened));
+        const save = {
+          action: 'click',
+          target: { selector: '#save' },
+          verify: {
+            condition: { selector: 'output', text: 'Draft saved', count: 1 },
+            network: { method: 'POST', pathIncludes: '/draft-confirm', status: 200 },
+            timeout: 3000,
+            stableMs: 160,
+          },
+        };
+        const programId = randomUUID();
+        const success = await runBrowser('browser_program', {
+          ...stamp,
+          programId,
+          steps: [save, { action: 'read', target: { selector: 'output' } }],
+        });
+        assert.match(JSON.stringify(success), /"complete":true/);
+        assert.match(JSON.stringify(success), /Draft saved/);
+        assert.doesNotMatch(JSON.stringify(success), /private=omit/);
+        const status = await runBrowser('browser_program_status', { programId });
+        z.object({
+          writes: z.tuple([z.object({ verified: z.literal(true), status: z.literal('sent') })]),
+        }).parse(status);
+        const repeat = await runBrowser('browser_program', { ...stamp, steps: [save] });
+        z.object({
+          ok: z.literal(false),
+          resumeFrom: z.literal(0),
+          error: z.string().regex(/already holds/),
+        }).parse(repeat);
+        const hover = await runBrowser('browser_program', {
+          ...stamp,
+          steps: [
+            {
+              action: 'click',
+              target: { selector: '#hover' },
+              verify: { condition: { text: 'Preexisting', selector: 'output' } },
+            },
+          ],
+        });
+        z.object({
+          ok: z.literal(false),
+          resumeFrom: z.literal(0),
+          error: z.string().regex(/already holds/),
+        }).parse(hover);
+        await runBrowser('browser_wait', { ...opened, selector: 'span', text: '1' });
+        const blocked = {
+          ...stamp,
+          programId: randomUUID(),
+          steps: [
+            {
+              ...save,
+              target: { selector: '#blocked' },
+              verify: {
+                ...save.verify,
+                condition: { selector: 'output', text: 'Pending' },
+                timeout: 550,
+              },
+            },
+            { action: 'click', target: { selector: '#next' } },
+          ],
+        };
+        const failed = await runBrowser('browser_program', blocked);
+        z.object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(0),
+          error: z.string().regex(/No matching request/),
+          writes: z.tuple([z.object({ status: z.literal('verify') })]),
+        }).parse(failed);
+        await assert.rejects(
+          runBrowser('browser_program', { ...blocked, resumeFrom: 0 }),
+          /uncertain/,
+        );
+        await assert.rejects(
+          runBrowser('browser_act', { ...stamp, action: 'click', selector: '#next' }),
+          /UNVERIFIED_WRITE_RETRY/,
+        );
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Pending' });
+        await runBrowser('browser_wait', { ...opened, selector: 'span', text: '2' });
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
+      }
       {
         const opened = z
           .object({ tabId: z.uuid() })
