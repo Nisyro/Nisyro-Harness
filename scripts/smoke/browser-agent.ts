@@ -1,10 +1,44 @@
 import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import type { BrowserWindow } from 'electron';
+import { nativeImage, type BrowserWindow } from 'electron';
+
+const imagePart = z.object({
+  type: z.literal('image_url'),
+  image_url: z.object({ url: z.string() }),
+});
+function receivedImages(messages: { content?: unknown }[]) {
+  const colors: string[] = [];
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      const image = imagePart.safeParse(part);
+      if (!image.success) continue;
+      const pixels = nativeImage.createFromDataURL(image.data.image_url.url);
+      if (pixels.isEmpty()) {
+        colors.push('invalid');
+        continue;
+      }
+      const { width, height } = pixels.getSize();
+      const data = pixels.resize({ width: 1, height: 1, quality: 'best' }).toBitmap();
+      const [blue = 0, green = 0, red = 0] = data;
+      const color =
+        red > green + 60 && red > blue + 60
+          ? 'red'
+          : blue > red + 60 && blue > green + 60
+            ? 'blue'
+            : 'other';
+      colors.push(color + ' ' + width + 'x' + height);
+    }
+  }
+  return colors;
+}
 
 export async function exerciseAgent(window: BrowserWindow, sessionId: string, url: string) {
   const model = 'browser-smoke';
+  const vision = process.env.NISYRO_SMOKE_TEXT_ONLY !== '1';
+  let media: string[] = [];
+  let omitted = false;
   let calls = 0;
   let receivedPage = false;
   let completed = false;
@@ -31,7 +65,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
   const call = `const call = async(command,input={})=>{const result=await tools.nisyro({command,input});if(result.isError)throw new Error(JSON.stringify(result.error));return result.data};`;
   const setup = `${call} const {active,tabs}=await call('browser_tabs');const {revision}=tabs.find(t=>t.tabId===active);const plan={...${plan},tabId:active,revision};`;
   const turns = [
-    `${call} const help=[];let offset=0;do{const batch=await call('help',{domain:'browser',view:'summary',offset});help.push(batch);offset=batch.nextOffset}while(offset!=null&&help.length<10);const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');const target=await call('browser_context',{selector:'label + button'});const shot=await call('browser_screenshot',{ref:target.untrusted.target.ref});return {opened,form,help,verifiedCrop:shot.clip?.ref===target.untrusted.target.ref && shot.pixels.width>0 && !shot.images?'region verified':'missing crop'}`,
+    `${call} const help=[];let offset=0;do{const batch=await call('help',{domain:'browser',view:'summary',offset});help.push(batch);offset=batch.nextOffset}while(offset!=null&&help.length<10);const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');const target=await call('browser_context',{selector:'label + button'});const shot=await call('browser_screenshot',{ref:target.untrusted.target.ref,padding:0});const second=await call('browser_screenshot',{selector:'#name',padding:0});return {opened,form,help,verifiedCrop:shot.clip?.ref===target.untrusted.target.ref && shot.pixels.width>0 && second.clip?.width>shot.clip.width && !shot.images && !second.images?'region verified':'missing crop'}`,
     setup +
       `const probe=await call('browser_probe',{tabId:plan.tabId,revision:plan.revision,tests:[{role:'textbox',name:'Topic',count:1}]});if(!probe.untrusted.tests[0].matched)return probe;return await call('browser_program',{...plan,stepBudget:1})`,
     setup +
@@ -57,6 +91,10 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       const usesTools = input.tools?.some((tool) => tool.function.name === 'run_code');
       const result = input.messages.findLast((message) => message.role === 'tool');
       if (result) lastResult = JSON.stringify(result.content);
+      if (usesTools && calls === 1) {
+        media = receivedImages(input.messages);
+        omitted = lastResult.includes('Images omitted');
+      }
       const issue = usesTools && calls < turns.length;
       const code = turns[calls];
       if (
@@ -139,6 +177,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
       apiKey: 'local-test',
       models: [model],
+      modelConfigs: { [model]: { vision } },
     };
     await window.webContents.executeJavaScript(
       `window.nisyro.bridge.invoke('llm:save',${JSON.stringify(options)})`,
@@ -191,6 +230,18 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
     );
     assert.ok(completed, lastResult.slice(0, 1000));
     assert.match(reply.content, /Verified page content/);
+    assert.equal(omitted, !vision, JSON.stringify({ vision, media, omitted }));
+    assert.deepEqual(
+      media.map((item) => item.split(' ')[0]),
+      vision ? ['red', 'blue'] : [],
+      JSON.stringify({ vision, media }),
+    );
+    assert.doesNotMatch(JSON.stringify(reply.toolResults?.[0]?.output?.text), /data:image\//);
+    console.log(
+      vision
+        ? 'Vision fixture received ' + media.join(', ')
+        : 'Text fixture received metadata with image omission notice',
+    );
   } finally {
     provider.close();
   }

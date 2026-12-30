@@ -164,6 +164,8 @@ Call browser_changes before expanding a menu, switching a filter or waiting for 
 
 ## Identify ambiguous controls
 
+Browser screenshots are attached to the model request in tool call order when the current model supports images. The script receives metadata such as pixels and clip. It does not receive image bytes. Keep the returned metadata and the intended control name together when comparing multiple crops. If the response says images were omitted, rely on browser_context, browser_form, browser_text or browser_changes to check the result. Never claim a visual detail based on crop coordinates alone.
+
 For repeated rows or an unlabeled icon, call browser_context with one inspected ref. Check the nearest ancestors, descriptions, icon hints and siblings. A returned selector uniquely matched this element at inspection time. Recheck the region after a rerender. For a visual check use browser_screenshot with the ref and padding up to 300 CSS pixels. The image shows only the visible part of the region, including any overlays. To convert a crop point to a viewport point, multiply the image point by clip.width / pixels.width and clip.height / pixels.height respectively and add clip.left and clip.top. Prefer an inspected ref for input.
 
 ## Optional steps and required preconditions

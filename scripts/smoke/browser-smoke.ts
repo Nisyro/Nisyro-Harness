@@ -27,7 +27,7 @@ const server = createServer((request, response) => {
     'X-Frame-Options': 'DENY',
   });
   response.end(`<!DOCTYPE html><title>Browser fixture</title><style>body{font:16px system-ui;padding:1rem;color:#242424}input,button{padding:.5rem;margin:.2rem}h2{font-weight:500}</style>
- <h2>Project notes</h2>
+ ${request.url?.endsWith('/agent') ? '<style>label + button{background:#d81716;color:white;border:0}#name{background:#1125df;color:white;border:0}</style>' : ''}<h2>Project notes</h2>
  <label>Topic <input id="name"></label><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button>
  <p><output></output></p><a href="/second" target="_blank">Open details</a>
  <div id="host"></div><script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button>Shadow</button>'</script>
