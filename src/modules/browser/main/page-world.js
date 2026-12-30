@@ -1519,6 +1519,12 @@ export default function pageAction(input, nonce) {
           continue;
         const data = Object.fromEntries(
           Object.entries(input.fields).map(([name, spec]) => {
+            if (
+              input.numericColumns?.includes(name) &&
+              spec.selector &&
+              row.querySelectorAll(spec.selector).length !== 1
+            )
+              return [name, null];
             const value = extract(row, spec);
             if (name === input.key) {
               if (spec.selector && row.querySelectorAll(spec.selector).length !== 1)

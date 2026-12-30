@@ -24,6 +24,31 @@ return await tools.nisyro({
 });
 ```
 
+## Summarize amounts on the device
+
+For browser_collect or browser_paginate add summary with columns naming one to six text fields. Inspect the first records and the advertised total first. Start at the top or on page one. Check the currency and unit separately. Keep amounts as decimal strings. Never add mixed currencies.
+
+```js
+return await tools.nisyro({
+  command: 'browser_paginate',
+  input: {
+    tabId,
+    revision,
+    selector: 'tbody tr',
+    fields: { id: { selector: '.receipt' }, amount: { selector: '.amount' } },
+    key: 'id',
+    next: { selector: 'button.next', name: 'Next page' },
+    limit: 100,
+    maxPages: 10,
+    summary: { columns: ['amount'], expectedRows: 84 },
+  },
+});
+```
+
+Check reason, count, duplicates and untrusted.summary. The columns contain exact sum, min and max strings for valid unique rows. An empty numeric set has null statistics. The parser accepts signed decimal notation with up to 40 integer and 12 fractional digits. It rejects separators, currency symbols, percentages and exponents. Missing, ambiguous and empty cells count as missing. The first five issues per column identify zero-based positions in the deduplicated rows. Use includeRows true when you also need the rows. Existing row and byte limits still apply. Set limit above the expected total when possible.
+
+Only report a total after verifying the starting page, source count and summary.complete. This flag requires the expected row count, valid values throughout, an observed bottom from scroll position zero or a disabled next button. A missing next control or an unknown total leaves the result unconfirmed. A matching count cannot prove that the site itself lists every record. If incomplete, label all statistics partial and investigate the stop reason before continuing.
+
 ## Collect scrolling lists
 
 For a normal table use browser_rows and nextOffset. For a scrolling or virtualized list, inspect a sample first. Choose a stable unique column such as a product code or record link. Avoid row indexes, repeated titles and recycled element refs. Use browser_collect on a visible active tab to advance through overlapping regions. It begins at the current position and leaves the page at the last sampled region. Use browser_scroll to return to the beginning when appropriate. Supply container for a nested scrolling pane. Scrolling can load additional content.

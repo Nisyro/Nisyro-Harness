@@ -3134,7 +3134,24 @@ app
         ['#lazy', 18],
         ['#recycle', 20],
       ] as const) {
-        const data = await runBrowser('browser_collect', { ...readList, container });
+        const data = await runBrowser('browser_collect', {
+          ...readList,
+          container,
+          summary: { columns: ['sku'], expectedRows: count, includeRows: true },
+        });
+        z.object({
+          untrusted: z.object({
+            summary: z.object({
+              complete: z.literal(true),
+              columns: z.object({
+                sku: z.object({
+                  valid: z.literal(count),
+                  sum: z.literal(String(((count - 1) * count) / 2)),
+                }),
+              }),
+            }),
+          }),
+        }).parse(data);
         const collected = z
           .object({
             reason: z.string(),
@@ -3917,16 +3934,28 @@ app
           settleMs: 120,
         };
         const many = await runBrowser('browser_paginate', {
+          summary: { columns: ['sku'], expectedRows: 3 },
           ...plan,
           next: { selector: 'button', name: 'Next page' },
         });
-        z.object({ reason: z.literal('next-ambiguous'), clicks: z.literal(0) }).parse(many);
+        z.object({
+          reason: z.literal('next-ambiguous'),
+          clicks: z.literal(0),
+          untrusted: z.object({
+            rows: z.tuple([]),
+            summary: z.object({
+              complete: z.literal(false),
+              columns: z.object({ sku: z.object({ sum: z.literal('6') }) }),
+            }),
+          }),
+        }).parse(many);
         const changed = await runBrowser('browser_paginate', {
           ...plan,
           next: { selector: '#next', name: 'Wrong label' },
         });
         z.object({ reason: z.literal('next-changed'), clicks: z.literal(0) }).parse(changed);
         const result = await runBrowser('browser_paginate', {
+          summary: { columns: ['sku'], expectedRows: 7, includeRows: true },
           ...plan,
           next: { selector: '#next', name: 'Next page' },
         });
@@ -3950,6 +3979,14 @@ app
           table.untrusted.rows,
           Array.from({ length: 7 }, (_, n) => ({ sku: String(n + 1), item: 'Item ' + (n + 1) })),
         );
+        z.object({
+          untrusted: z.object({
+            summary: z.object({
+              complete: z.literal(true),
+              columns: z.object({ sku: z.object({ sum: z.literal('28'), valid: z.literal(7) }) }),
+            }),
+          }),
+        }).parse(result);
         const stalled = await runBrowser('browser_paginate', {
           ...plan,
           next: { selector: '#stuck', name: 'No change' },

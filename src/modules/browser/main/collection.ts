@@ -1,3 +1,4 @@
+import { rowReport, summaryPlan, validSummary } from './row-summary';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 
@@ -8,6 +9,7 @@ const fieldName = z
   .refine((key) => !Object.hasOwn(Object.prototype, key));
 export const collection = z
   .strictObject({
+    summary: summaryPlan.optional(),
     tabId: z.uuid(),
     revision: z.int().nonnegative(),
     selector,
@@ -24,6 +26,7 @@ export const collection = z
     maxScrolls: z.int().min(0).max(40).default(12),
     settleMs: z.int().min(100).max(2000).default(400),
   })
+  .refine(validSummary, 'Choose summary columns from the text fields.')
   .refine(
     (input) =>
       Object.keys(input.fields).length <= 12 &&
@@ -119,6 +122,7 @@ export async function collectRows(
         container: input.container,
         fields: input.fields,
         key: input.key,
+        numericColumns: input.summary?.columns,
         containerRef,
         advance,
       }),
@@ -141,7 +145,7 @@ export async function collectRows(
       scrolls,
       count: rows.rows.length,
       duplicates: rows.duplicates,
-      untrusted: { rows: rows.rows },
+      untrusted: rowReport(rows.rows, input.summary, reason, startedAt),
     });
     let stableSince = Date.now();
     for (;;) {

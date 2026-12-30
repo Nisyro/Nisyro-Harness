@@ -1,3 +1,4 @@
+import { rowReport, summaryPlan, validSummary } from './row-summary';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { collection, CollectedRows } from './collection';
@@ -5,6 +6,7 @@ import { collection, CollectedRows } from './collection';
 const { tabId, revision, selector, fields, key, limit, settleMs } = collection.shape;
 export const pagination = z
   .strictObject({
+    summary: summaryPlan.optional(),
     tabId,
     revision,
     selector,
@@ -16,6 +18,7 @@ export const pagination = z
     maxPages: z.int().min(1).max(20).default(5),
     timeout: z.int().min(500).max(15000).default(5000),
   })
+  .refine(validSummary, 'Choose summary columns from the text fields.')
   .refine(
     (input) =>
       Object.keys(input.fields).length <= 12 &&
@@ -53,7 +56,7 @@ export async function paginate(input: Request, driver: Driver) {
     pages,
     count: collected.rows.length,
     duplicates: collected.duplicates,
-    untrusted: { rows: collected.rows },
+    untrusted: rowReport(collected.rows, input.summary, reason),
   });
   const read = async () => {
     driver.signal.throwIfAborted();
@@ -64,6 +67,7 @@ export async function paginate(input: Request, driver: Driver) {
         selector: input.selector,
         fields: input.fields,
         key: input.key,
+        numericColumns: input.summary?.columns,
         next: input.next,
       }),
     );
