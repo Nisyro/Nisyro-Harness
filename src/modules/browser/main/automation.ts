@@ -1,3 +1,4 @@
+import { visualPoint, visualViewport, rememberCapture, mapCapture } from './visual-target';
 import { waitForPaint } from './paint';
 import type { requestWait } from './network';
 import { randomUUID } from 'node:crypto';
@@ -120,16 +121,24 @@ const region = z.object({
   }),
   bounds: z.object({ left: z.number(), right: z.number(), top: z.number(), bottom: z.number() }),
 });
+type VisibleTab = Pick<Tab, 'contents' | 'revision'>;
+async function screen(tab: VisibleTab) {
+  return visualViewport.parse(await page(tab, { action: 'visualViewport' }));
+}
 export async function screenshot(
-  tab: Pick<Tab, 'contents'>,
+  tab: VisibleTab,
   input?: { ref?: string; selector?: string; padding?: number },
 ) {
+  await waitForPaint(tab.contents);
+  const initial = await screen(tab);
   let target =
     input?.ref || input?.selector
       ? region.parse(await page(tab, { ...input, action: 'region' }))
       : undefined;
   let image = await capture(tab);
   let clip;
+  let crop;
+  let original = image;
   if (target) {
     for (let attempt = 0; ; attempt++) {
       const after = region.parse(await page(tab, { ref: target.ref, action: 'region' }));
@@ -151,7 +160,9 @@ export async function screenshot(
     const width = Math.ceil((right * size.width) / viewport.width) - x;
     const height = Math.ceil((bottom * size.height) / viewport.height) - y;
     if (width < 1 || height < 1) throw new Error('Empty screenshot region.');
-    image = image.crop({ x, y, width, height });
+    original = image;
+    crop = { x, y, width, height };
+    image = image.crop(crop);
     clip = { ref: target.ref, left, top, width: right - left, height: bottom - top, viewport };
   }
   const { width, height } = image.getSize();
@@ -159,7 +170,23 @@ export async function screenshot(
     Math.max(width, height) > 1800
       ? image.resize(width >= height ? { width: 1800 } : { height: 1800 })
       : image;
+  const current = await screen(tab);
+  if (JSON.stringify(current) !== JSON.stringify(initial))
+    throw new Error('Viewport changed during capture. Capture the tab again.');
+  const source = original.getSize();
+  const captureId =
+    source.width * source.height <= 16000000
+      ? rememberCapture(
+          tab,
+          current,
+          source,
+          crop ?? { x: 0, y: 0, ...source },
+          frame.getSize(),
+          original.toBitmap(),
+        )
+      : undefined;
   return {
+    captureId,
     ...(clip ? { clip } : {}),
     pageImages: 1,
     images: [{ page: 1, dataUrl: 'data:image/jpeg;base64,' + frame.toJPEG(82).toString('base64') }],
@@ -167,7 +194,28 @@ export async function screenshot(
   };
 }
 
-type Target = { ref?: string; selector?: string; x?: number; y?: number };
+type ImagePoint = z.output<typeof visualPoint>;
+type Target = { ref?: string; selector?: string; x?: number; y?: number; imagePoint?: ImagePoint };
+const visualHit = point.extend({
+  ref: z.string(),
+  hitRef: z.string(),
+  name: z.string(),
+  role: z.string(),
+  bounds: region.shape.bounds,
+});
+export async function visualTarget(tab: VisibleTab, input: ImagePoint, verify = true) {
+  const viewport = await screen(tab);
+  const mapped = mapCapture(tab, input, viewport);
+  if (verify) {
+    const image = await capture(tab);
+    mapped.verify(image.getSize(), image.toBitmap());
+  }
+  const result = visualHit.parse(
+    await page(tab, { action: 'visualTarget', x: mapped.x, y: mapped.y }),
+  );
+  mapCapture(tab, input, await screen(tab));
+  return result;
+}
 type Interaction = Target & {
   action:
     'hover' | 'click' | 'doubleClick' | 'fill' | 'select' | 'press' | 'drag' | 'check' | 'paste';
@@ -179,7 +227,12 @@ type Interaction = Target & {
   to?: Target;
   value?: string;
 };
-async function locate(tab: Pick<Tab, 'contents'>, target: Target) {
+async function locate(tab: VisibleTab, target: Target) {
+  if (target.imagePoint) {
+    if (target.ref || target.selector || target.x !== undefined || target.y !== undefined)
+      throw new Error('Do not mix imagePoint with other target fields.');
+    return visualTarget(tab, target.imagePoint);
+  }
   const coordinate = target.x !== undefined || target.y !== undefined;
   if (
     coordinate &&
@@ -279,14 +332,22 @@ export async function interact(
     const mouse = (type: string, position: z.output<typeof point>, count = 0, held = false) =>
       send('dispatchMouseEvent', {
         type,
-        ...position,
+        x: position.x,
+        y: position.y,
         button: count || held ? 'left' : 'none',
         clickCount: count,
         buttons: held || type === 'mousePressed' ? 1 : 0,
       });
+    const visualEnd = input.to?.imagePoint ? await locate(tab, input.to) : undefined;
     await mouse('mouseMoved', start);
     if (input.action === 'hover') return;
-    const end = input.to ? await locate(tab, input.to) : start;
+    const end = visualEnd ?? (input.to ? await locate(tab, input.to) : start);
+    const verifyHit = async (target: ImagePoint, expected: object) => {
+      if (JSON.stringify(await visualTarget(tab, target, false)) !== JSON.stringify(expected))
+        throw new Error('Target changed during hover. Capture the visible tab again.');
+    };
+    if (input.imagePoint) await verifyHit(input.imagePoint, start);
+    if (input.to?.imagePoint) await verifyHit(input.to.imagePoint, end);
     if (beforePress) {
       const current = await locate(tab, input);
       if (current.x !== start.x || current.y !== start.y)

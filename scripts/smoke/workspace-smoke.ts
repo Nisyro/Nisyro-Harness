@@ -329,6 +329,13 @@ app
     const childAddress = childSite.address();
     assert.ok(childAddress && typeof childAddress === 'object');
     const site = createServer((request, response) => {
+      if (request.url === '/visual-target') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          `<!doctype html><style>body{height:1800px;margin:0}button{position:absolute;left:160px;top:120px;width:140px;height:50px;background:#aabbee;border:0}#decoy{top:220px}#trap{top:320px}</style><button id="item" onclick="this.textContent='Applied';this.style.background='red';document.querySelector('output').textContent='Once'">Apply choice</button><button id="decoy">Other</button><button id="trap" onmouseenter="this.textContent='Replaced'" onclick="document.querySelector('output').textContent='Incorrect'">Move here</button><output>Waiting</output>`,
+        );
+        return;
+      }
       if (request.url === '/full-capture') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
@@ -457,6 +464,90 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/visual-target', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: '#item' });
+        const schema = z.object({
+          captureId: z.uuid(),
+          tabId: z.uuid(),
+          revision: z.number(),
+          pixels: z.object({ width: z.number(), height: z.number() }),
+        });
+        const shot = schema.parse(
+          await runBrowser('browser_screenshot', { ...opened, selector: '#item', padding: 0 }),
+        );
+        const scope = { tabId: shot.tabId, revision: shot.revision };
+        const center = { captureId: shot.captureId, unit: 'fraction', x: 0.5, y: 0.5 };
+        const preview = await runBrowser('browser_visual_target', { ...scope, imagePoint: center });
+        const hit = z
+          .object({
+            untrusted: z.object({
+              x: z.number(),
+              y: z.number(),
+              name: z.literal('Apply choice'),
+              role: z.literal('button'),
+            }),
+          })
+          .parse(preview).untrusted;
+        assert.ok(Math.abs(hit.x - 230) < 2 && Math.abs(hit.y - 145) < 2);
+        await assert.rejects(
+          runBrowser('browser_act', {
+            ...scope,
+            action: 'click',
+            imagePoint: center,
+            selector: '#decoy',
+          }),
+          /mix imagePoint/,
+        );
+        const pixel = {
+          captureId: shot.captureId,
+          unit: 'pixel',
+          x: Math.floor(shot.pixels.width / 2),
+          y: Math.floor(shot.pixels.height / 2),
+        };
+        await assert.rejects(
+          runBrowser('browser_visual_target', {
+            ...scope,
+            imagePoint: { ...pixel, x: shot.pixels.width },
+          }),
+          /outside screenshot/,
+        );
+        await runBrowser('browser_act', { ...scope, action: 'click', imagePoint: pixel });
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Once' });
+        await assert.rejects(
+          runBrowser('browser_act', { ...scope, action: 'click', imagePoint: center }),
+          /Stale screenshot/,
+        );
+        const trap = schema.parse(
+          await runBrowser('browser_screenshot', { ...scope, selector: '#trap', padding: 0 }),
+        );
+        await assert.rejects(
+          runBrowser('browser_act', {
+            ...scope,
+            action: 'click',
+            imagePoint: { ...center, captureId: trap.captureId },
+          }),
+          /changed during hover/,
+        );
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Once' });
+        const whole = schema.parse(await runBrowser('browser_screenshot', scope));
+        await runBrowser('browser_scroll', { ...scope, dy: 200 });
+        await assert.rejects(
+          runBrowser('browser_visual_target', {
+            ...scope,
+            imagePoint: { ...center, captureId: whole.captureId },
+          }),
+          /Stale screenshot/,
+        );
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
+      }
       const opened = z.object({ tabId: z.uuid() }).parse(await runBrowser('browser_open', { url }));
       await runBrowser('browser_wait', { text: 'first visit' });
       await assert.rejects(runBrowser('browser_screenshot', opened), /hidden/);

@@ -19,7 +19,8 @@ import { workspaceFilePath, readWorkspaceEntry } from '../../workspace';
 import { browser, type Browser } from './browser';
 import { webUrl } from './address';
 import { preferences } from './preferences';
-import { interact, page, screenshot, waitFor } from './automation';
+import { visualPoint } from './visual-target';
+import { interact, page, screenshot, visualTarget, waitFor } from './automation';
 import { localPage } from './profile';
 import type { Tab } from './tab';
 import skill from './skill/SKILL.md?raw';
@@ -30,7 +31,12 @@ const selector = z.string().trim().min(1).max(500);
 const ref = z.string().min(1).max(80);
 const target = { ref: ref.optional(), selector: selector.optional() };
 const coordinate = z.number().min(0).max(32768);
-const location = { ...target, x: coordinate.optional(), y: coordinate.optional() };
+const location = {
+  ...target,
+  x: coordinate.optional(),
+  y: coordinate.optional(),
+  imagePoint: visualPoint.optional(),
+};
 const offset = z.int().nonnegative().max(10_000_000).default(0);
 const text = z.string().min(1).max(512);
 const predicate = z.strictObject({
@@ -766,7 +772,13 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         const image = shot.images[0];
         if (!image) throw new Error('No screenshot available.');
         images.push({ ...image, page: images.length + 1 });
-        result = { label: step.label, page: images.length, pixels: shot.pixels, clip: shot.clip };
+        result = {
+          label: step.label,
+          page: images.length,
+          pixels: shot.pixels,
+          clip: shot.clip,
+          captureId: shot.captureId,
+        };
       } else if (step.action === 'inspect') result = await page(tab, step);
       else if (step.action === 'form' || step.action === 'scroll') {
         const ref = step.target ? await resolveTarget(tab, step.target, ctx, check) : undefined;
@@ -1429,9 +1441,21 @@ export const browserDomain = {
       },
       120000,
     ),
+    browser_visual_target: command(
+      'read',
+      'Preview the control under a point in a recent viewport or cropped screenshot without moving the pointer. Supply tabId, revision and imagePoint {captureId,unit,x,y}. Use pixel for zero-based image pixels or fraction for ratios from 0 inclusive to 1 exclusive. Verify untrusted role and name before input. Recapture after changes.',
+      z.strictObject({ tabId: z.uuid(), revision: z.int().nonnegative(), imagePoint: visualPoint }),
+      async (input, ctx) => {
+        const tab = checkedTab(ctx, input);
+        guard(ctx, tab, input.revision);
+        const untrusted = await visualTarget(tab, input.imagePoint);
+        guard(ctx, tab, input.revision);
+        return { tabId: tab.id, revision: tab.revision, untrusted };
+      },
+    ),
     browser_screenshot: command(
       'read',
-      'Capture a visible viewport or crop to a visible ref or unique selector with padding in CSS pixels. clip gives the crop location in viewport CSS coordinates. Use fullPage for the whole rendered document without scrolling, excluding ref, selector and padding. The image may be scaled. Avoid sensitive screens.',
+      'Capture a visible viewport or crop to a visible ref or unique selector with padding in CSS pixels. clip gives the crop location in viewport CSS coordinates. Use fullPage for the whole rendered document without scrolling, excluding ref, selector and padding. The image may be scaled. Use captureId with browser_visual_target or browser_act imagePoint for viewport and crop images. Full-page images are read only. Avoid sensitive screens.',
       z
         .strictObject({
           ...versioned,
@@ -1544,7 +1568,7 @@ export const browserDomain = {
     ),
     browser_act: command(
       'restrictedWrite',
-      'Interact with the active tab using an inspected ref, unique CSS selector or viewport CSS point x,y. Fill and paste replace text unless append. Check sets a desired state. Use observe with an optional wait after input to verify the result. Use tabId and revision from inspection to prevent stale actions. Press acts on current focus. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
+      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. Use observe with an optional wait after input to verify the result. Use tabId and revision from inspection to prevent stale actions. Press acts on current focus. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
       interaction,
       async (input, ctx) => {
         const tab = ctx.tab(input.tabId);
@@ -1556,6 +1580,18 @@ export const browserDomain = {
             throw new Error('Tab changed. Select the intended tab first.');
         };
         check();
+        if (
+          'imagePoint' in input &&
+          input.imagePoint &&
+          (input.tabId === undefined || input.revision === undefined)
+        )
+          throw new Error('Supply tabId and revision from the screenshot.');
+        if (
+          input.action === 'drag' &&
+          (input.imagePoint || input.to.imagePoint) &&
+          (!input.imagePoint || input.imagePoint.captureId !== input.to.imagePoint?.captureId)
+        )
+          throw new Error('Use both drag points from the same screenshot.');
         const write = beginWrite(tab, input.action);
         const finish = track(ctx, tab, input.action);
         try {

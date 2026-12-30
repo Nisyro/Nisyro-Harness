@@ -1457,6 +1457,43 @@ export default function pageAction(input, nonce) {
     }
     return true;
   }
+  if (input.action === 'visualViewport') {
+    if (!state.visual) {
+      state.visual = { id: nonce, changes: 0 };
+      const changed = () => {
+        state.visual.changes++;
+      };
+      window.addEventListener('scroll', changed, true);
+      window.addEventListener('resize', changed);
+    }
+    return {
+      width: innerWidth,
+      height: innerHeight,
+      scrollX,
+      scrollY,
+      ratio: window.devicePixelRatio,
+      generation: state.visual.id + '-' + state.visual.changes,
+    };
+  }
+  if (input.action === 'visualTarget') {
+    const { x, y } = input;
+    const node = hit(x, y);
+    if (!node || !visible(node) || node.closest('iframe,[inert],:disabled,[aria-disabled=true]'))
+      throw Error('No usable target at this point. Inspect the visible page.');
+    ensureOrdinaryField(node);
+    const control = node.closest('a[href],button,input,select,textarea,label,[role]') ?? node;
+    ensureOrdinaryField(control);
+    const item = describe(control);
+    return {
+      x,
+      y,
+      ref: reference(control),
+      hitRef: reference(node),
+      role: item.role,
+      name: item.name,
+      bounds: position(control),
+    };
+  }
   if (input.action === 'point') {
     if (input.x < 0 || input.y < 0 || input.x >= innerWidth || input.y >= innerHeight)
       throw Error('Point outside viewport');
