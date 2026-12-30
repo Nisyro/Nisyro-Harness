@@ -3286,6 +3286,8 @@ export const messages: Record<string, string> = {
   'settings.has_been_suspended_to': '已暂停至',
   'settings.help': '帮助',
   'settings.help_me_summarize_unread': '每周帮我汇总未读邮件',
+  'settings.hide_finished_reasoning': '隐藏已完成的思考过程',
+  'settings.hide_finished_reasoning_description': '仅在思考中实时展示，结束后不显示在对话记录中。',
   'settings.hotkey': '热键',
   'settings.import_existing_api': '导入已有 API',
   'settings.import_failed_no_keys': '导入失败：该供应商没有可用的密钥',

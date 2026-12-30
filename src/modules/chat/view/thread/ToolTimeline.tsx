@@ -1118,13 +1118,22 @@ function traceText(text: string): string {
     .replace(/`run_code`|\brun_code\b/g, i18nT('chat.run_program'));
 }
 
-function flattenTraceParts(parts: ChatParts): FlatTraceItem[] {
+function flattenTraceParts(
+  parts: ChatParts,
+  options?: { live?: boolean; hideFinishedReasoning?: boolean },
+): FlatTraceItem[] {
   const items: FlatTraceItem[] = [];
+  const lastNonEmpty = parts.findLastIndex((part) =>
+    part.type === 'tools' ? part.results.length > 0 : Boolean(part.text.trim()),
+  );
   parts.forEach((part, index) => {
     if (part.type === 'tools' ? part.results.length === 0 : !part.text.trim()) return;
     if (part.type === 'text') {
       items.push({ key: `x:${index}`, type: 'text', text: part.text });
     } else if (part.type === 'reasoning') {
+      const activeStreaming =
+        Boolean(options?.live) && index === lastNonEmpty && part.finishedAt === undefined;
+      if (options?.hideFinishedReasoning && !activeStreaming) return;
       items.push({ key: `r:${index}`, type: 'reasoning', part });
     } else if (part.type === 'task') {
       items.push({ key: `k:${index}`, type: 'task', task: part.task, text: part.text });
@@ -1192,7 +1201,8 @@ export function ReplyTrace({
   durationMs: number;
   renderText?: (text: string, streaming: boolean, last: boolean) => ReactNode;
 }) {
-  const flat = flattenTraceParts(parts);
+  const hideFinishedReasoning = useChatDisplay((state) => state.hideFinishedReasoning);
+  const flat = flattenTraceParts(parts, { live, hideFinishedReasoning });
   const renderReply = (text: string, key: string) => {
     const last = key === flat.at(-1)?.key;
     const reply = last ? text : traceText(text);
@@ -1326,7 +1336,10 @@ function ReplyTraceSection({
     i18nT('chat.thinking')
   );
 
-  const foldable = foldAll || (complete && blocks.length > 1 && blocks[lastIndex]!.type === 'text');
+  const hasTraceEntries = blocks.some((block) => block.type !== 'text');
+  const foldable =
+    hasTraceEntries &&
+    (foldAll || (complete && blocks.length > 1 && blocks[lastIndex]!.type === 'text'));
   const folded = live ? blocks.length : foldable ? (foldAll ? blocks.length : lastIndex) : 0;
   const hasIntermediateReply =
     !live && blocks.slice(0, folded).some((block) => block.type === 'text');

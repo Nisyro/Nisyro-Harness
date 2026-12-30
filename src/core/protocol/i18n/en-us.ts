@@ -3612,6 +3612,9 @@ export const messages: Record<string, string> = {
   'settings.has_been_suspended_to': 'Paused until',
   'settings.help': 'Help',
   'settings.help_me_summarize_unread': 'Help me summarize my unread emails every week',
+  'settings.hide_finished_reasoning': 'Hide finished thinking',
+  'settings.hide_finished_reasoning_description':
+    'Show thinking only while in progress and omit finished thinking from the transcript.',
   'settings.hotkey': 'Hotkey',
   'settings.import_existing_api': 'Import existing API',
   'settings.import_failed_no_keys': 'Import failed: this provider has no available key',

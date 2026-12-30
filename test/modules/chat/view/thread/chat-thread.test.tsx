@@ -106,6 +106,7 @@ it('编辑重发保留原生 token 和连接器图标', async () => {
 
 afterEach(async () => {
   setLocale('zh-CN');
+  useChatDisplay.setState({ hideFinishedReasoning: false });
   await act(async () => root.unmount());
   host.remove();
   delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
@@ -2061,4 +2062,99 @@ it('grep 搜索卡片显示短文件名与整理后的行号结果，且分隔�
   expect(body.textContent).not.toContain('"offset"');
   expect(body.className).not.toContain('border-t');
   expect(body.parentElement!.className).toContain('border-t');
+});
+
+it('开启隐藏已完成的思考过程后仅保留实时思考并合并相邻编辑', async () => {
+  useChatDisplay.setState({ hideFinishedReasoning: true });
+  const client = new QueryClient();
+  const render = (parts: ChatParts, live = false, durationMs = 5_000) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace durationMs={durationMs} live={live} parts={parts} />
+        </QueryClientProvider>,
+      ),
+    );
+  const toggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+
+  await render([
+    { type: 'reasoning', text: '历史思考' },
+    { type: 'text', text: '最终回答' },
+  ]);
+  expect(toggles()).toHaveLength(0);
+  expect(host.textContent).toBe('最终回答');
+
+  await render([
+    { type: 'reasoning', text: '第一段思考', startedAt: 0, finishedAt: 1_000 },
+    { type: 'text', text: '中间说明' },
+    { type: 'reasoning', text: '第二段思考', startedAt: 1_000, finishedAt: 2_000 },
+    { type: 'text', text: '最终回答' },
+  ]);
+  expect(toggles()).toHaveLength(0);
+  expect(host.textContent).toContain('中间说明');
+  expect(host.textContent).toContain('最终回答');
+
+  await render([
+    { type: 'reasoning', text: '准备编辑', startedAt: 0, finishedAt: 1_000 },
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'e1',
+          name: 'edit',
+          input: { path: 'src/a.ts', oldText: 'old1', newText: 'new1' },
+          finishedAt: 1_500,
+        },
+      ],
+    },
+    { type: 'reasoning', text: '继续编辑', startedAt: 1_500, finishedAt: 2_000 },
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'e2',
+          name: 'edit',
+          input: { path: 'src/a.ts', oldText: 'old2', newText: 'new2' },
+          finishedAt: 2_500,
+        },
+        { id: 'c1', name: 'command', input: { command: 'echo ok' }, finishedAt: 3_000 },
+      ],
+    },
+    { type: 'text', text: '完成' },
+  ]);
+  expect(toggles()[0]!.textContent).toBe('处理了 5 秒');
+  await act(async () => toggles()[0]!.click());
+  const stepLabels = toggles()
+    .slice(1)
+    .map((button) => button.textContent);
+  expect(stepLabels).toHaveLength(2);
+  expect(stepLabels[0]).toContain('编辑a.ts');
+  expect(stepLabels[1]).toBe('运行echo ok');
+  expect(host.textContent).not.toContain('思考了');
+
+  const liveParts: ChatParts = [
+    { type: 'reasoning', text: '已完成思考', startedAt: 0, finishedAt: 1_000 },
+    {
+      type: 'tools',
+      results: [{ id: 't1', name: 'read', input: { path: 'a.ts' }, finishedAt: 2_000 }],
+    },
+    { type: 'reasoning', text: '正在思考的问题。', startedAt: 2_000 },
+  ];
+  await render(liveParts, true, 0);
+  await act(async () => toggles()[0]!.click());
+  expect(toggles()[1]!.textContent).toBe('读取a.ts');
+  expect(toggles()[2]!.textContent).toBe('思考中');
+  expect(host.textContent).not.toContain('已完成思考');
+
+  await render(
+    [
+      liveParts[0]!,
+      liveParts[1]!,
+      { type: 'reasoning', text: '正在思考的问题。', startedAt: 2_000, finishedAt: 5_000 },
+    ],
+    true,
+    0,
+  );
+  expect(host.textContent).not.toContain('思考中');
+  expect(host.textContent).not.toContain('思考了');
 });

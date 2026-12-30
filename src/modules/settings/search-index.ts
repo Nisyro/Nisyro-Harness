@@ -39,6 +39,13 @@ const settingsSearchItems: Partial<Record<SettingsSectionId, SearchItem[]>> = {
     ['notify-progress', 'settings.sub_agent_and_background'],
     ['conversation', 'settings.agent_conversation_settings'],
     ['expandTrace', 'settings.default_expansion_execution_process'],
+    [
+      'hideFinishedReasoning',
+      'settings.hide_finished_reasoning',
+      'settings.reasoning',
+      'thinking',
+      'reasoning',
+    ],
     ['shell', 'settings.agent_command_shell', 'PowerShell', 'bash', 'cmd'],
     ['subagentLimit', 'settings.sub_agent_concurrency_upper', 'subagent'],
     [
