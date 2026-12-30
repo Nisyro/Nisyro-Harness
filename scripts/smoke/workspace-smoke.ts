@@ -672,6 +672,35 @@ app
             scope,
             action: { type: 'close', id: d.tabId },
           });
+          const background = z
+            .object({
+              tabId: z.uuid(),
+              visible: z.literal(false),
+              observation: z.object({
+                ok: z.literal(true),
+                untrusted: z.object({ text: z.string().regex(/Search/) }),
+              }),
+            })
+            .parse(
+              await perform('browser_open', {
+                url: new URL('/find-text', url).href,
+                temporary: true,
+                background: true,
+                observe: { kind: 'text', selector: 'h1' },
+              }),
+            );
+          const backgroundState = await tabState();
+          assert.equal(backgroundState.active, c.tabId);
+          assert.ok(backgroundState.tabs.some((item) => item.tabId === background.tabId));
+          const backgroundBinding = z
+            .object({ tabId: z.uuid(), revision: z.number() })
+            .parse(await perform('browser_inspect', { tabId: background.tabId }));
+          await assert.rejects(
+            perform('browser_act', { ...backgroundBinding, action: 'click', selector: 'button' }),
+            /hidden|visible|active|changed/i,
+          );
+          await release([backgroundBinding]);
+          assert.equal((await tabState()).active, c.tabId);
           const untouched = await temporary();
           const edited = await temporary();
           await browserModule.ipc!.call('placement', {

@@ -48,11 +48,11 @@ function belongs(scope: string) {
   return walkGroups(root).some((group) => group.tabs.some((tab) => scopeOf(tab) === scope));
 }
 export function connectBrowserTabs() {
-  const pending = new Map<string, { scope: string; aside: boolean }>();
-  function present(scope: string, id: string, aside: boolean) {
+  const pending = new Map<string, { scope: string; aside: boolean; background: boolean }>();
+  function present(scope: string, id: string, aside: boolean, background = false) {
     const tab: TabId = `browser:${id}`;
     if (!belongs(scope)) {
-      pending.set(id, { scope, aside });
+      pending.set(id, { scope, aside, background });
       return;
     }
     const layout = useWorkbenchLayout.getState();
@@ -62,8 +62,20 @@ export function connectBrowserTabs() {
       walkGroups(layout.root).find(
         (group) => scopeOf(group.active) === scope && group.id === layout.focus,
       );
-    if (layout.maximized && existing && layout.maximized !== existing.id) layout.setMaximized(null);
-    if (aside && !existing && findGroup(layout.root, layout.focus)?.active === 'chat:' + scope) {
+    if (!background && layout.maximized && existing && layout.maximized !== existing.id)
+      layout.setMaximized(null);
+    if (background) {
+      const group =
+        target ??
+        walkGroups(layout.root).find(
+          (group) => group.active && group.tabs.some((item) => scopeOf(item) === scope),
+        );
+      layout.openTab(tab, group?.id, { background: true });
+    } else if (
+      aside &&
+      !existing &&
+      findGroup(layout.root, layout.focus)?.active === 'chat:' + scope
+    ) {
       if (layout.maximized) layout.setMaximized(null);
       openTarget(tab, { aside: true });
     } else layout.openTab(tab, target?.id);
@@ -73,10 +85,10 @@ export function connectBrowserTabs() {
   useWorkbenchLayout.subscribe((state, previous) => {
     if (!state.ready) return;
     if (state.root === previous.root && state.focus === previous.focus && previous.ready) return;
-    for (const [id, { scope, aside }] of pending)
+    for (const [id, { scope, aside, background }] of pending)
       if (belongs(scope)) {
         pending.delete(id);
-        present(scope, id, aside);
+        present(scope, id, aside, background);
       }
     const active = findGroup(state.root, state.focus)?.active;
     if (!active?.startsWith('browser:')) return;

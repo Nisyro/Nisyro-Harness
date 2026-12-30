@@ -153,7 +153,13 @@ export class Browser {
       },
     };
   }
-  create(source?: PreviewSource, aside = false, openedBy: TabOrigin = 'user', temporary = false) {
+  create(
+    source?: PreviewSource,
+    aside = false,
+    openedBy: TabOrigin = 'user',
+    temporary = false,
+    background = false,
+  ) {
     if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
     const tab = new Tab({
       source,
@@ -193,7 +199,15 @@ export class Browser {
       });
     }
     this.tabs.set(tab.id, tab);
-    this.select(tab.id, true, aside);
+    if (background) {
+      this.publish();
+      emit(browserContract, 'present', {
+        scope: this.scope,
+        id: tab.id,
+        aside: false,
+        background: true,
+      });
+    } else this.select(tab.id, true, aside);
     return tab;
   }
   select(id: string, reveal = true, aside = false) {

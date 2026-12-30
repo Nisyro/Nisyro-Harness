@@ -14,7 +14,7 @@ const bridge = typeof window === 'undefined' ? undefined : window.nisyro?.bridge
 export const client = createClient(browserContract, bridge);
 export interface BrowserHost {
   open: (action: BrowserAction) => void;
-  present: (scope: string, id: string, aside: boolean) => void;
+  present: (scope: string, id: string, aside: boolean, background?: boolean) => void;
   focus: (id: string) => void;
   close: (id: string) => void;
 }
@@ -52,8 +52,8 @@ export async function connectBrowser(host: BrowserHost) {
   if (!bridge) return;
   useBrowser.setState({ host });
   subscribe(browserContract, bridge, 'link', (address) => host.open({ type: 'open', address }));
-  subscribe(browserContract, bridge, 'present', ({ scope, id, aside }) =>
-    host.present(scope, id, aside),
+  subscribe(browserContract, bridge, 'present', ({ scope, id, aside, background }) =>
+    host.present(scope, id, aside, background),
   );
   subscribe(browserContract, bridge, 'focused', (id) => host.focus(id));
   subscribe(browserContract, bridge, 'changed', changed);

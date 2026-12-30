@@ -30,6 +30,14 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 describe('Browser command domain', () => {
+  it('only allows background opening of new pages with nonvisual observations', () => {
+    const input = { url: 'https://example.org/', background: true };
+    const parse = (extra: object) =>
+      tools.browser_open.schema.safeParse({ ...input, ...extra }).success;
+    expect(parse({ temporary: true, observe: { kind: 'text' } })).toBe(true);
+    expect(parse({ tabId: crypto.randomUUID() })).toBe(false);
+    expect(parse({ observe: { kind: 'screenshot' } })).toBe(false);
+  });
   it('has serializable help for every command', () => {
     for (const command of Object.values(tools)) {
       const schema = z.toJSONSchema(command.schema, { io: 'input' });

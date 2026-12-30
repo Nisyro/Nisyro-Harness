@@ -249,6 +249,30 @@ describe('closeTab / closeTabs', () => {
   });
 });
 
+describe('background workbench tabs', () => {
+  beforeEach(() => installLayoutApi(() => null));
+  it('keeps the active document and focused split while adding a background browser tab exactly once', () => {
+    state().openTab('document:a');
+    state().openTab('document:b');
+    state().splitGroup('primary', 'vertical');
+    const side = groups()[1]!;
+    state().focusGroup(side.id);
+    const tab = 'browser:00000000-0000-4000-8000-000000000003' as const;
+    const active = findGroup(state().root, 'primary')!.active;
+    state().openTab(tab, 'primary', { background: true });
+    state().openTab(tab, side.id, { background: true });
+    expect(state().focus).toBe(side.id);
+    expect(findGroup(state().root, 'primary')!.active).toBe(active);
+    expect(
+      groups()
+        .flatMap((group) => group.tabs)
+        .filter((item) => item === tab),
+    ).toHaveLength(1);
+    state().openTab(tab);
+    expect(state().focus).toBe('primary');
+    expect(findGroup(state().root, 'primary')!.active).toBe(tab);
+  });
+});
 describe('moveTab / moveTabToEdge', () => {
   beforeEach(() => installLayoutApi(() => null));
 

@@ -150,7 +150,12 @@ export const browserContract = defineContract(
     clear: { input: z.void(), output: z.void() },
   },
   {
-    present: z.object({ scope: scopeSchema, id, aside: z.boolean() }),
+    present: z.object({
+      scope: scopeSchema,
+      id,
+      aside: z.boolean(),
+      background: z.boolean().optional(),
+    }),
     focused: id,
     changed: z.custom<BrowserState>(),
     link: z.string(),

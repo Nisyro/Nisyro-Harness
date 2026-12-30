@@ -1394,15 +1394,24 @@ export const browserDomain = {
     ),
     browser_open: command(
       'write',
-      'Open an HTTP(S) URL or an absolute workspace HTML file path/entry ID. Opens a new tab by default. Pass tabId and revision to navigate an existing web tab. Set temporary:true only for new research tabs. Explicitly release those with browser_release_tabs or retain results with browser_tab keep.',
-      z.strictObject({
-        ...versioned,
-        temporary: z.boolean().optional(),
-        url: z.string().max(8192).optional(),
-        documentId: workspaceEntryIdSchema.optional(),
-        observe: observation.optional(),
-      }),
-      async ({ tabId, revision, temporary = false, url, documentId, observe }, ctx) => {
+      'Open an HTTP(S) URL or an absolute workspace HTML file path/entry ID. Opens a new tab by default. Pass tabId and revision to navigate an existing web tab. Use background:true on a new tab to keep the current workbench selection. Specify its returned tabId on reads. Select before screenshots or interaction. Set temporary:true only for new research tabs. Explicitly release those with browser_release_tabs or retain results with browser_tab keep.',
+      z
+        .strictObject({
+          ...versioned,
+          temporary: z.boolean().optional(),
+          background: z.boolean().optional(),
+          url: z.string().max(8192).optional(),
+          documentId: workspaceEntryIdSchema.optional(),
+          observe: observation.optional(),
+        })
+        .refine(
+          (input) => !input.background || (!input.tabId && input.observe?.kind !== 'screenshot'),
+          'Background opening requires a new tab without screenshot observation.',
+        ),
+      async (
+        { tabId, revision, temporary = false, background = false, url, documentId, observe },
+        ctx,
+      ) => {
         if (temporary && tabId) throw new Error('Only a newly created tab can be temporary.');
         if (revision !== undefined && !tabId)
           throw new Error('Supply the tabId that owns this revision.');
@@ -1421,6 +1430,7 @@ export const browserDomain = {
             true,
             'agent',
             temporary,
+            background,
           );
           await tab.load(localPage);
           return { ...summary(tab), ...(await observed(tab, observe, ctx)) };
@@ -1428,7 +1438,9 @@ export const browserDomain = {
         const href = url && webUrl(url);
         if (!href || documentId)
           throw new Error('Provide one HTTP(S) URL or one workspace HTML documentId.');
-        const tab = tabId ? owner.get(tabId) : owner.create(undefined, true, 'agent', temporary);
+        const tab = tabId
+          ? owner.get(tabId)
+          : owner.create(undefined, true, 'agent', temporary, background);
         if (tabId) {
           if (revision !== undefined && tab.revision !== revision)
             throw new Error('Page revision changed. Inspect browser_tabs again.');
