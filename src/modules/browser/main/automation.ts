@@ -1,3 +1,4 @@
+import { waitForPaint } from './paint';
 import type { requestWait } from './network';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -196,6 +197,7 @@ export async function interact(
   input: Interaction,
   check: () => void,
   beforePress?: () => Promise<void>,
+  dispatched?: () => void,
 ) {
   check();
   const revision = tab.revision;
@@ -206,6 +208,11 @@ export async function interact(
     check();
     if (tab.revision !== revision)
       throw new Error('The page changed. Inspect before repeating any action.');
+    if (
+      method === 'insertText' ||
+      ('type' in args && (args.type === 'keyDown' || args.type === 'mousePressed'))
+    )
+      dispatched?.();
     await debug.sendCommand('Input.' + method, args);
   };
   try {
@@ -243,6 +250,7 @@ export async function interact(
       return;
     }
     if (input.action === 'select') {
+      dispatched?.();
       await page(tab, input);
       return;
     }
@@ -259,6 +267,10 @@ export async function interact(
       await send('insertText', { text: input.text });
       return;
     }
+    await waitForPaint(tab.contents);
+    check();
+    if (tab.revision !== revision)
+      throw new Error('Page changed while preparing input. Inspect again.');
     const start =
       input.action === 'check'
         ? point.extend({ skip: z.boolean().optional() }).parse(await page(tab, input))

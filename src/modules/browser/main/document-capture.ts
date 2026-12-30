@@ -1,3 +1,4 @@
+import { waitForPaint } from './paint';
 import { nativeImage } from 'electron';
 import { z } from 'zod';
 import type { Tab } from './tab';
@@ -25,6 +26,7 @@ export async function captureDocument(tab: Pick<Tab, 'contents'>) {
   debug.attach('1.3');
   try {
     const metrics = async () => layout.parse(await debug.sendCommand('Page.getLayoutMetrics'));
+    await waitForPaint(wc);
     const before = await metrics();
     const { cssContentSize: bounds, cssLayoutViewport: viewport } = before;
     if (bounds.width > 65536 || bounds.height > 65536 || bounds.width * bounds.height > 100000000)

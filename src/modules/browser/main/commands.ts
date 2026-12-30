@@ -1,3 +1,4 @@
+import { beginWrite, requireVerified, unverifiedWrite, inspectedWrite } from './pending-write';
 import { columns, datasetQuery, rowQuery } from './row-query';
 import { pagination, paginate } from './pagination';
 import { exportPagePdf } from './pdf-export';
@@ -184,6 +185,7 @@ function summary(tab: Tab) {
     url,
     local,
     visible: tab.attached,
+    uncertainWrite: unverifiedWrite(tab),
     dialog: tab.dialogs?.current?.type,
     revision: tab.revision,
     error,
@@ -793,6 +795,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
               throw new Error('Expected text was absent. Inspect the page before continuing.');
           } else result = data;
         } else {
+          requireVerified(tab);
           const goal = step.action === 'click' ? step.destination : undefined;
           const url = goal ? expectedLocation(tab, goal) : undefined;
           const dispatch = () => {
@@ -1036,6 +1039,7 @@ export const browserDomain = {
         const tab = checkedTab(ctx, input);
         const check = () => guard(ctx, tab, input.revision);
         check();
+        requireVerified(tab);
         const finish = track(ctx, tab, input.action);
         try {
           const result = await visitFrame(tab, input, check);
@@ -1069,6 +1073,7 @@ export const browserDomain = {
         const tab = checkedTab(ctx, input);
         const check = () => guard(ctx, tab, input.revision);
         check();
+        requireVerified(tab);
         const finish = track(ctx, tab, 'upload');
         const result = await chooseUpload(tab, input.ref, check).catch((error: unknown) => {
           finish('verify');
@@ -1191,7 +1196,8 @@ export const browserDomain = {
         const untrusted = await page(tab, { ...input, action: 'inspect' });
         if (tab.revision !== revision || ctx.owner.tabs.get(tab.id) !== tab)
           throw new Error('Page changed during inspection. Inspect the destination again.');
-        return { ...summary(tab), untrusted };
+        ctx.check();
+        return { ...inspectedWrite(tab), ...summary(tab), untrusted };
       },
     ),
     browser_locate: command(
@@ -1259,6 +1265,7 @@ export const browserDomain = {
         const tab = checkedTab(ctx, input);
         const check = () => guard(ctx, tab, input.revision);
         check();
+        requireVerified(tab);
         if (input.frameId) {
           const result = await visitFrame(
             tab,
@@ -1530,7 +1537,7 @@ export const browserDomain = {
     ),
     browser_act: command(
       'restrictedWrite',
-      'Interact with the active tab using an inspected ref, unique CSS selector or viewport CSS point x,y. Fill and paste replace text unless append. Check sets a desired state. Use observe with an optional wait after input to verify the result. Use tabId and revision from inspection to prevent stale actions. Press acts on current focus. Verify results before retrying.',
+      'Interact with the active tab using an inspected ref, unique CSS selector or viewport CSS point x,y. Fill and paste replace text unless append. Check sets a desired state. Use observe with an optional wait after input to verify the result. Use tabId and revision from inspection to prevent stale actions. Press acts on current focus. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
       interaction,
       async (input, ctx) => {
         const tab = ctx.tab(input.tabId);
@@ -1542,17 +1549,21 @@ export const browserDomain = {
             throw new Error('Tab changed. Select the intended tab first.');
         };
         check();
+        const write = beginWrite(tab, input.action);
         const finish = track(ctx, tab, input.action);
         try {
-          await interact(tab, input, check);
-          finish('ok');
+          await interact(tab, input, check, undefined, write.dispatched);
+          await delay(100, undefined, { signal: ctx.signal });
+          const result = await observed(tab, input.observe, ctx);
+          ctx.check();
+          if (!result.observation || result.observation.ok) write.complete();
+          const uncertainWrite = unverifiedWrite(tab);
+          finish(uncertainWrite ? 'verify' : 'ok');
+          return { ...active(ctx.owner), dispatched: true, ...result, uncertainWrite };
         } catch (error) {
-          finish('verify');
+          finish(unverifiedWrite(tab) ? 'verify' : 'failed');
           throw error;
         }
-        await delay(100, undefined, { signal: ctx.signal });
-        const result = await observed(tab, input.observe, ctx);
-        return { ...active(ctx.owner), dispatched: true, ...result };
       },
     ),
   },

@@ -541,7 +541,44 @@ app
       z.object({
         dispatched: z.literal(true),
         observation: z.object({ ok: z.literal(false) }),
+        uncertainWrite: z.object({ action: z.literal('paste'), revision: z.number() }),
       }).parse(failedObservation);
+      const pendingTab = z
+        .object({ active: z.uuid() })
+        .parse(await runBrowser('browser_tabs')).active;
+      await assert.rejects(
+        runBrowser('browser_act', {
+          action: 'paste',
+          ref: field.ref,
+          text: 'accidental duplicate',
+          append: true,
+        }),
+        /UNVERIFIED_WRITE_RETRY/,
+      );
+      await assert.rejects(
+        runBrowser('browser_inspect', { tabId: pendingTab, revision: 1000000 }),
+        /revision/i,
+      );
+      await assert.rejects(
+        runBrowser('browser_act', { action: 'click', selector: '#apply' }),
+        /UNVERIFIED_WRITE_RETRY/,
+      );
+      const pendingRevision = z
+        .object({ uncertainWrite: z.object({ revision: z.number() }) })
+        .parse(failedObservation).uncertainWrite.revision;
+      const blockedRetry = await runBrowser('browser_program', {
+        tabId: pendingTab,
+        revision: pendingRevision,
+        steps: [{ action: 'click', target: { selector: '#apply' } }],
+      });
+      assert.match(JSON.stringify(blockedRetry), /UNVERIFIED_WRITE_RETRY/);
+      z.object({ ok: z.literal(false), resumeFrom: z.literal(0) }).parse(blockedRetry);
+      const afterPaste = await runBrowser('browser_inspect', { tabId: pendingTab });
+      z.object({ previousWrite: z.object({ action: z.literal('paste') }) }).parse(afterPaste);
+      assert.doesNotMatch(
+        JSON.stringify(await runBrowser('browser_tabs')),
+        /uncertainWrite|accidental duplicate/,
+      );
       const applied = await runBrowser('browser_act', {
         action: 'click',
         selector: '#apply',
@@ -722,6 +759,13 @@ app
         accept: true,
       });
       await runBrowser('browser_wait', { selector: 'output', text: 'kept' });
+      await assert.rejects(
+        runBrowser('browser_act', { ...scope, action: 'click', selector: '#confirm-action' }),
+        /UNVERIFIED_WRITE_RETRY/,
+      );
+      z.object({ previousWrite: z.object({ action: z.literal('click') }) }).parse(
+        await runBrowser('browser_inspect', scope),
+      );
       const interruptedPlan = {
         ...scope,
         programId: randomUUID(),
