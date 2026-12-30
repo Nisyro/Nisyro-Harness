@@ -17,7 +17,7 @@ import { eraseProfile, localPage, webProfile } from './profile';
 import { bookmarks, preferences, savePreferences, toggleBookmark } from './preferences';
 import { ProgramLedger } from './programs';
 import { Tab } from './tab';
-import { capture } from './automation';
+import { capture, page } from './automation';
 
 const sessions = new Map<string, Browser>();
 const documents = new Map<string, Tab>();
@@ -179,6 +179,19 @@ export class Browser {
       },
     });
     recordOrigin(tab, openedBy, temporary);
+    if (temporary) {
+      tab.contents.on('dom-ready', () => {
+        void page(tab, { action: 'watchDraft' }).catch(() => retainTab(tab));
+      });
+      tab.contents.on('before-input-event', (_event, input) => {
+        if (
+          input.type === 'keyDown' &&
+          ((!input.control && !input.meta && input.key.length === 1) ||
+            ['Backspace', 'Delete', 'Enter'].includes(input.key))
+        )
+          retainTab(tab);
+      });
+    }
     this.tabs.set(tab.id, tab);
     this.select(tab.id, true, aside);
     return tab;

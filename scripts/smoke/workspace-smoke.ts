@@ -668,6 +668,35 @@ app
           });
           await perform('browser_wait', { tabId: d.tabId, selector: 'form' });
           await assert.rejects(release([d]), /temporary agent/);
+          await browserModule.ipc!.call('action', {
+            scope,
+            action: { type: 'close', id: d.tabId },
+          });
+          const untouched = await temporary();
+          const edited = await temporary();
+          await browserModule.ipc!.call('placement', {
+            id: edited.tabId,
+            lease: randomUUID(),
+            bounds: { x: 0, y: 0, width: 720, height: 500 },
+          });
+          await perform('browser_act', {
+            ...edited,
+            action: 'fill',
+            selector: 'textarea',
+            text: 'Private unsent changes',
+          });
+          const beforeRelease = await tabState();
+          await assert.rejects(release([untouched, edited]), /Edits detected|temporary agent/);
+          assert.deepEqual(await tabState(), beforeRelease);
+          const protectedState = await perform('browser_tabs');
+          assert.doesNotMatch(JSON.stringify(protectedState), /Private unsent changes/);
+          const metadata = z
+            .object({ tabs: z.array(z.object({ tabId: z.string(), temporary: z.boolean() })) })
+            .parse(protectedState).tabs;
+          assert.equal(metadata.find((item) => item.tabId === edited.tabId)?.temporary, false);
+          assert.equal(metadata.find((item) => item.tabId === untouched.tabId)?.temporary, true);
+          await release([untouched]);
+          await assert.rejects(release([edited]), /temporary agent/);
         } finally {
           await browserModule.ipc!.call('action', { scope, action: { type: 'closeAll' } });
         }

@@ -1444,10 +1444,10 @@ export const browserDomain = {
     ),
     browser_release_tabs: command(
       'write',
-      'Close only temporary research tabs explicitly created with browser_open temporary:true. Supply sources [{tabId,revision}] from browser_tabs. All must be distinct, ready and unchanged with no dialog or pending write. Keep user pages, results and drafts. One ineligible tab prevents cleanup of the entire group.',
+      'Close only temporary research tabs explicitly created with browser_open temporary:true. Supply sources [{tabId,revision}] from browser_tabs. All must be distinct, ready and unchanged with no dialog or pending write. Keep user pages, results and drafts. Detected page edits retain the affected tabs. One ineligible tab prevents cleanup of the entire group.',
       releaseTabs,
-      ({ sources }, ctx) => {
-        const approved = sources.map(({ tabId, revision }) => {
+      async ({ sources }, ctx) => {
+        const validate = ({ tabId, revision }: z.output<typeof releaseTabs>['sources'][number]) => {
           const tab = ctx.owner.get(tabId);
           if (!tabOrigin(tab).temporary)
             throw new Error('Only temporary agent tabs can be released. Check browser_tabs.');
@@ -1456,9 +1456,24 @@ export const browserDomain = {
           if (tab.state.loading || tab.dialogs?.current || tab.contents.isDestroyed())
             throw new Error('A tab is busy or blocked. Inspect browser_tabs before cleanup.');
           requireVerified(tab);
-          return tab.id;
-        });
+          return tab;
+        };
+        const candidates = sources.map(validate);
+        const checks = await Promise.all(
+          candidates.map((tab) => page(tab, { action: 'draftStatus' }).catch(() => null)),
+        );
         ctx.check();
+        const approved = sources.map((source) => validate(source).id);
+        for (const [index, tab] of candidates.entries())
+          if (checks[index] === 'edited') retainTab(tab);
+        if (checks.includes('edited'))
+          throw new Error(
+            'Edits detected. The affected tabs were retained. No tabs closed. Review browser_tabs.',
+          );
+        if (checks.some((status) => status !== 'clean'))
+          throw new Error(
+            'Could not verify draft state. No tabs closed. Inspect the affected pages.',
+          );
         for (const id of approved) ctx.owner.close(id);
         return { ...active(ctx.owner), released: approved };
       },

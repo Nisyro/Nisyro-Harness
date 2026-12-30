@@ -726,6 +726,44 @@ export default function pageAction(input, nonce) {
   }
   if (input.action === 'probe') return input.tests.map((test) => evaluate(test, true));
   if (input.action === 'wait') return evaluate(input, false);
+  if (input.action === 'watchDraft') {
+    if (!state.draftWatch) {
+      state.draftWatch = true;
+      const mark = () => {
+        state.edited = true;
+      };
+      for (const event of ['input', 'change', 'compositionstart', 'paste', 'cut', 'drop'])
+        document.addEventListener(event, mark, { capture: true, once: true });
+    }
+    return true;
+  }
+  if (input.action === 'draftStatus') {
+    if (!state.draftWatch) return 'unknown';
+    if (state.edited) return 'edited';
+    let visited = 0;
+    for (const field of query('input,textarea,select')) {
+      if (++visited > 2000) return 'unknown';
+      if (field.localName === 'select') {
+        const options = Array.from(field.options);
+        if (options.length > 2000) return 'unknown';
+        const implicit =
+          !field.multiple && field.size <= 1 && !options.some((option) => option.defaultSelected)
+            ? options.find((option) => !option.matches(':disabled'))
+            : undefined;
+        if (
+          options.some(
+            (option) => option.selected !== (option.defaultSelected || option === implicit),
+          )
+        )
+          return 'edited';
+      } else if (field.type === 'checkbox' || field.type === 'radio') {
+        if (field.checked !== field.defaultChecked) return 'edited';
+      } else if (field.type === 'file') {
+        if (field.files?.length) return 'edited';
+      } else if (field.type !== 'hidden' && field.value !== field.defaultValue) return 'edited';
+    }
+    return 'clean';
+  }
   if (input.action === 'find') {
     const root = input.ref || input.selector ? target() : document.body;
     if (!root || !visible(root)) throw Error('Choose a visible search region.');
