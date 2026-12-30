@@ -313,7 +313,7 @@ app
         'Content-Type': 'text/html',
         'Set-Cookie': 'visiting=1; SameSite=Lax',
       });
-      response.end(`<title>Agent test</title><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
+      response.end(`<title>Agent test</title><button id="change-controls" onclick="this.textContent='Changed';document.querySelector('#removed-control').outerHTML='<button>Added control</button>'">Change controls</button><button id="removed-control">Remove control</button><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
         <input aria-label="Name"><input type="password" value="fixture-password"><input type="checkbox" aria-label="Keep"><select><option>one</option><option>two</option></select>
         <button id="apply" onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
         <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
@@ -652,9 +652,9 @@ app
       } finally {
         dialog.showOpenDialog = dialogOriginal;
       }
-      const marker = z
-        .object({ cursor: z.number() })
-        .parse(await runBrowser('browser_network', scope));
+      const networkState = await runBrowser('browser_network', scope);
+      assert.doesNotMatch(JSON.stringify(networkState), /private=omit/);
+      const marker = z.object({ cursor: z.number() }).parse(networkState);
       await runBrowser('browser_act', { ...scope, action: 'click', selector: '#save-async' });
       const query = {
         after: marker.cursor,
@@ -685,6 +685,34 @@ app
       await assert.rejects(
         runBrowser('browser_wait', { role: 'button', name: 'Async save', count: 2, timeout: 250 }),
         /timed out/,
+      );
+      const snapshotSchema = z.object({
+        untrusted: z.object({
+          snapshotId: z.string(),
+          total: z.number(),
+          changes: z.array(z.object({ kind: z.string(), fields: z.array(z.string()).optional() })),
+        }),
+      });
+      const baseline = snapshotSchema.parse(await runBrowser('browser_changes', scope)).untrusted;
+      assert.equal(baseline.total, 0);
+      await runBrowser('browser_act', { ...scope, action: 'click', selector: '#change-controls' });
+      await runBrowser('browser_wait', { role: 'button', name: 'Added control' });
+      const delta = snapshotSchema.parse(
+        await runBrowser('browser_changes', { ...scope, since: baseline.snapshotId }),
+      ).untrusted;
+      assert.deepEqual(delta.changes.map((item) => item.kind).sort(), [
+        'added',
+        'changed',
+        'removed',
+      ]);
+      assert.ok(delta.changes.some((item) => item.fields?.includes('name')));
+      const unchanged = snapshotSchema.parse(
+        await runBrowser('browser_changes', { ...scope, since: delta.snapshotId }),
+      ).untrusted;
+      assert.equal(unchanged.total, 0);
+      await assert.rejects(
+        runBrowser('browser_changes', { ...scope, since: baseline.snapshotId, role: 'button' }),
+        /Snapshot expired/,
       );
       const diagnostics = JSON.stringify(await runBrowser('browser_diagnostics'));
       assert.match(diagnostics, /GET 200 mainFrame/);

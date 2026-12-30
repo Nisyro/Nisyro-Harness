@@ -5,6 +5,7 @@ export default function pageAction(input, nonce) {
     nodes: new Map(),
     references: new WeakMap(),
     count: 0,
+    snapshots: new Map(),
   });
   function reference(element) {
     let ref = state.references.get(element);
@@ -369,6 +370,67 @@ export default function pageAction(input, nonce) {
         : scope.querySelectorAll(fields)
       : query(fields);
     return snapshot(Array.from(matches).filter(visible), 'fields');
+  }
+  if (input.action === 'changes') {
+    const key = JSON.stringify([
+      input.revision,
+      input.selector,
+      input.role,
+      input.within,
+      input.inViewport,
+    ]);
+    const prior = input.since ? state.snapshots.get(input.since) : undefined;
+    if (input.since && (!prior || prior.key !== key))
+      throw Error(
+        'Snapshot expired or query, tab or page changed. Take a new browser_changes baseline.',
+      );
+    const nodes = new Map();
+    const events = [];
+    let size = 0;
+    for (const element of findSemantic()) {
+      const ref = reference(element);
+      const d = describe(element);
+      const item = {
+        ref,
+        role: d.role,
+        name: d.name,
+        disabled: d.disabled,
+        expanded: d.expanded,
+        selected: d.selected,
+        checked: d.checked,
+        invalid: d.invalid,
+        required: d.required,
+        offscreen: d.offscreen,
+      };
+      size += JSON.stringify(item).length;
+      if (nodes.size >= 500 || size > 100000)
+        throw Error(
+          'Too many controls for an accurate comparison. Use within, selector or role to narrow the snapshot.',
+        );
+      nodes.set(ref, item);
+      if (!prior) continue;
+      const before = prior.nodes.get(ref);
+      if (!before) events.push({ kind: 'added', current: item });
+      else {
+        const fields = Object.keys(item).filter((k) => before[k] !== item[k]);
+        if (fields.length)
+          events.push({ kind: 'changed', fields, previous: before, current: item });
+      }
+    }
+    if (prior)
+      for (const [ref, previous] of prior.nodes)
+        if (!nodes.has(ref)) events.push({ kind: 'removed', previous });
+    const snapshotId = nonce + '-snapshot';
+    state.snapshots.set(snapshotId, { key, nodes });
+    if (state.snapshots.size > 8) state.snapshots.delete(state.snapshots.keys().next().value);
+    return {
+      snapshotId,
+      baseline: !prior,
+      controls: nodes.size,
+      changes: events.slice(0, input.limit),
+      total: events.length,
+      truncated: events.length > input.limit,
+    };
   }
   if (input.action === 'inspect') {
     const elements = [];

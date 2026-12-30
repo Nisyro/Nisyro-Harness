@@ -157,3 +157,7 @@ return await tools.nisyro({
 ```
 
 For infinite lists, observe deltaY and atBottom after scrolling the list container. Wait for the next batch before scrolling further. Deduplicate rows using a stable field. Stop if no new rows appear and the scroll position cannot advance.
+
+## Compare page states
+
+Call browser_changes before expanding a menu, switching a filter or waiting for a live update. Save result.data.untrusted.snapshotId, tabId and revision. Repeat with the same scope and filters plus since set to that snapshotId. Each comparison returns a new snapshotId, so subsequent checks can discard changes already observed. Inspect the affected region if truncated. A removed ref cannot be used to act. A replacement element appears as a removal and an addition, even if its label stayed the same. Use browser_form to verify actual field values and browser_text for ordinary paragraphs.

@@ -75,6 +75,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'browser_program_status',
           'browser_answer_dialog',
           'browser_history',
+          'browser_network',
+          'browser_changes',
           'browser_dialogs',
           'browser_upload',
         ].every((text) => JSON.stringify(result.content).includes(text))
