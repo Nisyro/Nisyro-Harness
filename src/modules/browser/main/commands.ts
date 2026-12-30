@@ -1,3 +1,4 @@
+import { captureDocument } from './document-capture';
 import { collection, collectRows } from './collection';
 import { frameRead, frameAct, visitFrame } from './frames';
 import { comparison, comparisonCells, compareSources, type ComparisonSource } from './comparison';
@@ -955,14 +956,27 @@ export const browserDomain = {
     ),
     browser_screenshot: command(
       'read',
-      'Capture a visible viewport or crop to a visible ref or unique selector with padding in CSS pixels. clip gives the crop location in viewport CSS coordinates. Avoid sensitive screens.',
+      'Capture a visible viewport or crop to a visible ref or unique selector with padding in CSS pixels. clip gives the crop location in viewport CSS coordinates. Use fullPage for the whole rendered document without scrolling, excluding ref, selector and padding. The image may be scaled. Avoid sensitive screens.',
       z
-        .strictObject({ ...versioned, ...target, padding: z.int().min(0).max(300).optional() })
-        .refine((input) => !(input.ref && input.selector), 'Supply only one ref or selector.'),
+        .strictObject({
+          ...versioned,
+          fullPage: z.boolean().optional(),
+          ...target,
+          padding: z.int().min(0).max(300).optional(),
+        })
+        .refine((input) => !(input.ref && input.selector), 'Supply only one ref or selector.')
+        .refine(
+          (input) =>
+            !input.fullPage || !(input.ref || input.selector || input.padding !== undefined),
+          'Full-page capture does not accept a target or padding.',
+        ),
       async (input, ctx) => {
         const tab = checkedTab(ctx, input);
         const revision = tab.revision;
-        const image = await screenshot(visibleTab(ctx, tab.id), input);
+        const visible = visibleTab(ctx, tab.id);
+        const image = input.fullPage
+          ? await captureDocument(visible)
+          : await screenshot(visible, input);
         if (tab.revision !== revision || !tab.attached)
           throw new Error('Page changed while capturing. Inspect again.');
         return { ...image, tabId: tab.id, revision };

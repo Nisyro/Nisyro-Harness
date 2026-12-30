@@ -244,3 +244,7 @@ return await tools.nisyro({
 ```
 
 Read the stop reason and untrusted.rows. end-observed means the bottom stayed quiet for the sampling interval. Check any advertised total and the starting position before claiming coverage. A gap means adjacent samples had no overlapping keys. For changed-row, missing-key or duplicate-key, inspect the affected region and re-evaluate the key or source. A row, size or scroll limit returns a partial result. Continue from the current region with the same columns and merge by key. Pause if the page cannot advance. Never assume a timeout means the entire list was read.
+
+## Full-document visual checks
+
+Call browser_screenshot with fullPage true and the inspected tabId and revision to capture the rendered document without scrolling the user's viewport. Omit ref, selector and padding. Inspect documentBounds, viewport and pixels to distinguish document coordinates from viewport coordinates. The image can be downscaled. Check the current viewport and locate the actual control before interacting. Avoid capturing private or sensitive content. An image does not include unloaded items in virtual lists or contents hidden inside a scrolling pane. Use browser_collect for those lists. For very large or shifting documents, capture smaller stable regions instead.

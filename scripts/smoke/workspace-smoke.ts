@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, net, dialog } from 'electron';
+import { nativeImage, app, BrowserWindow, ipcMain, net, dialog } from 'electron';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { z } from 'zod';
@@ -320,6 +320,13 @@ app
     const childAddress = childSite.address();
     assert.ok(childAddress && typeof childAddress === 'object');
     const site = createServer((request, response) => {
+      if (request.url === '/full-capture') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          `<!doctype html><style>body{margin:0}header,footer{height:400px}header{background:#ff0000}footer{background:#0000ff}main{height:5200px}</style><header></header><main>Document preview</main><footer></footer>`,
+        );
+        return;
+      }
       if (request.url === '/scroll-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<style>section{height:120px;overflow:auto;position:relative}article{height:30px}</style><section id="lazy"></section><section id="recycle"><div style="height:600px"></div></section><script>
@@ -1091,6 +1098,54 @@ app
         );
       }
       await runBrowser('browser_tab', { ...listPage, action: 'close' });
+      {
+        const capturePage = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/full-capture', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: capturePage.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...capturePage, selector: 'footer' });
+        const captureScope = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', capturePage));
+        const priorScroll = z
+          .object({ y: z.number() })
+          .parse(await runBrowser('browser_scroll', { ...captureScope, dy: 1100 }));
+        assert.ok(priorScroll.y > 0);
+        const whole = z
+          .object({
+            fullPage: z.literal(true),
+            documentBounds: z.object({ height: z.number() }),
+            pixels: z.object({ width: z.number(), height: z.number() }),
+            images: z.tuple([z.object({ dataUrl: z.string() })]),
+          })
+          .parse(await runBrowser('browser_screenshot', { ...captureScope, fullPage: true }));
+        assert.equal(whole.documentBounds.height, 6000);
+        assert.ok(whole.pixels.height <= 4097 && whole.pixels.height > 1000);
+        const documentImage = nativeImage.createFromDataURL(whole.images[0].dataUrl);
+        assert.deepEqual(documentImage.getSize(), whole.pixels);
+        const colorAt = (y: number) =>
+          documentImage.crop({ x: 10, y, width: 2, height: 2 }).toBitmap();
+        const header = colorAt(10),
+          footer = colorAt(whole.pixels.height - 20);
+        assert.ok((header[2] ?? 0) > 225 && (header[0] ?? 255) < 30, 'red header');
+        assert.ok((footer[0] ?? 0) > 225 && (footer[2] ?? 255) < 30, 'blue footer');
+        const afterCapture = z
+          .object({ untrusted: z.object({ viewport: z.object({ scrollY: z.number() }) }) })
+          .parse(await runBrowser('browser_inspect', capturePage));
+        assert.equal(afterCapture.untrusted.viewport.scrollY, priorScroll.y);
+        await assert.rejects(
+          runBrowser('browser_screenshot', {
+            ...captureScope,
+            fullPage: true,
+            selector: 'main',
+          }),
+        );
+        await runBrowser('browser_tab', { ...capturePage, action: 'close' });
+      }
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);
