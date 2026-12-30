@@ -1,4 +1,4 @@
-import { rowReport, summaryPlan, validSummary } from './row-summary';
+import { validRowLimit, summaryPlan, validSummary } from './row-summary';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { collection, CollectedRows } from './collection';
@@ -18,6 +18,7 @@ export const pagination = z
     maxPages: z.int().min(1).max(20).default(5),
     timeout: z.int().min(500).max(15000).default(5000),
   })
+  .refine(validRowLimit, 'Limits above 200 require summary with includeRows false.')
   .refine(validSummary, 'Choose summary columns from the text fields.')
   .refine(
     (input) =>
@@ -42,7 +43,7 @@ type Driver = {
   check: () => void;
 };
 export async function paginate(input: Request, driver: Driver) {
-  const collected = new CollectedRows(input.key, input.limit);
+  const collected = new CollectedRows(input.key, input.limit, input.summary);
   const samples = new Set<string>();
   const pages: { page: number; offset: number; added: number; matched: number }[] = [];
   const deadline = Date.now() + 75000;
@@ -54,9 +55,9 @@ export async function paginate(input: Request, driver: Driver) {
     reason,
     clicks,
     pages,
-    count: collected.rows.length,
+    count: collected.count,
     duplicates: collected.duplicates,
-    untrusted: rowReport(collected.rows, input.summary, reason),
+    untrusted: collected.report(reason),
   });
   const read = async () => {
     driver.signal.throwIfAborted();
@@ -67,7 +68,6 @@ export async function paginate(input: Request, driver: Driver) {
         selector: input.selector,
         fields: input.fields,
         key: input.key,
-        numericColumns: input.summary?.columns,
         next: input.next,
       }),
     );
@@ -106,16 +106,16 @@ export async function paginate(input: Request, driver: Driver) {
       if (samples.has(ids)) return finish('repeated-page');
       samples.add(ids);
       previous = ids;
-      const offset = collected.rows.length;
+      const offset = collected.count;
       const stop = collected.add(stable.rows, 'page');
       pages.push({
         page: pages.length + 1,
         offset,
-        added: collected.rows.length - offset,
+        added: collected.count - offset,
         matched: stable.rows.length,
       });
       if (stop) return finish(stop);
-      if (offset === collected.rows.length) return finish('no-new-rows');
+      if (offset === collected.count) return finish('no-new-rows');
       if (stable.next !== 'ready') return finish('next-' + stable.next);
       if (pages.length >= input.maxPages) return finish('page-limit');
       if (Date.now() + input.settleMs >= deadline) return finish('time-limit');

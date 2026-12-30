@@ -1,4 +1,12 @@
-import { rowReport, summaryPlan, validSummary } from './row-summary';
+import { createHash } from 'node:crypto';
+import {
+  rowReport,
+  RowSummary,
+  type Plan,
+  summaryPlan,
+  validSummary,
+  validRowLimit,
+} from './row-summary';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 
@@ -22,10 +30,11 @@ export const collection = z
       }),
     ),
     key: fieldName,
-    limit: z.int().min(1).max(200).default(50),
+    limit: z.int().min(1).max(10000).default(50),
     maxScrolls: z.int().min(0).max(40).default(12),
     settleMs: z.int().min(100).max(2000).default(400),
   })
+  .refine(validRowLimit, 'Limits above 200 require summary with includeRows false.')
   .refine(validSummary, 'Choose summary columns from the text fields.')
   .refine(
     (input) =>
@@ -64,10 +73,21 @@ export class CollectedRows {
   private previous = new Set<string>();
   private bytes = 0;
   duplicates = 0;
+  private stats?: RowSummary;
+  get count() {
+    return this.known.size;
+  }
+  report(reason: string, startedAt?: number) {
+    if (this.stats) return { rows: this.rows, summary: this.stats.report(reason, startedAt) };
+    return rowReport(this.rows, this.plan, reason, startedAt);
+  }
   constructor(
     private key: string,
     private limit: number,
-  ) {}
+    private plan?: Plan,
+  ) {
+    if (plan && !plan.includeRows) this.stats = new RowSummary(plan);
+  }
   add(rows: Row[], mode: 'scroll' | 'page' = 'scroll'): Reason | undefined {
     const current = new Set<string>();
     for (const row of rows) {
@@ -86,20 +106,26 @@ export class CollectedRows {
       const id = row[this.key];
       if (typeof id !== 'string') return 'missing-key';
       const serialized = JSON.stringify(row);
+      const signature = this.stats
+        ? createHash('sha256').update(serialized).digest('base64')
+        : serialized;
       const old = this.known.get(id);
       if (old !== undefined) {
-        if (old !== serialized) return 'changed-row';
+        if (old !== signature) return 'changed-row';
         this.duplicates++;
         continue;
       }
-      if (this.rows.length >= this.limit) return 'row-limit';
-      this.bytes += Buffer.byteLength(serialized) + 1;
-      if (this.bytes > 32000) return 'size-limit';
-      this.known.set(id, serialized);
-      this.rows.push(row);
+      if (this.count >= this.limit) return 'row-limit';
+      if (this.stats) this.stats.add(row);
+      else {
+        this.bytes += Buffer.byteLength(serialized) + 1;
+        if (this.bytes > 32000) return 'size-limit';
+        this.rows.push(row);
+      }
+      this.known.set(id, signature);
     }
     this.previous = current;
-    return this.rows.length === this.limit ? 'row-limit' : undefined;
+    return this.count === this.limit ? 'row-limit' : undefined;
   }
 }
 export async function collectRows(
@@ -107,7 +133,7 @@ export async function collectRows(
   read: (request: object) => Promise<unknown>,
   signal: AbortSignal,
 ) {
-  const rows = new CollectedRows(input.key, input.limit);
+  const rows = new CollectedRows(input.key, input.limit, input.summary);
   let scrolls = 0;
   let startedAt: number | undefined;
   let previousY: number | undefined;
@@ -143,9 +169,9 @@ export async function collectRows(
       y: batch.y,
       maxY: batch.maxY,
       scrolls,
-      count: rows.rows.length,
+      count: rows.count,
       duplicates: rows.duplicates,
-      untrusted: rowReport(rows.rows, input.summary, reason, startedAt),
+      untrusted: rows.report(reason, startedAt),
     });
     let stableSince = Date.now();
     for (;;) {

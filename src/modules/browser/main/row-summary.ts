@@ -10,7 +10,7 @@ export const summaryPlan = z.strictObject({
   expectedRows: z.int().min(1).max(10000000).optional(),
   includeRows: z.boolean().default(false),
 });
-type Plan = z.output<typeof summaryPlan>;
+export type Plan = z.output<typeof summaryPlan>;
 type Row = Record<string, string | boolean | null>;
 export function validSummary(input: { summary?: Plan; fields: Record<string, { read: string }> }) {
   return (
@@ -19,6 +19,9 @@ export function validSummary(input: { summary?: Plan; fields: Record<string, { r
       (name) => Object.hasOwn(input.fields, name) && input.fields[name]?.read === 'text',
     )
   );
+}
+export function validRowLimit(input: { limit: number; summary?: Plan }) {
+  return input.limit <= 200 || input.summary?.includeRows === false;
 }
 const scale = 1000000000000n;
 function decimal(value: string) {
@@ -34,52 +37,67 @@ function format(value: bigint) {
     .replace(/0+$/, '');
   return (value < 0n ? '-' : '') + String(abs / scale) + (fraction ? '.' + fraction : '');
 }
-function aggregate(rows: Row[], name: string) {
+function accumulator() {
   let valid = 0,
     missing = 0,
     invalid = 0,
     total = 0n;
   let min: bigint | undefined, max: bigint | undefined;
   const issues: { index: number; reason: 'missing' | 'invalid' }[] = [];
-  for (const [index, row] of rows.entries()) {
-    const raw = row[name];
+  const add = (raw: Row[string] | undefined, index: number) => {
     const value = typeof raw === 'string' ? decimal(raw) : undefined;
     if (value === undefined) {
       const absent = raw == null || (typeof raw === 'string' && !raw.trim());
       if (absent) missing++;
       else invalid++;
       if (issues.length < 5) issues.push({ index, reason: absent ? 'missing' : 'invalid' });
-      continue;
+      return;
     }
     valid++;
     total += value;
     if (min === undefined || value < min) min = value;
     if (max === undefined || value > max) max = value;
-  }
-  return {
+  };
+  const result = () => ({
     valid,
     missing,
     invalid,
-    issues,
+    issues: issues.map((issue) => ({ ...issue })),
     sum: valid ? format(total) : null,
     min: min === undefined ? null : format(min),
     max: max === undefined ? null : format(max),
-  };
+  });
+  return { add, result };
+}
+export class RowSummary {
+  private count = 0;
+  private columns: Map<string, ReturnType<typeof accumulator>>;
+  constructor(private plan: Plan) {
+    this.columns = new Map(plan.columns.map((name) => [name, accumulator()]));
+  }
+  add(row: Row) {
+    for (const [name, stats] of this.columns) stats.add(row[name], this.count);
+    this.count++;
+  }
+  report(reason: string, startedAt?: number) {
+    const columns = Object.fromEntries(
+      Array.from(this.columns, ([name, stats]) => [name, stats.result()]),
+    );
+    const endObserved = reason === 'next-disabled' || reason === 'end-observed';
+    const fromTop = startedAt === undefined ? undefined : startedAt === 0;
+    const expectedRows = this.plan.expectedRows;
+    const countMatches = expectedRows === undefined ? null : expectedRows === this.count;
+    const complete =
+      endObserved &&
+      fromTop !== false &&
+      countMatches === true &&
+      Object.values(columns).every((item) => item.valid === this.count);
+    return { complete, endObserved, fromTop, expectedRows, countMatches, columns };
+  }
 }
 export function rowReport(rows: Row[], plan: Plan | undefined, reason: string, startedAt?: number) {
   if (!plan) return { rows };
-  const columns = Object.fromEntries(plan.columns.map((name) => [name, aggregate(rows, name)]));
-  const endObserved = reason === 'next-disabled' || reason === 'end-observed';
-  const fromTop = startedAt === undefined ? undefined : startedAt === 0;
-  const expectedRows = plan.expectedRows;
-  const countMatches = expectedRows === undefined ? null : expectedRows === rows.length;
-  const complete =
-    endObserved &&
-    fromTop !== false &&
-    countMatches === true &&
-    Object.values(columns).every((item) => item.valid === rows.length);
-  return {
-    rows: plan.includeRows ? rows : [],
-    summary: { complete, endObserved, fromTop, expectedRows, countMatches, columns },
-  };
+  const stats = new RowSummary(plan);
+  for (const row of rows) stats.add(row);
+  return { rows: plan.includeRows ? rows : [], summary: stats.report(reason, startedAt) };
 }

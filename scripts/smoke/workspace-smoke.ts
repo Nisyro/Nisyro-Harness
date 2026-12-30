@@ -505,6 +505,19 @@ app
         </section><section aria-label="Quotes">${[1, 2, 3].map((i) => `<div><span>Quote ${i}</span><span>${i * 12}</span></div>`).join('')}</section><nav>${[1, 2, 3].map((i) => `<div><b>Skip ${i}</b><span>Link</span></div>`).join('')}</nav>`);
         return;
       }
+      if (request.url === '/large-pages') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<!doctype html><button>Next group</button><output></output><main></main><script>
+        const next=document.querySelector('button');let page=0;
+        function show(){
+          const first=page*99;
+          document.querySelector('main').innerHTML=Array.from({length:100},(_,i)=>'<article><b>record-'+(first+i)+'</b><span>'+((first+i)%2===0?'0.1':'-0.02')+'</span><i>'+('private-row-data-'.repeat(6))+'</i></article>').join('');
+          next.disabled=page===3;document.querySelector('output').textContent='Advances '+page;
+        }
+        next.onclick=()=>{page++;show()};show();
+        </script>`);
+        return;
+      }
       if (request.url === '/pages-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<main></main><button id="next">Next page</button><button id="stuck">No change</button><button id="switch">More</button><button id="leave">Leave</button><output></output><script>
@@ -3912,6 +3925,66 @@ app
           await runBrowser('browser_tab', { ...pageId, action: 'close' });
           await rm(exportRoot, { recursive: true, force: true });
         }
+      }
+      {
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/large-pages', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: 'article' });
+        const source = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', opened));
+        const request = {
+          ...source,
+          selector: 'article',
+          key: 'id',
+          fields: { id: { selector: 'b' }, amount: { selector: 'span' }, note: { selector: 'i' } },
+          next: { selector: 'button', name: 'Next group' },
+          limit: 500,
+          settleMs: 100,
+          summary: { columns: ['amount'], expectedRows: 397 },
+        };
+        const report = await runBrowser('browser_paginate', request);
+        const result = z
+          .object({
+            reason: z.literal('next-disabled'),
+            count: z.literal(397),
+            clicks: z.literal(3),
+            duplicates: z.literal(3),
+            pages: z.array(z.object({ offset: z.number(), added: z.number() })),
+            untrusted: z.object({
+              rows: z.tuple([]),
+              summary: z.object({
+                complete: z.literal(true),
+                columns: z.object({
+                  amount: z.object({
+                    valid: z.literal(397),
+                    sum: z.literal('15.94'),
+                    min: z.literal('-0.02'),
+                    max: z.literal('0.1'),
+                  }),
+                }),
+              }),
+            }),
+          })
+          .parse(report);
+        assert.deepEqual(
+          result.pages.map((page) => [page.offset, page.added]),
+          [
+            [0, 100],
+            [100, 99],
+            [199, 99],
+            [298, 99],
+          ],
+        );
+        assert.doesNotMatch(JSON.stringify(report), /private-row-data|record-/);
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Advances 3' });
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
       {
         const paged = z

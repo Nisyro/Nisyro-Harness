@@ -121,3 +121,84 @@ it('separates partial statistics from evidence of complete coverage', () => {
     summary: { complete: true },
   });
 });
+
+it('allows larger limits exclusively for compact summary requests in both drivers', () => {
+  for (const [limit, plan, expected] of [
+    [200, undefined, true],
+    [201, undefined, false],
+    [201, { ...summary, includeRows: true }, false],
+    [10000, summary, true],
+    [10001, summary, false],
+  ] as const) {
+    const request = { ...base, limit, summary: plan };
+    expect(collection.safeParse(request).success).toBe(expected);
+    expect(
+      pagination.safeParse({ ...request, next: { selector: 'button', name: 'Next group' } })
+        .success,
+    ).toBe(expected);
+  }
+});
+it('streams thousands of rows without caching payloads and detects changes in unreported fields', () => {
+  const source = new CollectedRows('id', 5000, { ...summary, expectedRows: 3961 });
+  const make = (n: number) => ({
+    id: String(n),
+    amount: n === 9 ? '0.000000000001' : '0.10',
+    note: 'x'.repeat(180),
+  });
+  for (let batch = 0; batch < 40; batch++)
+    expect(source.add(Array.from({ length: 100 }, (_, i) => make(batch * 99 + i)))).toBeUndefined();
+  expect(source.count).toBe(3961);
+  expect(source.duplicates).toBe(39);
+  expect(source.rows).toEqual([]);
+  expect(source.report('end-observed', 0)).toMatchObject({
+    rows: [],
+    summary: { complete: true, columns: { amount: { sum: '396.000000000001', valid: 3961 } } },
+  });
+  expect(source.add([{ ...make(3960), note: 'changed' }])).toBe('changed-row');
+  expect(source.add([make(4300)])).toBe('gap');
+  expect(source.report('changed-row', 0)).toMatchObject({
+    summary: { complete: false, columns: { amount: { valid: 3961 } } },
+  });
+});
+it('bounds raw rows, tracks issue offsets after an overlap and leaves streaming reports immutable', () => {
+  const raw = new CollectedRows('id', 200, { ...summary, includeRows: true });
+  expect(
+    raw.add(
+      Array.from({ length: 190 }, (_, i) => ({
+        id: String(i),
+        amount: '1',
+        note: 'x'.repeat(190),
+      })),
+    ),
+  ).toBe('size-limit');
+  const source = new CollectedRows('id', 4, summary);
+  const first = { id: 'a', amount: '1' };
+  source.add([first]);
+  const snapshot = source.report('page-limit');
+  source.add([first, { id: 'b', amount: null }, { id: 'c', amount: 'N/A' }]);
+  expect(source.report('end-observed', 0)).toMatchObject({
+    summary: {
+      complete: false,
+      columns: {
+        amount: {
+          valid: 1,
+          issues: [
+            { index: 1, reason: 'missing' },
+            { index: 2, reason: 'invalid' },
+          ],
+        },
+      },
+    },
+  });
+  expect(snapshot).toMatchObject({ summary: { columns: { amount: { issues: [] } } } });
+  expect(
+    source.add([
+      { id: 'c', amount: 'N/A' },
+      { id: 'd', amount: '2' },
+      { id: 'e', amount: '5' },
+    ]),
+  ).toBe('row-limit');
+  expect(source.report('row-limit')).toMatchObject({
+    summary: { complete: false, columns: { amount: { sum: '3' } } },
+  });
+});
