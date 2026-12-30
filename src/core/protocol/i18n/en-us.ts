@@ -1001,7 +1001,7 @@ export const messages: Record<string, string> = {
   'core.dispatch_sub_agent': 'Dispatch sub-agent',
   'core.dispatching_context_independent_sub':
     'Dispatch a context-independent sub-agent to handle subtasks in parallel. It can run in the background.',
-  'core.document_attachment_exceeds_128': 'Document attachment exceeds the 128 MiB limit',
+  'core.document_attachment_exceeds_128': 'Document attachment exceeds the 512 MiB limit',
   'core.document_attachments_currently_only':
     'Document attachments are currently supported only in local sessions. Switch to a general chat or a local project.',
   'core.download_file': 'Download file',
@@ -2225,7 +2225,7 @@ export const messages: Record<string, string> = {
   'document.document_opening_failed': 'Failed to open document: ',
   'document.document_reading': 'Document reading',
   'document.document_reading_will_upload':
-    'Document reading uploads documents to MinerU for parsing. The token is encrypted and stored locally. Document reading is enabled automatically after saving.',
+    'Built-in local parsing for Word, Excel, PowerPoint, and PDF works without uploading or a token. Optionally save a MinerU token here (encrypted locally) for cloud OCR on complex scans.',
   'document.document_selection_png': 'document-selection.png',
   'document.documenthostprovider_is_not_mounted': 'DocumentHostProvider is not mounted',
   'document.download': 'Download',
@@ -2364,7 +2364,7 @@ export const messages: Record<string, string> = {
   'document.previous_page': 'Previous page',
   'document.re_export': 'Export again',
   'document.read_word_excel_powerpoint':
-    'Read Word, Excel, PowerPoint, and PDF. Documents are uploaded to MinerU for parsing and require your own MinerU token.',
+    'Read Word, Excel, PowerPoint, and PDF locally using the built-in engine (no upload or token required). Optionally configure a MinerU token for cloud OCR.',
   'document.redo': 'Redo',
   'document.reduce_document': 'Shrink document',
   'document.reduce_pdf': 'Shrink PDF',

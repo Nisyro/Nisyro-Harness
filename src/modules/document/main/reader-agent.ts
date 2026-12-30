@@ -9,7 +9,7 @@ import skill from './skill/SKILL.md?raw';
 export const documentDomain = {
   name: 'document',
   description:
-    'Parse documents with MinerU and clean up the temporary results for the document-reading skill.',
+    'Extract PDF, Word, PowerPoint, and Excel documents into Markdown and images using the built-in local engine (zero upload, no token required), or optional cloud OCR with engine="mineru".',
   skill: {
     name: DOCUMENT_SKILL,
     files: [{ path: 'SKILL.md', content: skill }],
@@ -17,9 +17,32 @@ export const documentDomain = {
   commands: {
     prepare_document: tool(
       'prepareTemporaryFiles',
-      "Upload a PDF, Word, PowerPoint, or Excel file to MinerU and return the parsed Markdown and image paths for the document-reading skill. Requires the user's MinerU token. This command does not copy the document into the project.",
-      z.object({ ref: resourceRefSchema }).strict(),
-      ({ ref }, sessionId) => prepareDocumentResource(ref, sessionId),
+      'Parse a PDF, Word, PowerPoint, or Excel file into Markdown and extracted/rendered images for the document-reading skill. Defaults to engine="local" (runs offline via Nisyro’s built-in engine, up to 512 MiB, no token or upload needed). Set engine="mineru" only when cloud OCR is authorized and a MinerU token is configured.',
+      z
+        .object({
+          ref: resourceRefSchema,
+          engine: z.enum(['local', 'mineru']).default('local'),
+          pageRange: z.string().min(1).max(500).optional(),
+          password: z.string().max(500).optional(),
+          renderScannedPages: z.boolean().default(true),
+          maxRenderedPages: z.int().min(0).max(200).default(20),
+          includeTrackedChanges: z.boolean().default(false),
+        })
+        .strict(),
+      (input, sessionId, signal) =>
+        prepareDocumentResource(
+          input.ref,
+          sessionId,
+          {
+            engine: input.engine,
+            pageRange: input.pageRange,
+            password: input.password,
+            renderScannedPages: input.renderScannedPages,
+            maxRenderedPages: input.maxRenderedPages,
+            includeTrackedChanges: input.includeTrackedChanges,
+          },
+          signal,
+        ),
     ),
     release_document: tool(
       'releaseTemporaryFiles',

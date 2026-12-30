@@ -11,7 +11,7 @@ import { fetchDeepSeek } from './deepseek';
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const PAGE_BYTE_LIMIT = 2 * 1024 * 1024;
-const DOCUMENT_BYTE_LIMIT = 128 * 1024 * 1024;
+const DOCUMENT_BYTE_LIMIT = 512 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const TEXT_LIMIT = 20000;
 const CHARSET_SNIFF_BYTES = 4096;
@@ -143,7 +143,7 @@ export async function fetchWebPage(
           ...finish(url, null, contentType || 'application/pdf', '', false),
           readable: false,
           document,
-          note: 'The URL returned a PDF and MinerU parsed the full file. Use the document-reading skill to read the Markdown at document.content and the images in document.images; do not call prepare_document again. Call nisyro release_document with document.jobId when finished.',
+          note: 'The URL returned a PDF and the built-in local engine parsed it. Use the document-reading skill to read the Markdown at document.content and any rendered or extracted images in document.images; do not call prepare_document again. Call nisyro release_document with document.jobId when finished.',
         };
       } catch (error) {
         throw englishError(error);
@@ -202,7 +202,7 @@ async function peekResponse(response: Response) {
 async function saveDocument(response: Response, path: string, signal?: AbortSignal): Promise<void> {
   if (Number(response.headers.get('content-length')) > DOCUMENT_BYTE_LIMIT)
     throw new Error(
-      'The document exceeds the 128 MiB download limit, so the truncated content was not parsed',
+      'The document exceeds the 512 MiB download limit, so the truncated content was not parsed',
     );
   const reader = response.body?.getReader();
   const file = await open(path, 'wx');
@@ -217,7 +217,7 @@ async function saveDocument(response: Response, path: string, signal?: AbortSign
       length += value.length;
       if (length > DOCUMENT_BYTE_LIMIT)
         throw new Error(
-          'The document exceeds the 128 MiB download limit, so the truncated content was not parsed',
+          'The document exceeds the 512 MiB download limit, so the truncated content was not parsed',
         );
       await file.writeFile(value);
     }
