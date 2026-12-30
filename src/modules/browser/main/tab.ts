@@ -1,3 +1,4 @@
+import { NetworkLog } from './network';
 import { randomUUID } from 'node:crypto';
 import { shell, type Session, type DownloadItem, type MenuItemConstructorOptions } from 'electron';
 import { attachContextMenu } from '../../workspace';
@@ -30,7 +31,7 @@ export class Tab extends Surface {
   private download?: BrowserTab['download'];
   private item?: DownloadItem;
   private savedPath = '';
-  readonly network: string[] = [];
+  readonly network = new NetworkLog();
   readonly diagnostics: string[] = [];
   constructor(private readonly options: TabOptions) {
     const partition = options.partition ?? profile(true);
@@ -120,7 +121,7 @@ export class Tab extends Surface {
         this.error = null;
         this.matches = '';
         this.diagnostics.length = 0;
-        this.network.length = 0;
+        this.network.clear();
       }
       if (webUrl(url)) this.requested = url;
       update();
@@ -165,9 +166,7 @@ export class Tab extends Surface {
     });
   }
   recordRequest(url: string, method: string, type: string, status: string) {
-    if (!webUrl(url)) return;
-    this.network.push([method, status, type, this.clean(url)].join(' '));
-    if (this.network.length > 100) this.network.shift();
+    this.network.add(url, method, type, status);
   }
   downloadFile(item: DownloadItem) {
     if (this.item) return false;

@@ -1,3 +1,4 @@
+import type { requestWait } from './network';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -33,15 +34,57 @@ export async function waitFor(
     timeout: number;
     state?: string;
     urlIncludes?: string;
+    network?: z.output<typeof requestWait>;
+    stableMs?: number;
+    role?: string;
+    name?: string;
+    within?: string;
+    count?: number;
   },
   signal: AbortSignal,
 ) {
   const until = Date.now() + input.timeout;
+  if (input.count !== undefined && input.state === 'hidden')
+    throw new Error('Use count: 0 for no visible matches.');
+  if (input.stableMs && input.stableMs >= input.timeout)
+    throw new Error('stableMs must be shorter than timeout.');
+  const event = input.network
+    ? await tab.network.wait(input.network, input.timeout, signal)
+    : undefined;
+  const matched = event
+    ? { matched: true, cursor: event.cursor, untrusted: { request: event.requests[0] } }
+    : { matched: true };
+  if (
+    event &&
+    !input.selector &&
+    !input.text &&
+    !input.role &&
+    !input.name &&
+    !input.within &&
+    !input.urlIncludes &&
+    !input.stableMs &&
+    input.count === undefined &&
+    (!input.state || input.state === 'visible')
+  )
+    return matched;
+  let stableSince = 0;
+  let previous = '';
   do {
     signal.throwIfAborted();
     if (!tab.state.loading && (!input.urlIncludes || tab.state.url?.includes(input.urlIncludes))) {
       const result = await page(tab, { ...input, action: 'wait' });
-      if (z.object({ matched: z.boolean() }).parse(result).matched) return { matched: true };
+      const sample = z.object({ matched: z.boolean(), signature: z.string() }).parse(result);
+      if (sample.matched) {
+        if (!input.stableMs) return matched;
+        const signature = tab.revision + '-' + sample.signature;
+        if (!stableSince || signature !== previous) {
+          stableSince = Date.now();
+          previous = signature;
+        }
+        if (Date.now() - stableSince >= input.stableMs) return matched;
+      } else stableSince = 0;
+    } else {
+      stableSince = 0;
     }
     await delay(120, undefined, { signal });
   } while (Date.now() < until);

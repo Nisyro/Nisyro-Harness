@@ -213,7 +213,7 @@ export default function pageAction(input, nonce) {
       if (input.role && semanticRole(el) !== input.role) continue;
       if (term) {
         const name = describe(el).name.toLowerCase();
-        if (input.exact ? term !== name : !name.includes(term)) continue;
+        if (input.exact !== false ? term !== name : !name.includes(term)) continue;
       }
       if (input.inViewport && describe(el).offscreen) continue;
       yield el;
@@ -389,18 +389,39 @@ export default function pageAction(input, nonce) {
     };
   }
   if (input.action === 'wait') {
-    const candidates = input.selector ? query(input.selector) : [document.body];
-    let matched = false;
+    const candidates =
+      input.role || input.name || input.within
+        ? findSemantic()
+        : input.selector
+          ? query(input.selector)
+          : [document.body];
+    const samples = [];
+    let count = 0;
     for (const element of candidates) {
       if (!element || !visible(element)) continue;
       if (input.text && !rendered(element).includes(input.text)) continue;
       if (input.state === 'enabled' && element.matches(':disabled,[aria-disabled=true]')) continue;
       if (input.state === 'checked' && !element.matches(':checked,[aria-checked=true]')) continue;
       if (input.state === 'focused' && element.getRootNode().activeElement !== element) continue;
-      matched = true;
-      break;
+      count++;
+      if (input.stableMs && count <= 50) {
+        const box = position(element);
+        const content = rendered(element);
+        samples.push([
+          reference(element),
+          box,
+          content.length,
+          content.slice(0, 500),
+          content.slice(-100),
+        ]);
+      }
+      if (input.count === undefined && !input.stableMs) break;
     }
-    return { matched: input.state === 'hidden' ? !matched : matched };
+    const matched = input.count === undefined ? count > 0 : count === input.count;
+    return {
+      matched: input.state === 'hidden' ? !matched : matched,
+      signature: JSON.stringify([count, samples]),
+    };
   }
   if (input.action === 'text') {
     const root = input.ref || input.selector ? target() : document.body;
@@ -467,8 +488,23 @@ export default function pageAction(input, nonce) {
   }
   if (input.action === 'scroll') {
     const root = input.ref || input.selector ? target() : window;
+    const element = root === window ? document.scrollingElement : root;
+    if (!element) throw Error('No scrollable document.');
+    const before = { x: element.scrollLeft, y: element.scrollTop };
     root.scrollBy({ top: input.dy, left: input.dx, behavior: 'instant' });
-    return { x: root.scrollLeft ?? window.scrollX, y: root.scrollTop ?? window.scrollY };
+    const x = element.scrollLeft,
+      y = element.scrollTop;
+    const maxY = Math.max(0, element.scrollHeight - element.clientHeight);
+    return {
+      x,
+      y,
+      deltaX: x - before.x,
+      deltaY: y - before.y,
+      atTop: y <= 1,
+      atBottom: y >= maxY - 1,
+      maxY,
+      remainingY: Math.max(0, maxY - y),
+    };
   }
   function ensureOrdinaryField(element) {
     const field = element?.closest('label')?.control ?? element;

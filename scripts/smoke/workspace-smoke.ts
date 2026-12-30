@@ -304,11 +304,16 @@ app
       win.webContents.executeJavaScript(`(async () => { ${body} })()`);
     win.show();
     const site = createServer((request, response) => {
+      if (request.url?.startsWith('/saved-result')) {
+        response.writeHead(201, { 'Content-Type': 'text/plain' });
+        response.end('Saved asynchronously');
+        return;
+      }
       response.writeHead(200, {
         'Content-Type': 'text/html',
         'Set-Cookie': 'visiting=1; SameSite=Lax',
       });
-      response.end(`<title>Agent test</title><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
+      response.end(`<title>Agent test</title><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
         <input aria-label="Name"><input type="password" value="fixture-password"><input type="checkbox" aria-label="Keep"><select><option>one</option><option>two</option></select>
         <button id="apply" onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
         <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
@@ -647,6 +652,40 @@ app
       } finally {
         dialog.showOpenDialog = dialogOriginal;
       }
+      const marker = z
+        .object({ cursor: z.number() })
+        .parse(await runBrowser('browser_network', scope));
+      await runBrowser('browser_act', { ...scope, action: 'click', selector: '#save-async' });
+      const query = {
+        after: marker.cursor,
+        method: 'POST',
+        pathIncludes: '/saved-result',
+        status: 201,
+      };
+      const saved = await runBrowser('browser_wait', {
+        network: query,
+        selector: '#async-target',
+        text: 'Saved asynchronously',
+        stableMs: 180,
+      });
+      assert.match(JSON.stringify(saved), /saved-result/);
+      assert.doesNotMatch(JSON.stringify(saved), /private=omit/);
+      const events = z
+        .object({
+          cursor: z.number(),
+          untrusted: z.object({ requests: z.array(z.object({ status: z.literal(201) })) }),
+        })
+        .parse(await runBrowser('browser_network', { ...scope, ...query }));
+      assert.equal(events.untrusted.requests.length, 1);
+      await assert.rejects(
+        runBrowser('browser_wait', { network: { ...query, after: events.cursor }, timeout: 200 }),
+        /No matching request/,
+      );
+      await runBrowser('browser_wait', { role: 'button', name: 'Async save', count: 1 });
+      await assert.rejects(
+        runBrowser('browser_wait', { role: 'button', name: 'Async save', count: 2, timeout: 250 }),
+        /timed out/,
+      );
       const diagnostics = JSON.stringify(await runBrowser('browser_diagnostics'));
       assert.match(diagnostics, /GET 200 mainFrame/);
       assert.doesNotMatch(diagnostics, /private=omit|visiting=1/);
