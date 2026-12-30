@@ -3,10 +3,14 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { setLocale } from '../../../../../src/core/protocol/i18n';
 import type { WorkspaceChat } from '../../../../../src/core/protocol/agent';
 import { ChatThread } from '../../../../../src/modules/chat/view/thread/ChatThread';
 import { useChatDisplay } from '../../../../../src/modules/chat/view/display-settings';
-import { ReplyTrace } from '../../../../../src/modules/chat/view/thread/ToolTimeline';
+import {
+  ReplyTrace,
+  type ChatParts,
+} from '../../../../../src/modules/chat/view/thread/ToolTimeline';
 import { commentRange } from '../../../../../src/modules/chat/view/reply/ReplyComment';
 import {
   CHAT_TOKEN_CHARACTER,
@@ -101,6 +105,7 @@ it('编辑重发保留原生 token 和连接器图标', async () => {
 });
 
 afterEach(async () => {
+  setLocale('zh-CN');
   await act(async () => root.unmount());
   host.remove();
   delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
@@ -159,7 +164,7 @@ it('对话过程显示实际命令并隐藏内部命令工具名', async () => {
   expect(host.textContent).not.toContain('command');
 });
 
-it('程序中的调用折叠在同一步，展开后可查看各自的目标与错误', async () => {
+it('程序中的调用拆成独立平铺步骤，不显示源码，展开后可查看各自预览与错误', async () => {
   const calls = [
     { id: 'p/1', name: 'read', arguments: { path: 'report.txt' }, status: 'ok' },
     {
@@ -194,17 +199,22 @@ it('程序中的调用折叠在同一步，展开后可查看各自的目标与�
       </QueryClientProvider>,
     ),
   );
-  const toggles = host.querySelectorAll<HTMLButtonElement>('button[aria-expanded]');
-  expect(toggles).toHaveLength(1);
-  expect(toggles[0]!.getAttribute('aria-expanded')).toBe('false');
+  const toggles = host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]');
+  expect(toggles).toHaveLength(2);
+  expect(toggles[0]!.textContent).toBe('读取report.txt');
+  expect(toggles[1]!.textContent).toBe('命令执行失败git status');
+  expect(toggles[1]!.querySelector('.text-danger')).toBeNull();
+  expect(host.textContent).not.toContain('JavaScript');
+  expect(host.textContent).not.toContain('report preview');
   await act(async () => toggles[0]!.click());
-  const rows = host.querySelectorAll('li');
-  expect(rows[0]?.textContent).toContain('report.txt');
-  expect(rows[1]?.textContent).toContain('git status');
-  expect(rows[1]?.textContent).toContain('denied');
-  expect(rows[0]?.textContent).not.toContain('report preview');
-  await act(async () => rows[0]!.querySelector('button')!.click());
-  expect(rows[0]?.textContent).toContain('report preview');
+  await vi.waitFor(() => {
+    const shadowText = [...host.querySelectorAll('*')]
+      .map((node) => node.shadowRoot?.textContent ?? '')
+      .join('');
+    expect(`${host.textContent}${shadowText}`).toContain('report preview');
+  });
+  await act(async () => toggles[1]!.click());
+  expect(host.textContent).toContain('denied');
 });
 
 it('按完整轮次展开更早的对话，回到底部后释放旧消息', async () => {
@@ -1031,3 +1041,692 @@ it.each(['completed', 'failed', 'stopped'] as const)(
     expect(trace.textContent).toContain('检查任务结果');
   },
 );
+
+it('无中间输出时展开后直接扁平展示思考与解包后的单步调用，并解析 office_render', async () => {
+  const parts: ChatParts = [
+    { type: 'reasoning', text: '第一步思考', startedAt: 0, finishedAt: 124_000 },
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'ptc-1',
+          name: 'run_code',
+          input: { code: 'await tools.nisyro(...)' },
+          startedAt: 124_000,
+          finishedAt: 126_000,
+          output: {
+            text: '',
+            details: {
+              calls: [
+                {
+                  id: 'ptc-1/1',
+                  name: 'nisyro',
+                  arguments: {
+                    command: 'office_render',
+                    input: { path: 'dir/slides.pptx', pages: [1, 2] },
+                  },
+                  status: 'ok',
+                },
+              ],
+              previews: { 'ptc-1/1': 'rendered 2 pages' },
+            },
+          },
+        },
+      ],
+    },
+    { type: 'reasoning', text: '末尾总结', startedAt: 126_000, finishedAt: 198_000 },
+    { type: 'text', text: '已完成渲染。' },
+  ];
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReplyTrace durationMs={200_000} live={false} parts={parts} />
+      </QueryClientProvider>,
+    ),
+  );
+  const topToggle = host.querySelector<HTMLButtonElement>('button[data-trace-toggle]')!;
+  expect(topToggle.textContent).toBe('处理了 3 分 20 秒');
+  expect(topToggle.getAttribute('aria-expanded')).toBe('false');
+
+  await act(async () => topToggle.click());
+  const nestedToggles = [
+    ...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]'),
+  ].slice(1);
+  expect(nestedToggles.map((button) => button.textContent)).toEqual([
+    '思考了 2 分 4 秒',
+    '渲染文档slides.pptx · 第 1、2 页',
+    '思考了 1 分 12 秒',
+  ]);
+  expect(nestedToggles[0]!.querySelector('svg')).not.toBeNull();
+  expect(nestedToggles[1]!.querySelector('svg')).not.toBeNull();
+  expect(host.textContent).not.toContain('运行 Nisyro 操作');
+  expect(host.textContent).not.toContain('思考并');
+  expect(host.textContent).not.toContain('JavaScript');
+  expect(host.querySelectorAll('.border-l > button, .border-l > div')).toHaveLength(3);
+  await act(async () => nestedToggles[1]!.click());
+  expect(host.textContent).toContain('rendered 2 pages');
+});
+
+it('PTC 开启与关闭生成的扁平条目保持一致', async () => {
+  const client = new QueryClient();
+  const render = (parts: ChatParts) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace durationMs={0} live={false} parts={parts} />
+        </QueryClientProvider>,
+      ),
+    );
+  const rowLabels = () =>
+    [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')].map(
+      (button) => button.textContent,
+    );
+
+  await render([
+    { type: 'reasoning', text: '准备修改', startedAt: 0, finishedAt: 2_000 },
+    {
+      type: 'tools',
+      results: [
+        { id: 'r1', name: 'read', input: { path: 'src/a.ts' }, finishedAt: 2_500 },
+        { id: 'e1', name: 'edit', input: { path: 'src/a.ts' }, finishedAt: 3_000 },
+      ],
+    },
+  ]);
+  const direct = rowLabels();
+
+  await render([
+    { type: 'reasoning', text: '准备修改', startedAt: 0, finishedAt: 2_000 },
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'p1',
+          name: 'run_code',
+          input: { code: 'batch' },
+          finishedAt: 3_000,
+          output: {
+            text: '',
+            details: {
+              calls: [
+                { id: 'p1/1', name: 'read', arguments: { path: 'src/a.ts' }, status: 'ok' },
+                { id: 'p1/2', name: 'edit', arguments: { path: 'src/a.ts' }, status: 'ok' },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  ]);
+  expect(rowLabels()).toEqual(['思考了 2 秒', '读取a.ts', '编辑a.ts']);
+  expect(rowLabels()).toEqual(direct);
+});
+
+it('有思考中输出时展开总折叠后保留中间正文与分段摘要，展开至多两层缩进', async () => {
+  const parts: ChatParts = [
+    { type: 'reasoning', text: '先生成页面', startedAt: 0, finishedAt: 2_000 },
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'p1',
+          name: 'run_code',
+          input: { code: 'gen' },
+          finishedAt: 4_000,
+          output: {
+            text: '',
+            details: {
+              calls: [
+                { id: 'p1/1', name: 'write', arguments: { path: 'slide1.html' }, status: 'ok' },
+                {
+                  id: 'p1/2',
+                  name: 'command',
+                  arguments: { command: 'python render.py' },
+                  status: 'ok',
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+    { type: 'text', text: '第一页已生成，开始检查效果。' },
+    { type: 'reasoning', text: '渲染预览', startedAt: 5_000, finishedAt: 6_000 },
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'n1',
+          name: 'nisyro',
+          input: { command: 'office_render', input: { path: 'slides.pptx', pages: [1, 2] } },
+          finishedAt: 8_000,
+          output: { text: 'ok' },
+        },
+      ],
+    },
+    { type: 'text', text: '全部完成。' },
+  ];
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReplyTrace durationMs={8_000} live={false} parts={parts} />
+      </QueryClientProvider>,
+    ),
+  );
+  const topToggle = host.querySelector<HTMLButtonElement>('button[data-trace-toggle]')!;
+  expect(topToggle.textContent).toBe('处理了 8 秒');
+
+  await act(async () => topToggle.click());
+  const trace = host.querySelector('[aria-label="对话过程"]')!;
+  const expandedSection = trace.children[1]!;
+  expect(expandedSection.querySelectorAll('[data-assistant-body]')).toHaveLength(1);
+  expect(expandedSection.textContent).toContain('第一页已生成，开始检查效果。');
+  const segmentToggles = [...expandedSection.children].flatMap((child) => {
+    const button = child.querySelector<HTMLButtonElement>('button[data-trace-toggle]');
+    return button ? [button] : [];
+  });
+  expect(segmentToggles.map((button) => button.textContent)).toEqual([
+    '已编辑 1 个文件，已运行 1 条命令',
+    '已渲染文档 1 次',
+  ]);
+  await act(async () => segmentToggles[0]!.click());
+  const firstSegmentInner = [
+    ...segmentToggles[0]!.parentElement!.querySelectorAll<HTMLButtonElement>(
+      'button[data-trace-toggle]',
+    ),
+  ].slice(1);
+  expect(firstSegmentInner.map((button) => button.textContent)).toEqual([
+    '思考了 2 秒',
+    '写入slide1.html',
+    '运行python render.py',
+  ]);
+  expect(firstSegmentInner[0]!.closest('.border-l .border-l')).toBeNull();
+});
+
+it('过长条目使用右侧渐隐而不是省略号', async () => {
+  const longCommand = 'python scripts/generate_very_long_report_name.py --all';
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReplyTrace
+          durationMs={0}
+          live={false}
+          parts={[
+            {
+              type: 'tools',
+              results: [
+                { id: 'l1', name: 'command', input: { command: longCommand }, finishedAt: 1_100 },
+                { id: 'w1', name: 'write', input: { path: 'out.md' }, finishedAt: 1_200 },
+              ],
+            },
+          ]}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  const toggles = [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+  expect(toggles[0]!.textContent).toBe(`运行${longCommand}`);
+  expect(toggles[0]!.textContent).not.toContain('…');
+  expect(toggles[0]!.querySelector('.truncate')).toBeNull();
+  expect(toggles[0]!.querySelector('.data-overflow\\:mask-r-from-80\\%')).not.toBeNull();
+});
+
+it('解析 inspect、纯 JS 空调用、read_skill 与英文界面文案', async () => {
+  const client = new QueryClient();
+  const render = (parts: ChatParts, live = false) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace durationMs={0} live={live} startedAt={1_000} parts={parts} />
+        </QueryClientProvider>,
+      ),
+    );
+  const toggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+
+  await render([
+    {
+      type: 'tools',
+      results: [
+        { id: 'i1', name: 'run_code', input: { inspect: { query: 'grep' } }, finishedAt: 1_000 },
+        { id: 's1', name: 'read_skill', input: { name: 'demo' }, finishedAt: 1_200 },
+        {
+          id: 'p1',
+          name: 'run_code',
+          input: { code: 'const x = 1; return x;' },
+          output: { text: '42' },
+          finishedAt: 1_500,
+        },
+      ],
+    },
+  ]);
+  expect(toggles().map((button) => button.textContent)).toEqual([
+    '读取工具说明grep',
+    '读取技能demo',
+    '运行程序QuickJS',
+  ]);
+  await act(async () => toggles()[2]!.click());
+  expect(host.textContent).toContain('42');
+  expect(host.textContent).not.toContain('JavaScript');
+  expect(host.textContent).not.toContain('const x = 1');
+
+  setLocale('en-US');
+  await render([
+    { type: 'reasoning', text: 'check slides', startedAt: 0, finishedAt: 124_000 },
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'en1',
+          name: 'nisyro',
+          input: { command: 'office_render', input: { path: 'slides.pptx', pages: [1, 2] } },
+          finishedAt: 125_000,
+        },
+      ],
+    },
+  ]);
+  expect(toggles().map((button) => button.textContent)).toEqual([
+    'Thought for 2 min 4 sec',
+    'Rendered documentslides.pptx · p. 1, 2',
+  ]);
+
+  await render([{ type: 'reasoning', text: 'Wait', startedAt: 1_000 }], true);
+  expect(toggles()[0]!.textContent).toContain('Thinking');
+});
+
+it('汇总使用简洁计数文案，总折叠保留处理时长，命令显示退出码与耗时', async () => {
+  const client = new QueryClient();
+  const render = (parts: ChatParts) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace durationMs={12_000} live={false} parts={parts} />
+        </QueryClientProvider>,
+      ),
+    );
+  const toggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+
+  const parts: ChatParts = [
+    {
+      type: 'tools',
+      results: [
+        { id: 'e1', name: 'edit', input: { path: 'a.ts' }, finishedAt: 1_000 },
+        { id: 'e2', name: 'edit', input: { path: 'b.ts' }, finishedAt: 1_500 },
+        {
+          id: 'c1',
+          name: 'command',
+          input: { command: 'pnpm test' },
+          startedAt: 2_000,
+          finishedAt: 3_000,
+          output: { text: '', isError: true, details: { command: { exitCode: 1 } } },
+        },
+        {
+          id: 'c2',
+          name: 'command',
+          input: { command: 'pnpm build' },
+          startedAt: 3_000,
+          finishedAt: 10_000,
+          output: { text: '{"exitCode":0}' },
+        },
+        {
+          id: 'c3',
+          name: 'command',
+          input: { command: 'pnpm lint' },
+          startedAt: 10_000,
+          finishedAt: 11_000,
+          output: { text: '{"exitCode":2,"output":"err"}', isError: true },
+        },
+      ],
+    },
+    { type: 'text', text: '中间说明' },
+    {
+      type: 'tools',
+      results: [{ id: 'r1', name: 'read', input: { path: 'c.ts' }, finishedAt: 11_500 }],
+    },
+    { type: 'text', text: '完成' },
+  ];
+
+  await render(parts);
+  expect(toggles()[0]!.textContent).toBe('处理了 12 秒');
+  expect(host.textContent).not.toContain('有失败');
+  expect(host.textContent).not.toContain('Some failed');
+  await act(async () => toggles()[0]!.click());
+  expect(toggles()[1]!.textContent).toBe('已编辑 2 个文件，已运行 3 条命令');
+  expect(host.textContent).not.toContain('有失败');
+  await act(async () => toggles()[1]!.click());
+  expect(
+    toggles()
+      .slice(2, 7)
+      .map((button) => button.textContent),
+  ).toEqual([
+    '编辑a.ts',
+    '编辑b.ts',
+    '命令执行失败（退出码 1）pnpm test',
+    '已在 7 秒内运行pnpm build',
+    '命令执行失败（退出码 2）pnpm lint',
+  ]);
+  expect(toggles().every((button) => button.querySelector('.text-danger') === null)).toBe(true);
+
+  setLocale('en-US');
+  await render(parts);
+  expect(toggles()[0]!.textContent).toBe('Processed 12 sec');
+  expect(toggles()[1]!.textContent).toBe('Edited 2 files, ran 3 commands');
+  expect(host.textContent).not.toContain('Some failed');
+  expect(
+    toggles()
+      .slice(2, 7)
+      .map((button) => button.textContent),
+  ).toEqual([
+    'Edita.ts',
+    'Editb.ts',
+    'Command failed (exit 1)pnpm test',
+    'Ran in 7 secpnpm build',
+    'Command failed (exit 2)pnpm lint',
+  ]);
+  expect(toggles().every((button) => button.querySelector('.text-danger') === null)).toBe(true);
+});
+
+it('分段摘要将写入并入编辑并按路径去重，超过三条时丢弃低优先级项', async () => {
+  const client = new QueryClient();
+  const render = (parts: ChatParts) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace durationMs={5_000} live={false} parts={parts} />
+        </QueryClientProvider>,
+      ),
+    );
+  const toggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+
+  const dedupeParts: ChatParts = [
+    {
+      type: 'tools',
+      results: [
+        { id: 'w1', name: 'write', input: { path: 'src\\a.ts' }, finishedAt: 1_000 },
+        { id: 'e1', name: 'edit', input: { path: 'src/a.ts' }, finishedAt: 1_100 },
+        { id: 'e2', name: 'edit', input: { path: 'src/a.ts' }, finishedAt: 1_200 },
+        { id: 'e3', name: 'edit', input: { path: 'src/b.ts' }, finishedAt: 1_300 },
+      ],
+    },
+    { type: 'text', text: '阶段说明' },
+    {
+      type: 'tools',
+      results: [{ id: 'r0', name: 'read', input: { path: 'src/c.ts' }, finishedAt: 1_400 }],
+    },
+    { type: 'text', text: '完成' },
+  ];
+  await render(dedupeParts);
+  await act(async () => toggles()[0]!.click());
+  expect(toggles()[1]!.textContent).toBe('已编辑 2 个文件');
+
+  setLocale('en-US');
+  await render(dedupeParts);
+  expect(toggles()[1]!.textContent).toBe('Edited 2 files');
+
+  setLocale('zh-CN');
+  const priorityParts: ChatParts = [
+    {
+      type: 'tools',
+      results: [
+        { id: 's1', name: 'read_skill', input: { name: 'xlsx' }, finishedAt: 1_000 },
+        { id: 'l1', name: 'ls', input: { path: '.' }, finishedAt: 1_100 },
+        { id: 'r1', name: 'read', input: { path: 'a.ts' }, finishedAt: 1_200 },
+        { id: 'r2', name: 'read', input: { path: 'b.ts' }, finishedAt: 1_300 },
+        { id: 'r3', name: 'read', input: { path: 'c.ts' }, finishedAt: 1_400 },
+        { id: 'g1', name: 'grep', input: { pattern: 'foo' }, finishedAt: 1_500 },
+        { id: 'g2', name: 'grep', input: { pattern: 'bar' }, finishedAt: 1_600 },
+        { id: 'pw1', name: 'write', input: { path: 'src/x.ts' }, finishedAt: 1_700 },
+        { id: 'pe1', name: 'edit', input: { path: 'src/x.ts' }, finishedAt: 1_800 },
+        { id: 'pe2', name: 'edit', input: { path: 'src/y.ts' }, finishedAt: 1_900 },
+        { id: 'pc1', name: 'command', input: { command: 'echo 1' }, finishedAt: 2_000 },
+        { id: 'pc2', name: 'command', input: { command: 'echo 2' }, finishedAt: 2_100 },
+        { id: 'pc3', name: 'command', input: { command: 'echo 3' }, finishedAt: 2_200 },
+        { id: 'pc4', name: 'command', input: { command: 'echo 4' }, finishedAt: 2_300 },
+        {
+          id: 'po1',
+          name: 'nisyro',
+          input: { command: 'office_render', input: { path: 'deck.pptx', pages: [1] } },
+          finishedAt: 2_400,
+        },
+        {
+          id: 'po2',
+          name: 'nisyro',
+          input: { command: 'office_render', input: { path: 'deck.pptx', pages: [2] } },
+          finishedAt: 2_500,
+        },
+      ],
+    },
+    { type: 'text', text: '阶段说明' },
+    {
+      type: 'tools',
+      results: [{ id: 'end', name: 'read', input: { path: 'z.ts' }, finishedAt: 2_600 }],
+    },
+    { type: 'text', text: '完成' },
+  ];
+  await render(priorityParts);
+  expect(toggles()[1]!.textContent).toBe('已编辑 2 个文件，已运行 4 条命令，已渲染文档 2 次');
+
+  setLocale('en-US');
+  await render(priorityParts);
+  expect(toggles()[1]!.textContent).toBe('Edited 2 files, ran 4 commands, rendered 2 documents');
+
+  setLocale('zh-CN');
+  await render([
+    {
+      type: 'tools',
+      results: [
+        { id: 'lr1', name: 'read', input: { path: 'a.ts' }, finishedAt: 1_000 },
+        { id: 'lr2', name: 'read', input: { path: 'a.ts' }, finishedAt: 1_100 },
+        { id: 'lg1', name: 'grep', input: { pattern: 'foo' }, finishedAt: 1_200 },
+      ],
+    },
+    { type: 'text', text: '阶段说明' },
+    {
+      type: 'tools',
+      results: [{ id: 'lend', name: 'read', input: { path: 'z.ts' }, finishedAt: 1_300 }],
+    },
+    { type: 'text', text: '完成' },
+  ]);
+  expect(toggles()[1]!.textContent).toBe('已读取 1 个文件');
+
+  await render([
+    {
+      type: 'tools',
+      results: [
+        { id: 'h1', name: 'edit', input: { path: 'a.ts' }, finishedAt: 1_000 },
+        {
+          id: 'h2',
+          name: 'nisyro',
+          input: { command: 'office_render', input: { path: 'deck.pptx', pages: [1] } },
+          finishedAt: 1_100,
+        },
+        { id: 'h3', name: 'read', input: { path: 'b.ts' }, finishedAt: 1_200 },
+        { id: 'h4', name: 'grep', input: { pattern: 'foo' }, finishedAt: 1_300 },
+      ],
+    },
+    { type: 'text', text: '阶段说明' },
+    {
+      type: 'tools',
+      results: [{ id: 'hend', name: 'read', input: { path: 'z.ts' }, finishedAt: 1_400 }],
+    },
+    { type: 'text', text: '完成' },
+  ]);
+  expect(toggles()[1]!.textContent).toBe('已编辑 1 个文件，已渲染文档 1 次');
+
+  await render([
+    {
+      type: 'tools',
+      results: [
+        { id: 'm1', name: 'read', input: { path: 'a.ts' }, finishedAt: 1_000 },
+        { id: 'm2', name: 'web_search', input: { query: 'nisyro' }, finishedAt: 1_100 },
+        { id: 'm3', name: 'grep', input: { pattern: 'foo' }, finishedAt: 1_200 },
+      ],
+    },
+    { type: 'text', text: '阶段说明' },
+    {
+      type: 'tools',
+      results: [{ id: 'mend', name: 'read', input: { path: 'z.ts' }, finishedAt: 1_300 }],
+    },
+    { type: 'text', text: '完成' },
+  ]);
+  expect(toggles()[1]!.textContent).toBe('已搜索网页 1 次');
+
+  await render([
+    { type: 'reasoning', text: '第一段思考', startedAt: 0, finishedAt: 2_000 },
+    { type: 'reasoning', text: '第二段思考', startedAt: 2_000, finishedAt: 5_000 },
+    { type: 'text', text: '中间说明' },
+    { type: 'reasoning', text: '收尾思考', startedAt: 5_000, finishedAt: 6_000 },
+    { type: 'text', text: '完成' },
+  ]);
+  expect(toggles()[1]!.textContent).toBe('思考了 5 秒');
+  expect(toggles()[1]!.querySelector('svg')).not.toBeNull();
+});
+
+it('相邻的同文件编辑合并为一条并累计增删行数，失败或被隔开的编辑保持独立', async () => {
+  const client = new QueryClient();
+  const render = (parts: ChatParts) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace durationMs={0} live={false} parts={parts} />
+        </QueryClientProvider>,
+      ),
+    );
+  const toggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+
+  await render([
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'e1',
+          name: 'edit',
+          input: { path: 'dir/build_workbook.py', oldText: 'a', newText: 'b' },
+          finishedAt: 1_000,
+        },
+        {
+          id: 'e2',
+          name: 'edit',
+          input: { path: 'dir\\build_workbook.py', oldText: 'c', newText: 'd' },
+          finishedAt: 1_100,
+        },
+        {
+          id: 'p1',
+          name: 'run_code',
+          input: { code: 'edit' },
+          finishedAt: 1_200,
+          output: {
+            text: '',
+            details: {
+              calls: [
+                {
+                  id: 'p1/1',
+                  name: 'edit',
+                  arguments: { path: 'dir/build_workbook.py', oldText: 'e\nf', newText: 'g\nh' },
+                  status: 'ok',
+                },
+              ],
+            },
+          },
+        },
+        {
+          id: 'c1',
+          name: 'command',
+          input: { command: 'python build_workbook.py' },
+          startedAt: 1_200,
+          finishedAt: 3_200,
+          output: { text: '{"exitCode":0}' },
+        },
+        {
+          id: 'e3',
+          name: 'edit',
+          input: { path: 'dir/build_workbook.py', oldText: 'i', newText: 'j' },
+          finishedAt: 3_300,
+        },
+        {
+          id: 'e4',
+          name: 'edit',
+          input: { path: 'dir/other.py', oldText: 'k', newText: 'l' },
+          finishedAt: 3_400,
+        },
+        {
+          id: 'e5',
+          name: 'edit',
+          input: { path: 'dir/build_workbook.py', oldText: 'm', newText: 'n' },
+          finishedAt: 3_500,
+          output: { text: 'boom', isError: true },
+        },
+        {
+          id: 'e6',
+          name: 'edit',
+          input: { path: 'dir/build_workbook.py', oldText: 'o', newText: 'p' },
+          finishedAt: 3_600,
+        },
+        {
+          id: 'p2',
+          name: 'run_code',
+          input: { code: 'multi' },
+          startedAt: 4_000,
+          finishedAt: 7_000,
+          output: {
+            text: '',
+            details: {
+              calls: [
+                {
+                  id: 'p2/1',
+                  name: 'command',
+                  arguments: { command: 'echo hi' },
+                  status: 'ok',
+                },
+                {
+                  id: 'p2/2',
+                  name: 'command',
+                  arguments: { command: 'echo bye' },
+                  status: 'ok',
+                },
+              ],
+            },
+          },
+        },
+        {
+          id: 'p3',
+          name: 'run_code',
+          input: { code: 'persisted' },
+          finishedAt: 15_000,
+          output: {
+            text: '',
+            details: {
+              calls: [
+                {
+                  id: 'p3/1',
+                  name: 'command',
+                  arguments: { command: 'echo first' },
+                  status: 'ok',
+                  durationMs: 1_200,
+                },
+                {
+                  id: 'p3/2',
+                  name: 'command',
+                  arguments: { command: 'echo second' },
+                  status: 'ok',
+                  durationMs: 4_500,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  ]);
+
+  expect(toggles().map((button) => button.textContent)).toEqual([
+    '编辑build_workbook.py+4 −4',
+    '已在 2 秒内运行python build_workbook.py',
+    '编辑build_workbook.py+1 −1',
+    '编辑other.py+1 −1',
+    '编辑失败build_workbook.py',
+    '编辑build_workbook.py+1 −1',
+    '已在 3 秒内运行echo hi',
+    '已在 3 秒内运行echo bye',
+    '已在 2 秒内运行echo first',
+    '已在 5 秒内运行echo second',
+  ]);
+});

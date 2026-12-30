@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '../cn';
 import { Shimmer } from '../Shimmer';
-import { TraceDisclosure } from './Trace';
-import { t } from '../i18n';
+import { FadeText, TraceDisclosure } from './Trace';
 
 export type ToolStepStatus = 'running' | 'done' | 'error' | 'interrupted';
 
@@ -34,33 +33,30 @@ export function ToolStep({
           <span className="shrink-0">
             {running ? <Shimmer>{label}</Shimmer> : <span>{label}</span>}
           </span>
-          {target?.text && (
-            <span
-              className={cn('min-w-0 truncate', target.mono && 'font-mono text-ui-chat-body')}
+          {target?.text ? (
+            <FadeText
+              className={cn(target.mono && 'font-mono text-ui-chat-body')}
               title={target.title}
             >
               {target.text}
-            </span>
-          )}
+            </FadeText>
+          ) : null}
           {stats && (status === 'done' || status === 'interrupted') && (
             <span className="shrink-0 font-mono text-ui-chat-body tabular-nums">
               <span className="text-success">+{stats.added}</span>{' '}
               <span className="text-danger">−{stats.deleted}</span>
             </span>
           )}
-          {progress && (
-            <span
-              className={cn(
-                'text-ui-chat-body',
-                progress.keepVisible ? 'shrink-0' : 'min-w-0 truncate',
-              )}
-              title={progress.title}
-            >
-              {progress.text}
-            </span>
-          )}
-          {status === 'error' && <span className="shrink-0 text-danger">{t('ui.failed')}</span>}
-          {status === 'interrupted' && <span className="shrink-0">{t('ui.interrupted')}</span>}
+          {progress &&
+            (progress.keepVisible ? (
+              <span className="shrink-0 text-ui-chat-body" title={progress.title}>
+                {progress.text}
+              </span>
+            ) : (
+              <FadeText className="text-ui-chat-body" title={progress.title}>
+                {progress.text}
+              </FadeText>
+            ))}
         </>
       }
     >
@@ -72,12 +68,12 @@ export function ToolStep({
 export function ToolGroup({
   summary,
   icon,
-  failed = false,
+  running = false,
   children,
 }: {
   summary?: string;
   icon?: ReactNode;
-  failed?: boolean;
+  running?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -88,10 +84,7 @@ export function ToolGroup({
         <TraceDisclosure
           icon={icon}
           head={
-            <>
-              <span className="min-w-0 truncate">{summary}</span>
-              {failed && <span className="shrink-0 text-danger">{t('ui.some_failed')}</span>}
-            </>
+            <FadeText title={summary}>{running ? <Shimmer>{summary}</Shimmer> : summary}</FadeText>
           }
         >
           {children}

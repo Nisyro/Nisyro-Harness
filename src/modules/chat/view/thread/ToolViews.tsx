@@ -179,6 +179,9 @@ function GenericView({ result, failed }: ViewProps) {
   const text = outputText(result);
   return (
     <div className="mb-1 mt-1 min-w-0 space-y-1">
+      {entries.length === 0 && !text && input === undefined && (
+        <Caption>{i18nT('chat.the_parameter_is_too')}</Caption>
+      )}
       {entries.map(([key, value]) => (
         <p key={key} className="break-words text-ui-chat-body">
           <span className="text-ink-2">{key}: </span>
@@ -207,28 +210,13 @@ function ToolView({ result, failed }: ViewProps) {
   const str = (key: string) => (typeof input[key] === 'string' ? (input[key] as string) : '');
   switch (result.name) {
     case 'run_code': {
-      const code = str('path')
-        ? JSON.stringify({ path: str('path'), args: input.args }, null, 2)
-        : str('code');
-      return (
-        <>
-          <ToolCard
-            title={str('path') ? i18nT('chat.scripts_and_parameters') : 'JavaScript'}
-            icon={<CodeXml aria-hidden className="size-4 shrink-0 text-ink-2" />}
-            copyText={code}
-            bodyClassName="max-h-64 overflow-y-auto"
-          >
-            <PlainLines lines={code.split('\n')} />
-          </ToolCard>
-          {outputText(result) && (
-            <TextView
-              result={result}
-              failed={failed}
-              title={failed ? i18nT('chat.program_error') : i18nT('chat.return_results')}
-            />
-          )}
-        </>
-      );
+      return outputText(result) ? (
+        <TextView
+          result={result}
+          failed={failed}
+          title={failed ? i18nT('chat.program_error') : i18nT('chat.return_results')}
+        />
+      ) : null;
     }
     case 'exit_plan_mode':
       return (

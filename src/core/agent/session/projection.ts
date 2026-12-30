@@ -254,6 +254,8 @@ export function projectMessages(
             }),
           ...(message.isError ? { isError: true } : {}),
         };
+        if (message.durationMs !== undefined)
+          step.startedAt = message.timestamp - Math.max(0, message.durationMs);
         step.finishedAt = message.timestamp;
       }
       if (entryId && reply) reply.entryId = entryId;
