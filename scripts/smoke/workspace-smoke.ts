@@ -343,6 +343,20 @@ app
         response.end('Saved');
         return;
       }
+      if (request.url === '/program-read') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<!DOCTYPE html><input aria-label="Draft" value="Other"><input id="private" type="password" value="never-in-trace"><button id="update">Refresh</button><section id="content"><input id="draft" aria-label="Draft" value="Old"></section><section id="other"><table><tr><td>Unrelated</td></tr></table></section><output>Idle</output><script>
+ let clicks=0;
+ document.querySelector('#update').onclick=()=>{
+   document.querySelector('output').textContent='Refresh '+(++clicks);
+   setTimeout(()=>{
+     document.querySelector('#content').innerHTML='<textarea id="draft" aria-label="Draft">Updated note</textarea><table><caption>Saved items</caption><thead><tr><th>Code</th></tr></thead><tbody><tr><td>A15</td></tr><tr><td>B22</td></tr></tbody></table>';
+     document.querySelector('#draft').setSelectionRange(1,4);
+   },150);
+ };
+ </script>`);
+        return;
+      }
       if (request.url === '/program-proof') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<!doctype html><button id="save">Save draft</button><button id="blocked">Blocked</button><button id="next">Next</button><button id="hover">Hover</button><output>Waiting</output><span>0</span><script>
@@ -507,6 +521,128 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/program-read', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: '#draft' });
+        const stamp = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', opened));
+        const programId = randomUUID();
+        const plan = {
+          ...stamp,
+          programId,
+          steps: [
+            {
+              action: 'click',
+              target: { selector: '#update' },
+              verify: { condition: { selector: '#content table' } },
+            },
+            {
+              action: 'probe',
+              tests: [
+                { selector: '#content table' },
+                { selector: '#missing' },
+                { selector: '#content tbody tr', count: 2 },
+              ],
+            },
+            {
+              action: 'selection',
+              target: { role: 'textbox', name: 'Draft', within: { selector: '#content' } },
+            },
+            { action: 'datasets', target: { selector: '#content' }, sample: 1, limit: 1 },
+            { action: 'read', target: { selector: 'output' } },
+          ],
+        };
+        const report = await runBrowser('browser_program', { ...plan, stepBudget: 4 });
+        const checkpoint = z
+          .object({
+            ok: z.literal(true),
+            complete: z.literal(false),
+            resumeFrom: z.literal(4),
+            trace: z.tuple([
+              z.object({ index: z.literal(0), status: z.literal('ok') }),
+              z.object({
+                index: z.literal(1),
+                untrusted: z.object({
+                  tests: z.array(z.object({ matched: z.boolean(), count: z.number() })),
+                }),
+              }),
+              z.object({
+                index: z.literal(2),
+                untrusted: z.object({
+                  value: z.literal('Updated note'),
+                  start: z.literal(1),
+                  end: z.literal(4),
+                }),
+              }),
+              z.object({
+                index: z.literal(3),
+                untrusted: z.object({
+                  datasets: z.tuple([
+                    z.object({
+                      title: z.literal('Saved items'),
+                      matched: z.literal(2),
+                      samples: z.tuple([z.object({ column1: z.literal('A15') })]),
+                    }),
+                  ]),
+                }),
+              }),
+            ]),
+          })
+          .parse(report);
+        assert.deepEqual(
+          checkpoint.trace[1].untrusted.tests.map((item) => item.matched),
+          [true, false, true],
+        );
+        assert.equal(checkpoint.trace[1].untrusted.tests[2]?.count, 2);
+        assert.doesNotMatch(JSON.stringify(report), /Unrelated|never-in-trace/);
+        const resumed = await runBrowser('browser_program', {
+          ...plan,
+          resumeFrom: checkpoint.resumeFrom,
+        });
+        z.object({
+          complete: z.literal(true),
+          trace: z.tuple([
+            z.object({
+              index: z.literal(4),
+              untrusted: z.object({ text: z.literal('Refresh 1') }),
+            }),
+          ]),
+        }).parse(resumed);
+        const status = await runBrowser('browser_program_status', { programId });
+        z.object({
+          writes: z.tuple([
+            z.object({
+              index: z.literal(0),
+              action: z.literal('click'),
+              verified: z.literal(true),
+            }),
+          ]),
+        }).parse(status);
+        assert.doesNotMatch(JSON.stringify(status), /Updated note|A15/);
+        const denied = await runBrowser('browser_program', {
+          ...stamp,
+          steps: [
+            { action: 'selection', target: { selector: '#private' } },
+            { action: 'click', target: { selector: '#update' } },
+          ],
+        });
+        z.object({
+          ok: z.literal(false),
+          resumeFrom: z.literal(0),
+          error: z.string().regex(/sensitive/i),
+        }).parse(denied);
+        assert.doesNotMatch(JSON.stringify(denied), /never-in-trace/);
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Refresh 1' });
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
+      }
       {
         const opened = z
           .object({ tabId: z.uuid() })

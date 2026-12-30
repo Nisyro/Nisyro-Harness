@@ -374,6 +374,16 @@ const destination = z.strictObject({
   timeout: z.int().min(500).max(20000).default(8000),
 });
 const programStep = z.discriminatedUnion('action', [
+  z.strictObject({ when, action: z.literal('probe'), tests: z.array(pageTest).min(1).max(20) }),
+  z.strictObject({ when, action: z.literal('selection'), target: programTarget }),
+  z.strictObject({
+    when,
+    action: z.literal('datasets'),
+    target: programTarget.optional(),
+    offset: datasetQuery.offset,
+    limit: datasetQuery.limit,
+    sample: datasetQuery.sample,
+  }),
   z.strictObject({
     action: z.literal('returnToOpener'),
     selector,
@@ -902,7 +912,22 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         }
         result = await page(tab, { ...step, ref });
       } else if (step.action === 'wait') result = await waitFor(tab, step.condition, ctx.signal);
-      else if (step.action === 'rows') result = await page(tab, step);
+      else if (step.action === 'probe') result = { tests: await probePage(tab, step.tests) };
+      else if (step.action === 'selection') {
+        const ref = await resolveTarget(tab, step.target, ctx, check);
+        check();
+        result = await page(tab, { action: 'selection', ref });
+      } else if (step.action === 'datasets') {
+        const within = step.target ? await resolveTarget(tab, step.target, ctx, check) : undefined;
+        check();
+        result = await page(tab, {
+          action: 'datasets',
+          within,
+          offset: step.offset,
+          limit: step.limit,
+          sample: step.sample,
+        });
+      } else if (step.action === 'rows') result = await page(tab, step);
       else {
         const ref =
           'target' in step && step.target
@@ -1164,7 +1189,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
+      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
       program,
       runProgram,
       120000,

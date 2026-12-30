@@ -182,3 +182,20 @@ it('binds single-input verification to an inspected tab and rejects stale networ
     parse({ ...input, verify: { ...verify, network: { method: 'POST', pathIncludes: '/apply' } } }),
   ).toBe(true);
 });
+
+it('bounds grouped program reads and requires an explicit selection target', () => {
+  const valid = (step: object) =>
+    tools.browser_program.schema.safeParse({
+      tabId: crypto.randomUUID(),
+      revision: 1,
+      steps: [step],
+    }).success;
+  expect(valid({ action: 'selection' })).toBe(false);
+  expect(valid({ action: 'selection', target: { selector: 'textarea' } })).toBe(true);
+  expect(valid({ action: 'datasets', sample: 5 })).toBe(false);
+  expect(valid({ action: 'datasets', sample: 0, limit: 1 })).toBe(true);
+  expect(valid({ action: 'probe', tests: [] })).toBe(false);
+  expect(valid({ action: 'probe', tests: [{}] })).toBe(false);
+  expect(valid({ action: 'probe', tests: Array(21).fill({ selector: 'button' }) })).toBe(false);
+  expect(valid({ action: 'probe', tests: [{ selector: 'button' }] })).toBe(true);
+});
