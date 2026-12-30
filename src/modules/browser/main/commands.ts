@@ -281,13 +281,25 @@ const interaction = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('press'), ...guarded, key, shift: z.boolean().optional() }),
 ]);
+const scopeQuery = z.union([
+  z.strictObject({ role: text, name: text, exact: z.boolean().default(true) }),
+  z.strictObject({ selector }),
+]);
+const scopedTarget = {
+  within: z.union([ref, scopeQuery]).optional(),
+  waitMs: z.int().min(0).max(15000).default(0),
+};
 const stepTarget = z.strictObject({
   role: text,
   name: text,
-  within: ref.optional(),
   exact: z.boolean().default(true),
+  ...scopedTarget,
 });
-const programTarget = z.union([stepTarget, z.strictObject({ ref }), z.strictObject({ selector })]);
+const programTarget = z.union([
+  stepTarget,
+  z.strictObject({ ref }),
+  z.strictObject({ selector, ...scopedTarget }),
+]);
 const programStep = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('require'), condition: pageTest, when }),
   z.strictObject({
@@ -367,13 +379,54 @@ function guard(ctx: Context, tab: Tab, revision: number) {
   if (tab.revision !== revision)
     throw new Error('Page revision changed. Inspect the page again before interacting.');
 }
-async function resolveTarget(tab: Tab, target: z.output<typeof programTarget>) {
-  const result = z
-    .object({ total: z.number(), matches: z.array(z.object({ ref: z.string() })) })
-    .parse(await page(tab, { ...target, action: 'locateAll', offset: 0, limit: 1 }));
-  if (result.total !== 1 || !result.matches[0])
-    throw new Error(`Matched ${result.total} targets. Use browser_locate to narrow the target.`);
-  return result.matches[0].ref;
+const targetMatches = z.object({
+  total: z.int().nonnegative(),
+  matches: z.array(z.object({ ref: z.string() })),
+});
+async function resolveTarget(
+  tab: Tab,
+  target: z.output<typeof programTarget>,
+  ctx: Context,
+  check: () => void,
+) {
+  const find = async (query: object, kind: 'region' | 'target') => {
+    check();
+    const result = targetMatches.parse(
+      await page(tab, { ...query, action: 'locateAll', offset: 0, limit: 1 }),
+    );
+    check();
+    if (result.total > 1)
+      throw new Error(
+        'Matched ' +
+          result.total +
+          ' ' +
+          kind +
+          's. Use browser_locate to narrow the ' +
+          kind +
+          '.',
+      );
+    return result.matches[0]?.ref;
+  };
+  if ('ref' in target) {
+    const direct = await find(target, 'target');
+    if (!direct) throw new Error('Stale element. Inspect the page again.');
+    return direct;
+  }
+  const { within, waitMs, ...query } = target;
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const parent = typeof within === 'object' ? await find(within, 'region') : within;
+    const candidate =
+      within && !parent ? undefined : await find({ ...query, within: parent }, 'target');
+    if (candidate) return candidate;
+    const remaining = until - Date.now();
+    if (remaining <= 0) {
+      if (within && !parent)
+        throw new Error('Matched 0 regions. Use browser_locate to inspect the enclosing region.');
+      throw new Error('Matched 0 targets. Use browser_locate to narrow the target.');
+    }
+    await delay(Math.min(100, remaining), undefined, { signal: ctx.signal });
+  }
 }
 function track(
   ctx: Context,
@@ -464,7 +517,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         result = test;
       } else if (step.action === 'inspect') result = await page(tab, step);
       else if (step.action === 'form' || step.action === 'scroll') {
-        const ref = step.target ? await resolveTarget(tab, step.target) : undefined;
+        const ref = step.target ? await resolveTarget(tab, step.target, ctx, check) : undefined;
         check();
         if (step.action === 'scroll') {
           run.beforeInput();
@@ -474,7 +527,8 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
       } else if (step.action === 'wait') result = await waitFor(tab, step.condition, ctx.signal);
       else if (step.action === 'rows') result = await page(tab, step);
       else {
-        const ref = 'target' in step ? await resolveTarget(tab, step.target) : undefined;
+        const ref =
+          'target' in step ? await resolveTarget(tab, step.target, ctx, check) : undefined;
         check();
         if (step.action === 'read' || step.action === 'assert') {
           const data = z.object({ text: z.string(), nextOffset: z.number().nullable() }).parse(
@@ -679,7 +733,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps on one visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Target controls by {role,name,within?}, {ref} or {selector}. Use wait, read, inspect, form, scroll, rows and assert between interactions. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. Stops at first failure or navigation and returns a per-step trace. Never replay completed writes.',
+      'Run up to 25 sequential steps on one visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. Stops at first failure or navigation and returns a per-step trace. Never replay completed writes.',
       program,
       runProgram,
       120000,

@@ -327,6 +327,25 @@ app
         );
         return;
       }
+      if (request.url === '/region-test') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<main><form aria-label="Billing"><button type="button" onclick="document.querySelector('output').textContent='Wrong edit'">Edit</button><input aria-label="City" value="Boston"></form><form aria-label="Shipping"><button type="button" id="change">Edit</button></form><output></output></main>
+        <script>
+        const shipping=document.querySelector('[aria-label=Shipping]');
+        const result=document.querySelector('output');
+        document.querySelector('#change').onclick=()=>{
+          result.textContent='Editing';
+          shipping.remove();
+          setTimeout(()=>{
+            const next=document.createElement('form');next.setAttribute('aria-label','Shipping');
+            next.innerHTML='<input aria-label="City"><button type="button">Preview</button>';
+            next.querySelector('button').onclick=()=>{result.textContent=next.querySelector('input').value};
+            document.querySelector('main').append(next);
+          },220);
+        };
+        </script>`);
+        return;
+      }
       if (request.url === '/outline-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
@@ -1223,6 +1242,91 @@ app
         text: 'Shipping edited',
       });
       await runBrowser('browser_tab', { ...outlinePage, action: 'close' });
+      {
+        const regionPage = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/region-test', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: regionPage.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...regionPage, selector: '#change' });
+        const binding = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', regionPage));
+        const within = { role: 'form', name: 'Shipping' };
+        const initialScope = located.parse(
+          await runBrowser('browser_locate', { ...binding, ...within }),
+        ).untrusted.matches[0];
+        assert.ok(initialScope);
+        const ambiguous = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            {
+              action: 'click',
+              target: { role: 'button', name: 'Edit', within: { selector: 'form' }, waitMs: 1500 },
+            },
+          ],
+        });
+        z.object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(0),
+          resumeFrom: z.literal(0),
+          error: z.string().regex(/Matched 2 regions/),
+        }).parse(ambiguous);
+        const edited = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            { action: 'click', target: { role: 'button', name: 'Edit', within } },
+            {
+              action: 'fill',
+              target: { role: 'textbox', name: 'City', within, waitMs: 3000 },
+              text: 'Seattle',
+            },
+            {
+              action: 'click',
+              target: { selector: 'button', within: { selector: 'form[aria-label=Shipping]' } },
+            },
+            { action: 'wait', condition: { selector: 'output', text: 'Seattle' } },
+            { action: 'read', target: { selector: 'output' } },
+          ],
+        });
+        assert.equal(z.object({ ok: z.boolean() }).parse(edited).ok, true, JSON.stringify(edited));
+        assert.match(JSON.stringify(edited), /Seattle/);
+        const preserved = await runBrowser('browser_form', {
+          ...binding,
+          selector: 'form[aria-label=Billing]',
+        });
+        assert.match(JSON.stringify(preserved), /Boston/);
+        assert.doesNotMatch(JSON.stringify(preserved), /Seattle/);
+        const expired = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            {
+              action: 'click',
+              target: { role: 'button', name: 'Preview', within: initialScope.ref, waitMs: 2000 },
+            },
+          ],
+        });
+        z.object({ ok: z.literal(false), error: z.string().regex(/Stale/) }).parse(expired);
+        const absent = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            {
+              action: 'fill',
+              target: { selector: 'input', within: { selector: '.missing' }, waitMs: 150 },
+              text: 'unintended',
+            },
+          ],
+        });
+        z.object({
+          ok: z.literal(false),
+          error: z.string().regex(/0 regions/),
+          resumeFrom: z.literal(0),
+        }).parse(absent);
+        await runBrowser('browser_tab', { ...regionPage, action: 'close' });
+      }
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);

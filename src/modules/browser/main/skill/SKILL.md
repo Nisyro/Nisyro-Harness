@@ -266,3 +266,30 @@ return await tools.nisyro({
   input: { tabId, revision, within: groups[0].ref, role: 'button', name: 'Edit' },
 });
 ```
+
+## Region queries in dynamic programs
+
+For pages that replace a form, list item or dialog during an edit, use a fresh region query in each step. Set target.within to a unique selector object or a role and name object. Use a previously inspected ref only when the same node must survive. Set target.waitMs up to 15000 for a missing region or child. A zero match waits up to the deadline. Multiple matches, stale refs and invalid selectors stop the program without choosing an arbitrary control. A wait never replays an input. Use a stable identifier for the enclosing record and keep the tabId and revision from the inspected page.
+
+```js
+const inspected = await tools.nisyro({ command: 'browser_inspect', input: { limit: 1 } });
+if (inspected.isError) return inspected.error;
+const { tabId, revision } = inspected.data;
+const within = { role: 'form', name: 'Shipping' };
+return await tools.nisyro({
+  command: 'browser_program',
+  input: {
+    tabId,
+    revision,
+    steps: [
+      { action: 'click', target: { role: 'button', name: 'Edit', within } },
+      {
+        action: 'fill',
+        target: { role: 'textbox', name: 'City', within, waitMs: 3000 },
+        text: 'Seattle',
+      },
+      { action: 'form', target: { selector: 'form[aria-label="Shipping"]' } },
+    ],
+  },
+});
+```
