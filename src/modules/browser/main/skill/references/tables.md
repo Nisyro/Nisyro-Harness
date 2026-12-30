@@ -73,6 +73,8 @@ return await tools.nisyro({
 });
 ```
 
+For lazy loading, inspect the loading indicator and final message first. Set busy to the indicator CSS selector and endMarker to a selector matching exactly one visible completion message at the end. Both use the selected document, even for a nested container. The collector waits for aria-busy on the pane, visible rows or their ancestors to clear. A growing list can continue before the marker appears. Set timeout per region from 600 to 15000 ms, greater than settleMs. The default is 5000 ms within a 45 second total budget. A busy or end-unconfirmed timeout excludes the pending region and preserves previous rows. Recheck the page before resuming.
+
 Read the stop reason and untrusted.rows. end-observed means the bottom stayed quiet for the sampling interval. Check any advertised total and the starting position before claiming coverage. A gap means adjacent samples had no overlapping keys. For changed-row, missing-key or duplicate-key, inspect the affected region and re-evaluate the key or source. A row, size or scroll limit returns a partial result. Continue from the current region with the same columns and merge by key. Pause if the page cannot advance. Never assume a timeout means the entire list was read.
 
 ## Nested and horizontal scrolling

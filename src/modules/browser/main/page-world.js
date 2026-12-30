@@ -1497,7 +1497,55 @@ export default function pageAction(input, nonce) {
       if (input.containerRef && input.containerRef !== containerRef)
         throw Error('The list container was replaced. Inspect again.');
       const pending = (state.pendingScrolls ??= new WeakSet());
-      if (input.advance) {
+      const stateOfList = () => ({
+        containerRef,
+        pendingScroll: pending.has(container),
+        y: container.scrollTop,
+        height: container.clientHeight,
+        maxY: Math.max(0, container.scrollHeight - container.clientHeight),
+      });
+      const waiting = () => ({
+        ...stateOfList(),
+        busy: true,
+        deferred: input.advance,
+        rows: [],
+        overflow: false,
+      });
+      if (
+        container.closest('[aria-busy=true]') ||
+        (input.busy && Array.from(document.querySelectorAll(input.busy)).some(visible))
+      )
+        return waiting();
+      const markers = input.endMarker
+        ? Array.from(document.querySelectorAll(input.endMarker)).filter(visible)
+        : [];
+      const endConfirmed = markers.length === 1 && !markers[0].closest('[aria-busy=true]');
+      const area = input.container
+        ? position(container)
+        : { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
+      const rows = [];
+      let size = 0;
+      let overflow = false;
+      const queryRows = input.container
+        ? container.querySelectorAll(input.selector)
+        : input.documentOnly
+          ? document.querySelectorAll(input.selector)
+          : query(input.selector);
+      const inView = [];
+      for (const row of queryRows) {
+        if (row.ownerDocument !== document || !visible(row)) continue;
+        const box = position(row);
+        if (
+          box.top >= area.bottom ||
+          box.bottom <= area.top ||
+          box.left >= area.right ||
+          box.right <= area.left
+        )
+          continue;
+        if (row.closest('[aria-busy=true]')) return waiting();
+        inView.push(row);
+      }
+      if (input.advance && !pending.has(container)) {
         const before = container.scrollTop;
         container.scrollBy({
           top: Math.max(1, Math.floor(container.clientHeight * 0.65)),
@@ -1510,29 +1558,18 @@ export default function pageAction(input, nonce) {
             once: true,
             passive: true,
           });
+          return { ...stateOfList(), rows: [], overflow: false };
         }
       }
-      const area = input.container
-        ? position(container)
-        : { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
-      const rows = [];
-      let size = 0;
-      let overflow = false;
-      const queryRows = input.container
-        ? container.querySelectorAll(input.selector)
-        : input.documentOnly
-          ? document.querySelectorAll(input.selector)
-          : query(input.selector);
-      for (const row of queryRows) {
-        if (row.ownerDocument !== document || !visible(row)) continue;
-        const box = position(row);
-        if (
-          box.top >= area.bottom ||
-          box.bottom <= area.top ||
-          box.left >= area.right ||
-          box.right <= area.left
-        )
-          continue;
+
+      if (
+        pending.has(container) ||
+        (input.endMarker &&
+          !endConfirmed &&
+          container.scrollTop >= container.scrollHeight - container.clientHeight - 1)
+      )
+        return { ...stateOfList(), endConfirmed, rows: [], overflow: false };
+      for (const row of inView) {
         const data = Object.fromEntries(
           Object.entries(input.fields).map(([name, spec]) => {
             if (
@@ -1558,15 +1595,7 @@ export default function pageAction(input, nonce) {
         }
         rows.push(data);
       }
-      return {
-        containerRef,
-        pendingScroll: pending.has(container),
-        rows,
-        overflow,
-        y: container.scrollTop,
-        height: container.clientHeight,
-        maxY: Math.max(0, container.scrollHeight - container.clientHeight),
-      };
+      return { ...stateOfList(), endConfirmed, rows, overflow };
     }
     const matches = Array.from(
       input.documentOnly ? document.querySelectorAll(input.selector) : query(input.selector),

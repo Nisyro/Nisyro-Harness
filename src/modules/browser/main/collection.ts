@@ -22,6 +22,9 @@ export const collection = z
     revision: z.int().nonnegative(),
     selector,
     container: selector.optional(),
+    busy: selector.optional(),
+    endMarker: selector.optional(),
+    timeout: z.int().min(600).max(15000).default(5000),
     fields: z.record(
       fieldName,
       z.strictObject({
@@ -34,6 +37,7 @@ export const collection = z
     maxScrolls: z.int().min(0).max(40).default(12),
     settleMs: z.int().min(100).max(2000).default(400),
   })
+  .refine((input) => input.timeout > input.settleMs, 'timeout must exceed settleMs.')
   .refine(validRowLimit, 'Limits above 200 require summary with includeRows false.')
   .refine(validSummary, 'Choose summary columns from the text fields.')
   .refine(
@@ -45,6 +49,9 @@ export const collection = z
   );
 const sample = z.object({
   containerRef: z.string(),
+  busy: z.boolean().default(false),
+  endConfirmed: z.boolean().optional(),
+  deferred: z.boolean().default(false),
   pendingScroll: z.boolean().default(false),
   y: z.number(),
   height: z.number().positive(),
@@ -59,6 +66,8 @@ type Reason =
   | 'row-limit'
   | 'scroll-limit'
   | 'size-limit'
+  | 'busy'
+  | 'end-unconfirmed'
   | 'unstable'
   | 'end-observed'
   | 'stalled'
@@ -146,6 +155,8 @@ export async function collectRows(
         action: 'collect',
         selector: input.selector,
         container: input.container,
+        busy: input.busy,
+        endMarker: input.endMarker,
         fields: input.fields,
         key: input.key,
         numericColumns: input.summary?.columns,
@@ -153,13 +164,18 @@ export async function collectRows(
         advance,
       }),
     );
+    signal.throwIfAborted();
     containerRef ??= batch.containerRef;
     if (containerRef !== batch.containerRef)
       throw new Error('List container changed. Inspect it again.');
     return batch;
   };
   for (;;) {
-    let batch = await snapshot(scrolls > 0);
+    const deadline = Math.min(until, Date.now() + input.timeout);
+    const advance = previousY !== undefined;
+    let batch = await snapshot(advance);
+    const deferred = advance && batch.deferred;
+    if (advance && !deferred) scrolls++;
     startedAt ??= batch.y;
     const finish = (reason: Reason) => ({
       tabId: input.tabId,
@@ -175,25 +191,32 @@ export async function collectRows(
     });
     let stableSince = Date.now();
     for (;;) {
-      const quiet = batch.y >= batch.maxY - 1 ? Math.max(500, input.settleMs) : input.settleMs;
-      if (Date.now() >= until) return finish('unstable');
-      await delay(Math.min(100, quiet), undefined, { signal });
+      const bottom = batch.y >= batch.maxY - 1;
+      const quiet = bottom ? Math.max(500, input.settleMs) : input.settleMs;
+      const blocked = batch.busy
+        ? 'busy'
+        : batch.pendingScroll
+          ? 'unstable'
+          : bottom && input.endMarker && !batch.endConfirmed
+            ? 'end-unconfirmed'
+            : undefined;
+      const now = Date.now();
+      if (now >= deadline) return finish(blocked ?? 'unstable');
+      if (!blocked && now - stableSince >= quiet) break;
+      if (batch.pendingScroll && !batch.busy && now - stableSince >= 2000)
+        return finish('unstable');
+      await delay(Math.min(100, deadline - now), undefined, { signal });
+      if (Date.now() >= deadline) return finish(blocked ?? 'unstable');
       const next = await snapshot(false);
       if (JSON.stringify(batch) !== JSON.stringify(next)) stableSince = Date.now();
       batch = next;
-      if (batch.pendingScroll) {
-        if (Date.now() - stableSince >= Math.max(2000, quiet)) return finish('unstable');
-        continue;
-      }
-      if (Date.now() - stableSince >= quiet) break;
     }
     if (batch.overflow) return finish('batch-too-large');
     const reason = rows.add(batch.rows);
     if (reason) return finish(reason);
     if (batch.y >= batch.maxY - 1) return finish('end-observed');
-    if (previousY !== undefined && batch.y <= previousY) return finish('stalled');
+    if (!deferred && previousY !== undefined && batch.y <= previousY) return finish('stalled');
     if (scrolls >= input.maxScrolls) return finish('scroll-limit');
     previousY = batch.y;
-    scrolls++;
   }
 }

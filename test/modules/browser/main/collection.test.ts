@@ -105,3 +105,71 @@ it('does not report the end if the last scroll never renders', async () => {
 
   expect(await result).toMatchObject({ reason: 'unstable', scrolls: 1, count: 1 });
 });
+
+const list = { containerRef: 'pane', height: 100, maxY: 65, overflow: false };
+it.each(['busy', 'end-unconfirmed'] as const)(
+  'keeps only confirmed rows when blocked by %s',
+  async (reason) => {
+    let advances = 0;
+    const result = await collectRows(
+      collection.parse({
+        ...plan,
+        fields: { id: {} },
+        summary: { columns: ['id'], expectedRows: 1, includeRows: true },
+        busy: '.progress',
+        endMarker: 'footer',
+        timeout: 700,
+        settleMs: 100,
+      }),
+      async (request) => {
+        expect(request).toMatchObject({ busy: '.progress', endMarker: 'footer' });
+        if ('advance' in request && request.advance) advances++;
+        if (!advances) return { ...list, y: 0, rows: [{ id: '1' }] };
+        return { ...list, y: 65, busy: reason === 'busy', rows: [{ id: '1' }, { id: '999' }] };
+      },
+      new AbortController().signal,
+    );
+    expect(advances).toBe(1);
+    expect(result).toMatchObject({
+      reason,
+      scrolls: 1,
+      count: 1,
+      untrusted: {
+        rows: [{ id: '1' }],
+        summary: { complete: false, columns: { id: { sum: '1' } } },
+      },
+    });
+  },
+);
+it('rechecks the same region when loading starts immediately before a scroll', async () => {
+  let requests = 0;
+  const result = await collectRows(
+    collection.parse({ ...plan, settleMs: 100, endMarker: 'footer' }),
+    async (request) => {
+      if ('advance' in request && request.advance) {
+        requests++;
+        if (requests === 1) return { ...list, y: 0, deferred: true, busy: true, rows: [] };
+      }
+      if (requests === 2)
+        return { ...list, y: 65, endConfirmed: true, rows: [{ id: 'b' }, { id: 'c' }] };
+      return { ...list, y: 0, rows: requests === 1 ? [{ id: 'a' }, { id: 'b' }] : [{ id: 'a' }] };
+    },
+    new AbortController().signal,
+  );
+  expect(result).toMatchObject({ reason: 'end-observed', scrolls: 1, count: 3 });
+});
+it('honors cancellation while polling a loading indicator', async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  const result = collectRows(
+    collection.parse({ ...plan, settleMs: 100 }),
+    async (request) => {
+      expect(request).toMatchObject({ advance: false });
+      if (++reads === 2) controller.abort();
+      return { ...list, y: 0, busy: true, rows: [] };
+    },
+    controller.signal,
+  );
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+  expect(reads).toBe(2);
+});

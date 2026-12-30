@@ -59,7 +59,7 @@
     "eval:browser": "node scripts/smoke/run-ts-smoke.ts browser-eval",
     "smoke:browser": "node scripts/smoke/run-ts-smoke.ts browser-smoke",
     "smoke:desktop": "node scripts/smoke/run-ts-smoke.ts desktop-smoke",
-    "smoke:workspace": "node scripts/smoke/run-ts-smoke.ts workspace-smoke",
+    "smoke:workspace": "node scripts/smoke/run-ts-smoke.ts workspace-smoke && node scripts/smoke/run-ts-smoke.ts browser-tables-smoke",
     "smoke:pdf": "node scripts/smoke/run-ts-smoke.ts pdf-smoke",
     "smoke:terminal": "node scripts/smoke/run-ts-smoke.ts terminal-smoke",
     "smoke:agent": "node scripts/smoke/run-ts-smoke.ts agent-smoke",
