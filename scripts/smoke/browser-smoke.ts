@@ -339,6 +339,33 @@ async function run(window: BrowserWindow) {
   );
   assert.equal((await state()).tabs.length, 2);
   await capture('browser-agent');
+  const beforeProgress = await state();
+  const targetTab = beforeProgress.active;
+  const showStep = (tabId: string, index: number) =>
+    window.webContents.send('browser:changed', {
+      ...beforeProgress,
+      activity: 'acting',
+      program: {
+        tabId,
+        programId: crypto.randomUUID(),
+        nextStep: index,
+        total: 6,
+        revision: 1,
+        status: 'running',
+      },
+    });
+  const progressText = () => js('document.querySelector("[data-browser-progress]")?.textContent');
+  showStep(targetTab, 1);
+  await wait(async () => (await progressText()) === '2/6', 'show active program progress');
+  await capture('browser-program-progress');
+  showStep(targetTab, 4);
+  await wait(async () => (await progressText()) === '5/6', 'update program progress');
+  showStep(crypto.randomUUID(), 1);
+  await wait(async () => !(await progressText()), 'hide progress for another tab');
+  showStep(targetTab, 5);
+  await wait(async () => (await progressText()) === '6/6', 'last program step');
+  window.webContents.send('browser:changed', beforeProgress);
+  await wait(async () => !(await progressText()), 'clear completed program progress');
   const href = JSON.stringify(url + '/agent');
   await wait(
     () =>

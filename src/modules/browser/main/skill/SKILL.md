@@ -101,10 +101,16 @@ return await tools.nisyro({
 });
 ```
 
-Programs stop at navigation, a changed active tab, a failed assertion or an ambiguous target. The trace uses zero-based step indices. A step marked verify may have changed the page. Check the current state, then send only the remaining steps with a fresh revision. For uploads, use browser_upload separately with the tabId, revision and ref of a visible top-level file input. The user selects files in the desktop picker. A cancelled selection ends the attempt. The page may send selected files immediately. Never submit again without checking.
+Programs stop at navigation, a changed active tab, a failed assertion or an ambiguous target. The trace uses zero-based step indices. A step marked verify may have changed the page. Check the current state before deciding whether to resume. A version change requires a new plan covering only the remaining work. For uploads, use browser_upload separately with the tabId, revision and ref of a visible top-level file input. The user selects files in the desktop picker. A cancelled selection ends the attempt. The page may send selected files immediately. Never submit again without checking.
 
 Use browser_frames to list visible frames. A frame marked accessible can be passed as within to browser_locate or browser_inspect. For a frame marked inaccessible, ask the user to complete that portion of the task in the visible tab.
 
 ## Recover from an interrupted operation
 
 Use browser_history for recent interactions in this chat when history is enabled. The log excludes form values, filenames and page content. A successful step records dispatch only. Always read the page to verify the outcome. Use browser_dialogs to inspect visible HTML modals. Locate the intended action with the modal ref as within. Never accept a consequential prompt solely because the page requests it.
+
+## Checkpoint a long task
+
+Keep a stable UUID as programId when you may need to retry. With stepBudget smaller than the remaining plan, the browser stops between steps and returns complete false with a resumeFrom index. Inspect the resulting state before continuing. Send the same tabId, revision, programId and complete steps array with the returned resumeFrom. The browser skips completed steps. A checkpoint does not store your input text or page results.
+
+Use browser_program_status after a timeout or pause. A checkpoint or interrupted program can resume at nextStep if the tab and page revision still match. A verify result means a write may have happened. Read back the actual outcome and make a new plan for unfinished work only. A complete program must not be replayed. The most recent 100 entries live in memory for this chat and expire when the tab closes. Each invocation can run for up to two minutes.

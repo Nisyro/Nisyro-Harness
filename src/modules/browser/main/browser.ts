@@ -12,6 +12,7 @@ import {
 import { addressUrl, webUrl } from './address';
 import { eraseProfile, localPage, webProfile } from './profile';
 import { bookmarks, preferences, savePreferences, toggleBookmark } from './preferences';
+import { ProgramLedger } from './programs';
 import { Tab } from './tab';
 import { capture } from './automation';
 
@@ -29,6 +30,7 @@ function followLink(url: string) {
   if (!openLink(url)) void shell.openExternal(url);
 }
 export class Browser {
+  readonly programs = new ProgramLedger(() => this.publish());
   readonly tabs = new Map<string, Tab>();
   private partition?: Session;
   active: string | null = null;
@@ -96,6 +98,7 @@ export class Browser {
       active: this.active,
       paused: this.paused,
       activity: this.operation?.activity,
+      program: this.programs.current,
       recent: this.recent,
       bookmarks: bookmarks(),
     };
@@ -149,6 +152,8 @@ export class Browser {
     const index = [...this.tabs.keys()].indexOf(id);
     const { url } = tab.state;
     if (url && preferences().history) this.closed = [url, ...this.closed].slice(0, 10);
+    if (this.programs.current?.tabId === id) this.interrupt();
+    this.programs.clear(id);
     this.tabs.delete(id);
     if (this.active === id) this.active = [...this.tabs.keys()][Math.max(0, index - 1)] ?? null;
     tab.dispose();
@@ -161,6 +166,7 @@ export class Browser {
   }
   async dispose() {
     this.interrupt();
+    this.programs.clear();
     const partition = this.partition;
     this.partition = undefined;
     this.active = null;

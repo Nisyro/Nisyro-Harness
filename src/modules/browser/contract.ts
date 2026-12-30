@@ -29,7 +29,16 @@ export interface BrowserTab extends Bookmark {
     status: 'progress' | 'completed' | 'interrupted' | 'cancelled';
   };
 }
+export interface ProgramProgress {
+  programId: string;
+  tabId: string;
+  revision: number;
+  total: number;
+  nextStep: number;
+  status: 'running' | 'checkpoint' | 'complete' | 'interrupted' | 'verify';
+}
 export interface BrowserState {
+  program?: ProgramProgress;
   scope: string;
   tabs: BrowserTab[];
   active: string | null;

@@ -534,6 +534,39 @@ app
         actions: z.tuple([z.object({ action: z.literal('wait'), status: z.literal('verify') })]),
       }).parse(lastAction);
       assert.doesNotMatch(JSON.stringify(await runBrowser('browser_form')), /unexpected edit/);
+      const programId = randomUUID();
+      const plan = {
+        ...scope,
+        programId,
+        steps: [
+          { action: 'fill', target: { role: 'textbox', name: 'Name' }, text: '!', append: true },
+          { action: 'read', target: { selector: 'p' } },
+        ],
+      };
+      const chunk = await runBrowser('browser_program', { ...plan, stepBudget: 1 });
+      z.object({ complete: z.literal(false), resumeFrom: z.literal(1) }).parse(chunk);
+      await assert.rejects(runBrowser('browser_program', plan), /resumeFrom/);
+      await assert.rejects(runBrowser('browser_program', { ...plan, resumeFrom: 0 }), /resumeFrom/);
+      await assert.rejects(
+        runBrowser('browser_program', { ...plan, resumeFrom: 1, steps: plan.steps.slice(0, 1) }),
+        /another plan/,
+      );
+      const continuation = await runBrowser('browser_program', { ...plan, resumeFrom: 1 });
+      z.object({
+        complete: z.literal(true),
+        trace: z.tuple([z.object({ index: z.literal(1) })]),
+      }).parse(continuation);
+      await assert.rejects(runBrowser('browser_program', plan), /already completed/);
+      const once = JSON.stringify(
+        await runBrowser('browser_form', { selector: 'input[aria-label=Name]' }),
+      );
+      assert.match(once, /staged!/);
+      assert.doesNotMatch(once, /staged!!/);
+      const progress = await runBrowser('browser_program_status', { programId });
+      z.object({
+        programs: z.tuple([z.object({ nextStep: z.literal(2), status: z.literal('complete') })]),
+      }).parse(progress);
+      assert.doesNotMatch(JSON.stringify(progress), /staged|textbox/);
       const attachment = located.parse(
         await runBrowser('browser_locate', { selector: '#attachment' }),
       ).untrusted.matches[0];

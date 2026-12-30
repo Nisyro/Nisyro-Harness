@@ -262,6 +262,11 @@ function Page({
             role="status"
             className="flex min-w-0 items-center gap-1 text-ui-caption text-accent"
           >
+            {state.program?.tabId === id && (
+              <span data-browser-progress="" className="shrink-0 tabular-nums">
+                {state.program.nextStep + 1}/{state.program.total}
+              </span>
+            )}
             <Spinner />
             <span className="truncate">{t('browser.' + state.activity)}</span>
           </span>
