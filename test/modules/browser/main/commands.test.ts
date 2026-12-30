@@ -337,3 +337,20 @@ it('requires exact distinct web destinations and source bindings before opening 
     tools.browser_open_links.schema.safeParse({ tabId: scope.tabId, links: [item] }).success,
   ).toBe(false);
 });
+it('checks saved result names and comparison dependencies before dispatching any writes', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 1, programId: crypto.randomUUID() };
+  const target = { selector: 'output' };
+  const read = { action: 'read', target, saveAs: 'before' };
+  const compare = { action: 'compareText', target, name: 'before', expect: 'different' };
+  const parse = (...steps: object[]) =>
+    tools.browser_program.schema.safeParse({ ...scope, steps }).success;
+  expect(tools.browser_program_results.effect).toBe('read');
+  expect(parse(read, compare)).toBe(true);
+  expect(parse(compare, read)).toBe(false);
+  expect(parse(read, read)).toBe(false);
+  expect(parse({ ...read, saveAs: 'bad key' })).toBe(false);
+  expect(parse({ ...read, action: 'selection' })).toBe(false);
+  expect(parse({ ...compare, fromProgramId: scope.programId })).toBe(false);
+  expect(parse({ ...compare, fromProgramId: crypto.randomUUID() })).toBe(true);
+  expect(parse(read, { ...compare, stableMs: 300, timeout: 300 })).toBe(false);
+});

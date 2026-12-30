@@ -47,6 +47,7 @@ export const allowed = [
   'browser_frame_act',
   'browser_changes',
   'browser_program_status',
+  'browser_program_results',
 ];
 const reply = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().max(16000) }) })).min(1),

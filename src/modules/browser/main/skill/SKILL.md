@@ -74,6 +74,33 @@ Use browser_find with query and the inspected tabId and revision. Optionally res
 
 Set context to 0 through 300 characters on each side and limit to 1 through 20 matches. Pass nextCursor as cursor with the same scope, query and case mode for more. The three latest cursors in a document last up to two minutes. If stale, discard earlier results and start over. When truncated is true the scan reached 50000 nodes or one million UTF-16 units. Narrow the scope before drawing conclusions. Use a find step with query and optional target in browser_program. For a verified frame use browser_frame_read with action find.
 
+## Keep a text result across steps and checkpoints
+
+Give a read step a unique saveAs name to keep a short public value such as a product label, version or count. Use a visible, non-editable text element in the main document. Avoid personal data and secrets. The full text must fit the read limit (default 1000, maximum 4000 characters). Empty, truncated, form, shadow-root and editable targets are rejected. Ordinary reads do not save anything.
+
+```js
+const steps = [
+  { action: 'read', target: { selector: '#version' }, saveAs: 'before' },
+  { action: 'click', target: { role: 'button', name: 'Refresh' } },
+  {
+    action: 'compareText',
+    target: { selector: '#version' },
+    name: 'before',
+    expect: 'different',
+    stableMs: 250,
+  },
+  { action: 'read', target: { selector: '#version' }, saveAs: 'after' },
+];
+return await tools.nisyro({
+  command: 'browser_program',
+  input: { tabId, revision, programId, steps },
+});
+```
+
+Use same for exact equality, different for a change or contains when current text must contain the saved value. A comparison waits for stable text on a unique visible target. It stops the plan on mismatch. Check that the source read actually ran. Use fromProgramId on compareText to reference a separate program in this chat. A change alone does not prove that an external operation succeeded.
+
+After a lost response call browser_program_results with programId and optionally names in the desired order. Treat untrusted.results as historical page data. Check the source tabId, revision, index and expiresAt. A missing result can mean a skipped read or expired data. Do not repeat writes to reconstruct it. Results stay in memory for at most ten minutes from each read, within 256 KiB per chat. Closing a source tab, clearing its activity, clearing history or discarding the program removes saved values. Status and activity summaries still omit page content.
+
 ## Recover a program after losing the response
 
 Choose a fresh UUID as programId before the first call. If the connection closes, an approval interrupts the call, or its result was truncated, call browser_program_status with that programId in the same chat. Omit tabId when the program may have navigated. Compare recovery.steps with the original plan by zero-based index. A skipped step did not run. Each entry gives the starting tab and revision. A destination records confirmed navigation. Compare writes with the rendered page before further input. The summary excludes typed values, page text, URLs, screenshots and selectors. Retrieve fresh evidence with read commands.
@@ -305,7 +332,7 @@ Use browser_history for recent interactions in this chat when history is enabled
 
 ## Checkpoint a long task
 
-Keep a stable UUID as programId when you may need to retry. With stepBudget smaller than the remaining plan, the browser stops between steps and returns complete false with a resumeFrom index. Inspect the resulting state before continuing. Send the checkpoint tabId and revision, original programId and complete steps array with the returned resumeFrom. The browser skips completed steps. A checkpoint does not store your input text or page results.
+Keep a stable UUID as programId when you may need to retry. With stepBudget smaller than the remaining plan, the browser stops between steps and returns complete false with a resumeFrom index. Inspect the resulting state before continuing. Send the checkpoint tabId and revision, original programId and complete steps array with the returned resumeFrom. The browser skips completed steps. A checkpoint excludes input text and page results. Explicitly named reads have a separate short-lived result store.
 
 Use browser_program_status after a timeout or pause. Pass programId to obtain writes in dispatch order across all checkpoints. Each entry identifies the original tabId, revision, zero-based index and action. A pending entry is in flight. A sent entry records that the input step finished dispatching. Verify its effect separately. A verify entry may have reached the page even though the step failed. Check browser_tabs and handle any blocking dialog. Call browser_inspect on the original tab and compare previousWrite.step with the program ID and index. If a link may have opened a new tab, inspect the destination too. Changing the program ID cannot clear an unresolved input. Never retry a submission to find out whether it worked. A checkpoint or interrupted program can resume at nextStep if the tab and page revision still match. A verify result means a write may have happened. Read back the actual outcome and make a new plan for unfinished work only. A complete program must not be replayed. The most recent 100 entries live in memory for this chat and expire when the tab closes. Each invocation can run for up to two minutes.
 

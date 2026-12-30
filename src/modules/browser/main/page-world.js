@@ -938,6 +938,34 @@ export default function pageAction(input, nonce) {
     }
     return { matches, total, offset, nextCursor, truncated };
   }
+  if (input.action === 'resultText') {
+    const node = target();
+    const excluded =
+      'input,textarea,select,option,[contenteditable]:not([contenteditable=false]),[role=textbox],[role=searchbox],[autocomplete]';
+    if (
+      !visible(node) ||
+      sensitive(node) ||
+      node.isContentEditable ||
+      node.closest(excluded) ||
+      node.querySelector(excluded) ||
+      node.getRootNode() !== document ||
+      node.shadowRoot
+    )
+      throw Error('Choose a visible, non-editable text element in the main document.');
+    let visited = 0;
+    for (const descendant of node.querySelectorAll('*'))
+      if (
+        ++visited > 5000 ||
+        descendant.shadowRoot ||
+        descendant.isContentEditable ||
+        sensitive(descendant)
+      )
+        throw Error('Choose a smaller plain text element.');
+    const value = rendered(node);
+    if (!value.trim() || value.length > input.limit)
+      throw Error('Saving and comparing requires complete, nonempty text within the limit.');
+    return { text: value, nextOffset: null };
+  }
   if (input.action === 'text') {
     const root = input.ref || input.selector ? target() : document.body;
     const value = rendered(root);

@@ -1187,6 +1187,90 @@ app
         }).parse(denied);
         assert.doesNotMatch(JSON.stringify(denied), /never-in-trace/);
         await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Refresh 1' });
+        const savedId = randomUUID();
+        const target = { selector: 'output' };
+        const refresh = { action: 'click', target: { selector: '#update' } };
+        const changePlan = {
+          ...stamp,
+          programId: savedId,
+          stepBudget: 2,
+          steps: [
+            { action: 'read', target, saveAs: 'before' },
+            refresh,
+            { action: 'compareText', target, name: 'before', expect: 'different' },
+            { action: 'read', target, saveAs: 'after' },
+          ],
+        };
+        z.object({ resumeFrom: z.literal(2) }).parse(
+          await runBrowser('browser_program', changePlan),
+        );
+        const saved = (...names: string[]) =>
+          runBrowser('browser_program_results', { programId: savedId, names });
+        const value = (text: string, index: number) =>
+          z.object({
+            tabId: z.literal(stamp.tabId),
+            revision: z.literal(stamp.revision),
+            text: z.literal(text),
+            index: z.literal(index),
+          });
+        z.object({
+          missing: z.tuple([z.literal('after')]),
+          untrusted: z.object({ results: z.tuple([value('Refresh 1', 0)]) }),
+        }).parse(await saved('before', 'after'));
+        const recovery = await runBrowser('browser_program_status', { programId: savedId });
+        assert.doesNotMatch(JSON.stringify(recovery), /Refresh 1|Refresh 2/);
+        z.object({
+          writes: z.array(z.object({ index: z.literal(1) })).length(1),
+          recovery: z.object({ resumeFrom: z.literal(2) }),
+        }).parse(recovery);
+        z.object({ complete: z.literal(true) }).parse(
+          await runBrowser('browser_program', { ...changePlan, resumeFrom: 2 }),
+        );
+        z.object({
+          missing: z.tuple([]),
+          untrusted: z.object({ results: z.tuple([value('Refresh 2', 3), value('Refresh 1', 0)]) }),
+        }).parse(await saved('after', 'before'));
+        const compare = {
+          action: 'compareText',
+          target,
+          name: 'after',
+          fromProgramId: savedId,
+          expect: 'same',
+          stableMs: 0,
+        };
+        z.object({ ok: z.literal(false), stoppedAt: z.literal(1), resumeFrom: z.literal(1) }).parse(
+          await runBrowser('browser_program', {
+            ...stamp,
+            steps: [compare, { ...compare, expect: 'different', timeout: 240 }, refresh],
+          }),
+        );
+        for (const selector of ['#private', '#content', '#draft']) {
+          const reply = await runBrowser('browser_program', {
+            ...stamp,
+            steps: [{ action: 'read', target: { selector }, saveAs: 'denied' }, refresh],
+          });
+          z.object({ ok: z.literal(false), stoppedAt: z.literal(0) }).parse(reply);
+          assert.doesNotMatch(JSON.stringify(reply), /Updated note|never-in-trace/);
+        }
+        z.object({ ok: z.literal(false), stoppedAt: z.literal(0) }).parse(
+          await runBrowser('browser_program', {
+            ...stamp,
+            steps: [{ action: 'read', target, limit: 3, saveAs: 'short' }, refresh],
+          }),
+        );
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Refresh 2' });
+        await assert.rejects(
+          runBrowser('browser_program', { ...changePlan, resumeFrom: 2 }),
+          /already completed/,
+        );
+        await browserModule.ipc!.call('action', {
+          scope: session,
+          action: { type: 'clearActivity', id: stamp.tabId },
+        });
+        z.object({ missing: z.tuple([z.literal('before'), z.literal('after')]) }).parse(
+          await saved('before', 'after'),
+        );
+
         await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
       {

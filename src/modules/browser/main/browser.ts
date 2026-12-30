@@ -236,6 +236,7 @@ export class Browser {
     this.publish();
   }
   forget() {
+    this.programs.results.clear();
     this.activityLog.length = 0;
     this.recent = [];
     this.closed = [];
@@ -269,6 +270,7 @@ export class Browser {
         if (action.id !== this.active) this.select(action.id, false);
         return;
       case 'clearActivity':
+        this.programs.results.clear(action.id);
         this.activityLog = this.activityLog.filter((item) => item.tabId !== action.id);
         break;
       case 'pause':

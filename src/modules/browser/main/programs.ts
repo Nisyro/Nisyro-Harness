@@ -1,3 +1,4 @@
+import { ProgramResults } from './program-results';
 import { createHash, randomUUID } from 'node:crypto';
 import type { ProgramProgress } from '../contract';
 
@@ -32,10 +33,12 @@ type Entry = {
 };
 
 export class ProgramLedger {
+  readonly results = new ProgramResults();
   private entries = new Map<string, Entry>();
   private live?: Entry;
   private retired = new Set<string>();
   private retire(id: string) {
+    this.results.discard(id);
     this.entries.delete(id);
     this.retired.add(id);
     if (this.retired.size > 1000) {
@@ -78,6 +81,7 @@ export class ProgramLedger {
     return entry.writes.map((item) => ({ ...item }));
   }
   clear(tabId?: string) {
+    this.results.clear(tabId);
     if (!tabId) {
       this.entries.clear();
       this.retired.clear();
@@ -159,6 +163,13 @@ export class ProgramLedger {
         const { tabId, revision, nextStep } = entry.progress;
         currentStep = { index: nextStep, tabId, revision, action, status: 'running' };
         entry.steps.push(currentStep);
+      },
+      saveRead: (name: string, text: string) => {
+        signal.throwIfAborted();
+        if (this.live !== entry || currentStep?.action !== 'read' || dispatched)
+          throw new Error('Only an active text read can save a result.');
+        const { tabId, revision, index } = currentStep;
+        this.results.save(programId, { tabId, revision, index }, name, text);
       },
       opener: () => {
         const last = entry.openers.at(-1);
