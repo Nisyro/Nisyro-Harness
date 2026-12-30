@@ -1,7 +1,6 @@
 import { t as i18nT } from '../../../../core/protocol/i18n';
 import { useChatDisplay } from '../display-settings';
 import {
-  ChatBubbleOvalLeftEllipsisIcon,
   CodeBracketIcon,
   ClipboardDocumentCheckIcon,
   CommandLineIcon,
@@ -1034,7 +1033,7 @@ function formatReasoningLabel(part: ReasoningPart): string {
   return i18nT('chat.have_thought');
 }
 
-function renderTraceEntry(entry: TraceEntry, live: boolean): ReactNode {
+function renderTraceEntry(entry: TraceEntry, live: boolean, showReasoningIcon = true): ReactNode {
   if (entry.type === 'task')
     return <TaskNoticeStep key={entry.key} task={entry.task} text={entry.text} />;
   if (entry.type === 'reasoning')
@@ -1042,6 +1041,7 @@ function renderTraceEntry(entry: TraceEntry, live: boolean): ReactNode {
       <Reasoning
         key={entry.key}
         label={formatReasoningLabel(entry.part)}
+        showIcon={showReasoningIcon}
         streaming={live && entry.part.finishedAt === undefined}
       >
         {traceText(entry.part.text)}
@@ -1092,7 +1092,6 @@ function ActivitySegment({ entries }: { entries: TraceEntry[] }) {
         totalMs += Math.max(0, entry.part.finishedAt - entry.part.startedAt);
       }
     }
-    icon = <ChatBubbleOvalLeftEllipsisIcon className="size-4" />;
     summary =
       totalMs > 0
         ? i18nT('chat.thought_for', { duration: formatThinkingDuration(totalMs) })
@@ -1100,7 +1099,7 @@ function ActivitySegment({ entries }: { entries: TraceEntry[] }) {
   }
   return (
     <ToolGroup icon={icon} summary={summary}>
-      {entries.map((entry) => renderTraceEntry(entry, false))}
+      {entries.map((entry) => renderTraceEntry(entry, false, true))}
     </ToolGroup>
   );
 }
@@ -1327,13 +1326,18 @@ function ReplyTraceSection({
     i18nT('chat.thinking')
   );
 
+  const foldable = foldAll || (complete && blocks.length > 1 && blocks[lastIndex]!.type === 'text');
+  const folded = live ? blocks.length : foldable ? (foldAll ? blocks.length : lastIndex) : 0;
+  const hasIntermediateReply =
+    !live && blocks.slice(0, folded).some((block) => block.type === 'text');
+
   const renderBlock = (block: TraceBlock, index: number) => {
     const blockLive = live && index === lastIndex;
     if (block.type === 'text') return renderReply(block.text, block.key);
     if (block.type === 'segment') return <ActivitySegment entries={block.entries} />;
-    return renderTraceEntry(block.entry, blockLive);
+    const nested = index < folded && (live || !hasIntermediateReply);
+    return renderTraceEntry(block.entry, blockLive, nested);
   };
-  const foldable = foldAll || (complete && blocks.length > 1 && blocks[lastIndex]!.type === 'text');
   const duration = durationMs > 0 ? formatDuration(durationMs) : null;
   const hasTools = blocks.some((block) =>
     block.type === 'entry'

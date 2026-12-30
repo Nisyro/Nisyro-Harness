@@ -92,6 +92,16 @@ it('localizes the streaming label and keeps finished labels as passed', async ()
     ),
   );
   expect(host.querySelector('button')?.textContent).toBe('Thought for 2m4s');
-  expect(host.querySelector('button svg')).not.toBeNull();
+  expect(host.querySelector('button span[aria-hidden="true"] svg')).not.toBeNull();
+
+  await act(async () =>
+    root.render(
+      <Reasoning streaming={false} showIcon={false} label="思考了 1 秒">
+        内容
+      </Reasoning>,
+    ),
+  );
+  expect(host.querySelector('button')?.textContent).toBe('思考了 1 秒');
+  expect(host.querySelector('button span[aria-hidden="true"] svg')).toBeNull();
   act(() => root.unmount());
 });

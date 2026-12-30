@@ -1239,6 +1239,7 @@ it('有思考中输出时展开总折叠后保留中间正文与分段摘要，�
     '写入slide1.html',
     '运行python render.py',
   ]);
+  expect(firstSegmentInner[0]!.querySelector('span[aria-hidden="true"] svg')).not.toBeNull();
   expect(firstSegmentInner[0]!.closest('.border-l .border-l')).toBeNull();
 });
 
@@ -1577,7 +1578,24 @@ it('分段摘要将写入并入编辑并按路径去重，超过三条时丢弃�
     { type: 'text', text: '完成' },
   ]);
   expect(toggles()[1]!.textContent).toBe('思考了 5 秒');
-  expect(toggles()[1]!.querySelector('svg')).not.toBeNull();
+  expect(toggles()[1]!.querySelector('span[aria-hidden="true"] svg')).toBeNull();
+  expect(toggles()[2]!.textContent).toBe('思考了 1 秒');
+  expect(toggles()[2]!.querySelector('span[aria-hidden="true"] svg')).toBeNull();
+  await act(async () => toggles()[1]!.click());
+  const nestedReasoningToggles = [
+    ...toggles()[1]!.parentElement!.querySelectorAll<HTMLButtonElement>(
+      'button[data-trace-toggle]',
+    ),
+  ].slice(1);
+  expect(nestedReasoningToggles.map((button) => button.textContent)).toEqual([
+    '思考了 2 秒',
+    '思考了 3 秒',
+  ]);
+  expect(
+    nestedReasoningToggles.every(
+      (button) => button.querySelector('span[aria-hidden="true"] svg') !== null,
+    ),
+  ).toBe(true);
 });
 
 it('相邻的同文件编辑合并为一条并累计增删行数，失败或被隔开的编辑保持独立', async () => {

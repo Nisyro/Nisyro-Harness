@@ -40,17 +40,19 @@ export function useReasoningSnippet(
 export function Reasoning({
   streaming,
   label,
+  showIcon = true,
   children,
 }: {
   streaming: boolean;
   label: string;
+  showIcon?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="min-w-0">
       <TraceDisclosure
         defaultOpen={streaming}
-        icon={<ChatBubbleOvalLeftEllipsisIcon className="size-4" />}
+        icon={showIcon ? <ChatBubbleOvalLeftEllipsisIcon className="size-4" /> : undefined}
         head={streaming ? <Shimmer>{t('ui.thinking')}</Shimmer> : <span>{label}</span>}
       >
         <div
