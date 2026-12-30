@@ -6,14 +6,14 @@ import type { OfficeJob, OfficeResult } from './schema';
 let running = 0;
 export async function processOffice(job: OfficeJob, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  if (running >= 2)
+  if (running >= 4)
     throw toolError(
       'RATE_LIMITED',
       'Office workers are busy. Retry after the current operation finishes.',
     );
   const worker = new Worker(join(__dirname, 'office-worker.cjs'), {
     workerData: job,
-    resourceLimits: { maxOldGenerationSizeMb: 384, stackSizeMb: 4 },
+    resourceLimits: { maxOldGenerationSizeMb: 1536, stackSizeMb: 8 },
   });
   running++;
   let timer: NodeJS.Timeout | undefined;
@@ -25,8 +25,13 @@ export async function processOffice(job: OfficeJob, signal?: AbortSignal) {
     return await new Promise<OfficeResult>((resolve, reject) => {
       timer = setTimeout(
         () =>
-          reject(toolError('OPERATION_FAILED', 'Office processing timed out. Use a smaller file.')),
-        30000,
+          reject(
+            toolError(
+              'OPERATION_FAILED',
+              'Office processing timed out. Try a smaller scope or page range.',
+            ),
+          ),
+        120_000,
       );
       worker.once('error', reject);
       worker.once('exit', () =>
