@@ -144,7 +144,8 @@ export function collect(
 export function markdownTable(rows: string[][]): string {
   if (!rows.length) return '';
   const cols = Math.max(...rows.map((row) => row.length), 1);
-  const escape = (value: string) => value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' <br> ');
+  const escape = (value: string) =>
+    value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' <br> ');
   const pad = (row: string[]) => Array.from({ length: cols }, (_, i) => escape(row[i] ?? ''));
   const header = pad(rows[0]!);
   const sep = Array.from({ length: cols }, () => '---');
@@ -293,16 +294,16 @@ export function extractXmlChartSummary(root: XEl | undefined): {
     if (!xmlChartTypes.includes(child.n)) continue;
     const type = child.n.replace(/3D?Chart$|Chart$/, '');
     if (!chartTypes.includes(type)) chartTypes.push(type);
-    for (const ser of child.c.filter((el) => el.n === 'ser')) {
-      const tx = ser.c.find((el) => el.n === 'tx');
+    for (const seriesNode of child.c.filter((el) => el.n === 'ser')) {
+      const tx = seriesNode.c.find((el) => el.n === 'tx');
       const nameValues = extractPoints(tx);
       const literalName = firstDescendant(tx, 'v')?.t ?? '';
       const name = (nameValues[0] ?? literalName).trim();
       const nameRef = extractFormulaRef(tx);
-      const cat = ser.c.find((el) => el.n === 'cat' || el.n === 'xVal');
+      const cat = seriesNode.c.find((el) => el.n === 'cat' || el.n === 'xVal');
       const categories = extractPoints(cat);
       const categoriesRef = extractFormulaRef(cat);
-      const val = ser.c.find((el) => el.n === 'val' || el.n === 'yVal');
+      const val = seriesNode.c.find((el) => el.n === 'val' || el.n === 'yVal');
       const values = extractPoints(val);
       const valuesRef = extractFormulaRef(val);
       series.push({

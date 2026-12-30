@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { BufferSource, OpcPackage, ZipArchive } from '@p10node/office-engine/core';
 import { processOffice } from './office/client';
@@ -72,9 +72,10 @@ export async function parseDocumentLocally(
   signal?: AbortSignal,
 ): Promise<LocalParseResult> {
   signal?.throwIfAborted();
-  const info = await stat(inputPath);
+  await using file = await open(inputPath, 'r');
+  const info = await file.stat();
   if (info.size > fileLimit) throw new Error('Local document parser accepts files up to 512 MiB.');
-  const bytes = new Uint8Array(await readFile(inputPath));
+  const bytes = new Uint8Array(await file.readFile({ signal }));
   signal?.throwIfAborted();
   const { format, extension } = await detectFormat(inputPath, bytes);
   await rm(outputDir, { recursive: true, force: true });
