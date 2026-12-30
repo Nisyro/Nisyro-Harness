@@ -313,3 +313,27 @@ it('bounds passage search in a single document', () => {
     }).success,
   ).toBe(false);
 });
+
+it('requires exact distinct web destinations and source bindings before opening research links', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 1 };
+  const item = { ref: 'link', name: 'Notes', href: 'https://example.org/one' };
+  const valid = (links: unknown) =>
+    tools.browser_open_links.schema.safeParse({ ...scope, links }).success;
+  expect(tools.browser_links.effect).toBe('read');
+  expect(tools.browser_open_links.effect).toBe('write');
+  expect(valid([item])).toBe(true);
+  expect(valid([])).toBe(false);
+  expect(valid([item, { ...item, ref: 'another' }])).toBe(false);
+  expect(valid([item, { ...item, href: 'https://example.org/two' }])).toBe(false);
+  for (const href of [
+    'file:///example',
+    'javascript:void(0)',
+    'https://user@example.org/test',
+    '/relative',
+    'https://example.org/' + 'x'.repeat(4096),
+  ])
+    expect(valid([{ ...item, href }])).toBe(false);
+  expect(
+    tools.browser_open_links.schema.safeParse({ tabId: scope.tabId, links: [item] }).success,
+  ).toBe(false);
+});

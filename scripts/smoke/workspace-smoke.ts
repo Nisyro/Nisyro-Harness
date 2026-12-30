@@ -361,6 +361,23 @@ app
         response.end('<!doctype html><output>Received ' + request.method + '</output>');
         return;
       }
+      if (request.url === '/reading-list') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end(
+          `<!doctype html><title>Reading list</title><main><a href="/reading-one">Notes</a><a href="/reading-two">Notes</a><a href="/reading-redirect">Redirect</a><a href="/reading-one" download>Download</a><a href="#same">Jump</a><a href="mailto:test@example.org">Email</a><a hidden href="/other">Hidden</a><a aria-disabled="true" href="/disabled">Disabled</a><button onclick="document.querySelectorAll('a')[1].href='/different'">Change</button></main><output>Untouched</output><script>document.querySelector('main').addEventListener('click',e=>{if(e.target.closest('a'))document.querySelector('output').textContent='Clicked'})</script>`,
+        );
+        return;
+      }
+      if (request.url === '/reading-redirect') {
+        response.writeHead(302, { Location: '/reading-two' });
+        response.end();
+        return;
+      }
+      if (request.url === '/reading-one' || request.url === '/reading-two') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end('<!doctype html><h2>Source ' + request.url + '</h2>');
+        return;
+      }
       if (request.url === '/find-text') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(
@@ -548,6 +565,67 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const start = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/reading-list', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: start.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...start, selector: 'main' });
+        const binding = z.object({ tabId: z.uuid(), revision: z.number() });
+        const scope = binding.parse(await runBrowser('browser_inspect', start));
+        const entry = z.object({ ref: z.string(), name: z.string(), href: z.string() });
+        const first = z
+          .object({
+            untrusted: z.object({ links: z.tuple([entry, entry]), nextOffset: z.literal(2) }),
+          })
+          .parse(
+            await runBrowser('browser_links', { ...scope, limit: 2, sameOrigin: true }),
+          ).untrusted;
+        const last = z
+          .object({ untrusted: z.object({ links: z.tuple([entry]), nextOffset: z.null() }) })
+          .parse(
+            await runBrowser('browser_links', {
+              ...scope,
+              offset: first.nextOffset,
+              sameOrigin: true,
+            }),
+          ).untrusted;
+        const [one, two] = first.links;
+        assert.equal(one.name, two.name);
+        assert.notEqual(one.href, two.href);
+        const open = (links: unknown[]) => runBrowser('browser_open_links', { ...scope, links });
+        await assert.rejects(open([one, { ...two, name: 'Wrong' }]), /Link changed/);
+        const initial = z.object({
+          active: z.literal(start.tabId),
+          tabs: z.array(z.unknown()).length(1),
+        });
+        initial.parse(await runBrowser('browser_tabs'));
+        const ready = binding.extend({ status: z.literal('ready') });
+        const opened = z
+          .object({
+            active: z.literal(start.tabId),
+            complete: z.literal(false),
+            sources: z.tuple([ready, ready, binding.extend({ status: z.literal('redirected') })]),
+          })
+          .parse(await open([two, one, last.links[0]]));
+        const sources = opened.sources.map((item) => binding.parse(item));
+        const matches = await runBrowser('browser_find_tabs', {
+          sources: sources.slice(0, 2),
+          query: 'Source',
+        });
+        z.object({ coverageComplete: z.literal(true), found: z.literal(2) }).parse(matches);
+        assert.match(JSON.stringify(matches), /reading-two.*reading-one/);
+        await runBrowser('browser_wait', { ...start, selector: 'output', text: 'Untouched' });
+        await runBrowser('browser_release_tabs', { sources });
+        await runBrowser('browser_act', { ...scope, action: 'click', selector: 'button' });
+        await assert.rejects(open([one, two]), /Link changed/);
+        initial.parse(await runBrowser('browser_tabs'));
+        await runBrowser('browser_tab', { ...scope, action: 'close' });
+      }
       {
         const scope = randomUUID();
         const perform = (name: string, input: object = {}) =>

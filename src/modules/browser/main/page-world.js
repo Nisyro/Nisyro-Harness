@@ -1610,6 +1610,81 @@ export default function pageAction(input, nonce) {
     if (field && sensitive(field))
       throw Error('Ask the user to take over sensitive fields and file selection.');
   }
+  if (input.action === 'links' || input.action === 'verifyLinks') {
+    const readLink = (element) => {
+      if (
+        element.ownerDocument !== document ||
+        !element.matches('a[href]') ||
+        element.hasAttribute('download') ||
+        !element.getAttribute('href')?.trim() ||
+        !visible(element) ||
+        typeof element.href !== 'string' ||
+        element.href.length > 4096
+      )
+        return null;
+      let parent = element;
+      while (parent) {
+        if (
+          parent.matches(
+            '[aria-disabled=true],[inert],[hidden],[aria-hidden=true],[contenteditable]',
+          ) ||
+          getComputedStyle(parent).opacity === '0'
+        )
+          return null;
+        parent = parent.parentElement ?? parent.getRootNode().host;
+      }
+      let url;
+      try {
+        url = new globalThis.URL(element.href);
+      } catch {
+        return null;
+      }
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        !url.hostname ||
+        url.href.split('#')[0] === window.location.href.split('#')[0]
+      )
+        return null;
+      if (input.sameOrigin && url.origin !== window.location.origin) return null;
+      const name = describe(element).name;
+      if (input.name && !name.toLowerCase().includes(input.name.toLowerCase())) return null;
+      return { name, href: url.href };
+    };
+    if (input.action === 'verifyLinks') {
+      for (const expected of input.links) {
+        const actual = readLink(resolveRef(expected.ref));
+        if (!actual || actual.name !== expected.name || actual.href !== expected.href)
+          throw Error(
+            'Link changed or unavailable. Refresh browser_links before opening any pages.',
+          );
+      }
+      return true;
+    }
+    const scope = input.within ? resolveRef(input.within) : null;
+    if (scope && scope.ownerDocument !== document) throw Error('Choose a region in this document.');
+    let seen = 0,
+      size = 0,
+      scanned = 0;
+    const links = [];
+    for (const element of query('a[href]')) {
+      if (++scanned > 50000) return { links, truncated: true, nextOffset: null };
+      if (scope) {
+        let node = element;
+        while (node && !scope.contains(node)) node = node.getRootNode().host;
+        if (!node) continue;
+      }
+      const data = readLink(element);
+      if (!data || seen++ < input.offset) continue;
+      const cost = JSON.stringify(data).length + 128;
+      if (links.length === input.limit || size + cost > 24000)
+        return { links, truncated: false, nextOffset: input.offset + links.length };
+      size += cost;
+      links.push({ ref: reference(element), ...data });
+    }
+    return { links, truncated: false, nextOffset: null };
+  }
   if (input.action === 'verifyPopupLink') {
     const link = target();
     if (input.button) {
