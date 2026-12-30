@@ -165,3 +165,29 @@ Call browser_changes before expanding a menu, switching a filter or waiting for 
 ## Identify ambiguous controls
 
 For repeated rows or an unlabeled icon, call browser_context with one inspected ref. Check the nearest ancestors, descriptions, icon hints and siblings. A returned selector uniquely matched this element at inspection time. Recheck the region after a rerender. For a visual check use browser_screenshot with the ref and padding up to 300 CSS pixels. The image shows only the visible part of the region, including any overlays. To convert a crop point to a viewport point, multiply the image point by clip.width / pixels.width and clip.height / pixels.height respectively and add clip.left and clip.top. Prefer an inspected ref for input.
+
+## Optional steps and required preconditions
+
+Use browser_probe to check up to 20 conditions in one document read. Read untrusted.tests in request order. Each test returns matched and count. A count of zero checks for no matches. Use state hidden to check for no visible matches. For asynchronous data, wait until the result region is ready before probing. A missing control during loading is inconclusive.
+
+Each browser_program step can include when with a single page condition. The browser evaluates it immediately before that step, including when resuming a checkpoint. A false condition records skipped and advances to the following step. A stale ref or invalid selector stops the plan. Use require to stop the program before actions that depend on a page state. Use wait for pending changes. Use inspect and form to return evidence in the trace. Avoid conditional submission based solely on the absence of a success message.
+
+```js
+const inspection = await tools.nisyro({ command: 'browser_inspect', input: { limit: 1 } });
+if (inspection.isError) return inspection.error;
+const { tabId, revision } = inspection.data;
+const target = { role: 'button', name: 'Details' };
+return await tools.nisyro({
+  command: 'browser_program',
+  input: {
+    tabId,
+    revision,
+    steps: [
+      { action: 'click', target, when: { ...target, state: 'collapsed', count: 1 } },
+      { action: 'wait', condition: { ...target, state: 'expanded' } },
+      { action: 'require', condition: { selector: '#details', count: 1 } },
+      { action: 'read', target: { selector: '#details' } },
+    ],
+  },
+});
+```

@@ -313,7 +313,7 @@ app
         'Content-Type': 'text/html',
         'Set-Cookie': 'visiting=1; SameSite=Lax',
       });
-      response.end(`<title>Agent test</title><section aria-label="Tools"><button id="icon:more" aria-describedby="explanation"><svg width="16" height="16"><title>Show more</title></svg></button><span id="explanation">Display more actions</span></section><button id="change-controls" onclick="this.textContent='Changed';document.querySelector('#removed-control').outerHTML='<button>Added control</button>'">Change controls</button><button id="removed-control">Remove control</button><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
+      response.end(`<title>Agent test</title><button id="reveal" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');document.querySelector('#revealed').hidden=false;this.dataset.hits=(+this.dataset.hits||0)+1">Reveal</button><span hidden id="revealed">Visible detail</span><section aria-label="Tools"><button id="icon:more" aria-describedby="explanation"><svg width="16" height="16"><title>Show more</title></svg></button><span id="explanation">Display more actions</span></section><button id="change-controls" onclick="this.textContent='Changed';document.querySelector('#removed-control').outerHTML='<button>Added control</button>'">Change controls</button><button id="removed-control">Remove control</button><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
         <input aria-label="Name"><input type="password" value="fixture-password"><input type="checkbox" aria-label="Keep"><select><option>one</option><option>two</option></select>
         <button id="apply" onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
         <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
@@ -676,6 +676,57 @@ app
         await runBrowser('browser_locate', { ...scope, selector: info.selectors[0] }),
       );
       assert.equal(again.untrusted.matches[0]?.ref, info.target.ref);
+      const collapsed = { selector: '#reveal', state: 'collapsed' };
+      const expanded = { role: 'button', name: 'Reveal', state: 'expanded' };
+      const detail = { selector: '#revealed', text: 'Visible detail' };
+      const tests = [collapsed, expanded, detail, { role: 'button', name: 'Reveal', count: 1 }];
+      const evaluate = async () =>
+        z
+          .object({ untrusted: z.object({ tests: z.array(z.object({ matched: z.boolean() })) }) })
+          .parse(await runBrowser('browser_probe', { ...scope, tests }))
+          .untrusted.tests.map((item) => item.matched);
+      assert.deepEqual(await evaluate(), [true, false, false, true]);
+      const reveal = { action: 'click', target: { selector: '#reveal' }, when: collapsed };
+      const conditionalPlan = {
+        ...scope,
+        programId: randomUUID(),
+        steps: [
+          reveal,
+          reveal,
+          { action: 'require', condition: expanded },
+          { action: 'inspect', selector: '#reveal' },
+          { action: 'form', target: { selector: 'input[aria-label=Name]' } },
+          { action: 'read', target: { selector: '#revealed' }, when: detail },
+        ],
+      };
+      const initial = await runBrowser('browser_program', { ...conditionalPlan, stepBudget: 1 });
+      z.object({ resumeFrom: z.literal(1) }).parse(initial);
+      await runBrowser('browser_wait', expanded);
+      assert.deepEqual(await evaluate(), [false, true, true, true]);
+      const resumed = await runBrowser('browser_program', { ...conditionalPlan, resumeFrom: 1 });
+      const trace = z
+        .object({
+          complete: z.literal(true),
+          trace: z.array(z.object({ index: z.number(), status: z.string() })),
+        })
+        .parse(resumed).trace;
+      assert.equal(trace[0]?.status, 'skipped');
+      assert.equal(trace[0]?.index, 1);
+      assert.equal(trace.length, 5);
+      assert.match(JSON.stringify(resumed), /Visible detail/);
+      assert.doesNotMatch(JSON.stringify(resumed), /fixture-password/);
+      await runBrowser('browser_wait', { selector: '#reveal[data-hits="1"]' });
+      const failedRequirement = await runBrowser('browser_program', {
+        ...scope,
+        steps: [
+          { action: 'require', condition: collapsed },
+          { action: 'click', target: { selector: '#reveal' } },
+        ],
+      });
+      z.object({ ok: z.literal(false), stoppedAt: z.literal(0), resumeFrom: z.literal(0) }).parse(
+        failedRequirement,
+      );
+      await runBrowser('browser_wait', { selector: '#reveal[data-hits="1"]' });
       const networkState = await runBrowser('browser_network', scope);
       assert.doesNotMatch(JSON.stringify(networkState), /private=omit/);
       const marker = z.object({ cursor: z.number() }).parse(networkState);

@@ -41,7 +41,7 @@ export class Browser {
     action: string;
     time: number;
     durationMs: number;
-    status: 'running' | 'ok' | 'failed' | 'verify';
+    status: 'running' | 'ok' | 'failed' | 'verify' | 'skipped';
   }[] = [];
   record(tab: Tab, action: string) {
     const entry: (typeof this.activityLog)[number] = {
@@ -54,7 +54,7 @@ export class Browser {
     };
     this.activityLog.push(entry);
     if (this.activityLog.length > 100) this.activityLog.shift();
-    return (status: 'ok' | 'failed' | 'verify') => {
+    return (status: 'ok' | 'failed' | 'verify' | 'skipped') => {
       if (entry.status !== 'running') return;
       entry.status = status;
       entry.durationMs = Date.now() - entry.time;

@@ -19,7 +19,11 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         text: 'Agent draft',
         append: true,
       },
-      { action: 'click', target: { role: 'button', name: 'Save' } },
+      {
+        action: 'click',
+        target: { role: 'button', name: 'Save' },
+        when: { role: 'button', name: 'Save', state: 'enabled', count: 1 },
+      },
       { action: 'wait', condition: { selector: 'output', text: 'Agent draft' } },
       { action: 'read', target: { selector: 'output' } },
     ],
@@ -28,7 +32,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
   const setup = `${call} const {active,tabs}=await call('browser_tabs');const {revision}=tabs.find(t=>t.tabId===active);const plan={...${plan},tabId:active,revision};`;
   const turns = [
     `${call} const help=[];let offset=0;do{const batch=await call('help',{domain:'browser',view:'summary',offset});help.push(batch);offset=batch.nextOffset}while(offset!=null&&help.length<10);const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');const target=await call('browser_context',{selector:'label + button'});const shot=await call('browser_screenshot',{ref:target.untrusted.target.ref});return {opened,form,help,verifiedCrop:shot.clip?.ref===target.untrusted.target.ref && shot.pixels.width>0 && !shot.images?'region verified':'missing crop'}`,
-    setup + `return await call('browser_program',{...plan,stepBudget:1})`,
+    setup +
+      `const probe=await call('browser_probe',{tabId:plan.tabId,revision:plan.revision,tests:[{role:'textbox',name:'Topic',count:1}]});if(!probe.untrusted.tests[0].matched)return probe;return await call('browser_program',{...plan,stepBudget:1})`,
     setup +
       `const {programs:[checkpoint]}=await call('browser_program_status',{programId:plan.programId}); if(checkpoint.status!=='checkpoint'||checkpoint.nextStep!==1) return checkpoint;return await call('browser_program',{...plan,resumeFrom:checkpoint.nextStep})`,
   ];
@@ -74,6 +79,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'browser_program',
           'browser_frames',
           'browser_program_status',
+          'browser_probe',
           'browser_answer_dialog',
           'browser_history',
           'browser_network',

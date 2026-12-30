@@ -195,14 +195,14 @@ export default function pageAction(input, nonce) {
     if (!connected(element)) throw Error('Stale element. Inspect the page again.');
     return element;
   }
-  function* findSemantic() {
-    const scope = input.within ? resolveRef(input.within) : null;
+  function* findSemantic(filter = input) {
+    const scope = filter.within ? resolveRef(filter.within) : null;
     const selector =
-      input.selector ||
-      (input.role
+      filter.selector ||
+      (filter.role
         ? controls + ',tr,td,li,ol,ul,img,nav,aside,article,section,main,form,table,option'
         : controls);
-    const term = input.name?.toLowerCase();
+    const term = filter.name?.toLowerCase();
     for (const el of query(selector)) {
       if (!visible(el)) continue;
       if (scope) {
@@ -211,12 +211,12 @@ export default function pageAction(input, nonce) {
           node = node.getRootNode().host ?? node.ownerDocument.defaultView?.frameElement;
         if (!node) continue;
       }
-      if (input.role && semanticRole(el) !== input.role) continue;
+      if (filter.role && semanticRole(el) !== filter.role) continue;
       if (term) {
         const name = describe(el).name.toLowerCase();
-        if (input.exact !== false ? term !== name : !name.includes(term)) continue;
+        if (filter.exact !== false ? term !== name : !name.includes(term)) continue;
       }
-      if (input.inViewport && describe(el).offscreen) continue;
+      if (filter.inViewport && describe(el).offscreen) continue;
       yield el;
     }
   }
@@ -560,23 +560,44 @@ export default function pageAction(input, nonce) {
       nextOffset: count > input.offset + input.limit ? input.offset + input.limit : null,
     };
   }
-  if (input.action === 'wait') {
+  function evaluate(test, all) {
+    if (test.urlIncludes && !window.location.href.includes(test.urlIncludes))
+      return { matched: false, count: 0, signature: '' };
     const candidates =
-      input.role || input.name || input.within
-        ? findSemantic()
-        : input.selector
-          ? query(input.selector)
+      test.role || test.name || test.within
+        ? findSemantic(test)
+        : test.selector
+          ? query(test.selector)
           : [document.body];
     const samples = [];
     let count = 0;
     for (const element of candidates) {
       if (!element || !visible(element)) continue;
-      if (input.text && !rendered(element).includes(input.text)) continue;
-      if (input.state === 'enabled' && element.matches(':disabled,[aria-disabled=true]')) continue;
-      if (input.state === 'checked' && !element.matches(':checked,[aria-checked=true]')) continue;
-      if (input.state === 'focused' && element.getRootNode().activeElement !== element) continue;
+      if (test.text && !rendered(element).includes(test.text)) continue;
+      if (test.state === 'enabled' && element.matches(':disabled,[aria-disabled=true]')) continue;
+      if (test.state === 'checked' && !element.matches(':checked,[aria-checked=true]')) continue;
+      if (test.state === 'focused' && element.getRootNode().activeElement !== element) continue;
+      if (test.state === 'disabled' && !element.matches(':disabled,[aria-disabled=true]')) continue;
+      if (
+        test.state === 'unchecked' &&
+        (!element.matches('input[type=checkbox],input[type=radio],[aria-checked]') ||
+          !element.matches(
+            'input:enabled:not(:checked),input:disabled:not(:checked),[aria-checked=false]',
+          ))
+      )
+        continue;
+      if (test.state === 'expanded' && !element.matches('details[open],[aria-expanded=true]'))
+        continue;
+      if (
+        test.state === 'collapsed' &&
+        !element.matches('details:not([open]),[aria-expanded=false]')
+      )
+        continue;
+      if (test.state === 'invalid' && !element.matches(':invalid,[aria-invalid=true]')) continue;
+      if (test.state === 'selected' && !element.matches('option:checked,[aria-selected=true]'))
+        continue;
       count++;
-      if (input.stableMs && count <= 50) {
+      if (test.stableMs && count <= 50) {
         const box = position(element);
         const content = rendered(element);
         samples.push([
@@ -587,14 +608,17 @@ export default function pageAction(input, nonce) {
           content.slice(-100),
         ]);
       }
-      if (input.count === undefined && !input.stableMs) break;
+      if (!all && test.count === undefined && !test.stableMs) break;
     }
-    const matched = input.count === undefined ? count > 0 : count === input.count;
+    const matched = test.count === undefined ? count > 0 : count === test.count;
     return {
-      matched: input.state === 'hidden' ? !matched : matched,
+      count,
+      matched: test.state === 'hidden' ? !matched : matched,
       signature: JSON.stringify([count, samples]),
     };
   }
+  if (input.action === 'probe') return input.tests.map((test) => evaluate(test, true));
+  if (input.action === 'wait') return evaluate(input, false);
   if (input.action === 'text') {
     const root = input.ref || input.selector ? target() : document.body;
     const value = rendered(root);
