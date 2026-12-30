@@ -148,6 +148,15 @@ async function run(window: BrowserWindow) {
     assert.ok(item, JSON.stringify(inspected));
     return item.ref;
   };
+  const crop = await screenshot(tab, { ref: get('Save'), padding: 3 });
+  assert.equal(crop.clip?.ref, get('Save'));
+  assert.ok(
+    crop.clip &&
+      crop.clip.width < crop.clip.viewport.width &&
+      crop.pixels.width > 10 &&
+      crop.pixels.height > 10,
+  );
+  assert.ok(crop.images[0]?.dataUrl.startsWith('data:image/jpeg;base64,'));
   assert.ok(get('Nested'));
   assert.ok(get('Shadow'));
   await interact(tab, { action: 'fill', ref: get('Topic'), text: 'Embedded preview' }, () => {});

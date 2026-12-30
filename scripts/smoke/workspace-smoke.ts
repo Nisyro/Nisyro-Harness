@@ -313,7 +313,7 @@ app
         'Content-Type': 'text/html',
         'Set-Cookie': 'visiting=1; SameSite=Lax',
       });
-      response.end(`<title>Agent test</title><button id="change-controls" onclick="this.textContent='Changed';document.querySelector('#removed-control').outerHTML='<button>Added control</button>'">Change controls</button><button id="removed-control">Remove control</button><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
+      response.end(`<title>Agent test</title><section aria-label="Tools"><button id="icon:more" aria-describedby="explanation"><svg width="16" height="16"><title>Show more</title></svg></button><span id="explanation">Display more actions</span></section><button id="change-controls" onclick="this.textContent='Changed';document.querySelector('#removed-control').outerHTML='<button>Added control</button>'">Change controls</button><button id="removed-control">Remove control</button><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
         <input aria-label="Name"><input type="password" value="fixture-password"><input type="checkbox" aria-label="Keep"><select><option>one</option><option>two</option></select>
         <button id="apply" onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
         <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
@@ -652,6 +652,30 @@ app
       } finally {
         dialog.showOpenDialog = dialogOriginal;
       }
+      const info = z
+        .object({
+          untrusted: z.object({
+            selectors: z.array(z.string()),
+            descriptions: z.array(z.string()),
+            icons: z.array(z.string()),
+            ancestors: z.array(z.object({ name: z.string() })),
+            target: z.object({ ref: z.string() }),
+          }),
+        })
+        .parse(
+          await runBrowser('browser_context', {
+            ...scope,
+            selector: 'section[aria-label=Tools] button',
+          }),
+        ).untrusted;
+      assert.equal(info.ancestors[0]?.name, 'Tools');
+      assert.deepEqual(info.icons, ['Show more']);
+      assert.deepEqual(info.descriptions, ['Display more actions']);
+      assert.ok(info.selectors.length);
+      const again = located.parse(
+        await runBrowser('browser_locate', { ...scope, selector: info.selectors[0] }),
+      );
+      assert.equal(again.untrusted.matches[0]?.ref, info.target.ref);
       const networkState = await runBrowser('browser_network', scope);
       assert.doesNotMatch(JSON.stringify(networkState), /private=omit/);
       const marker = z.object({ cursor: z.number() }).parse(networkState);

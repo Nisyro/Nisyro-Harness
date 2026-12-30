@@ -27,7 +27,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
   const call = `const call = async(command,input={})=>{const result=await tools.nisyro({command,input});if(result.isError)throw new Error(JSON.stringify(result.error));return result.data};`;
   const setup = `${call} const {active,tabs}=await call('browser_tabs');const {revision}=tabs.find(t=>t.tabId===active);const plan={...${plan},tabId:active,revision};`;
   const turns = [
-    `${call} const help=await call('help',{domain:'browser',view:'summary'});const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');return {opened,form,help}`,
+    `${call} const help=[];let offset=0;do{const batch=await call('help',{domain:'browser',view:'summary',offset});help.push(batch);offset=batch.nextOffset}while(offset!=null&&help.length<10);const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');const target=await call('browser_context',{selector:'label + button'});const shot=await call('browser_screenshot',{ref:target.untrusted.target.ref});return {opened,form,help,verifiedCrop:shot.clip?.ref===target.untrusted.target.ref && shot.pixels.width>0 && !shot.images?'region verified':'missing crop'}`,
     setup + `return await call('browser_program',{...plan,stepBudget:1})`,
     setup +
       `const {programs:[checkpoint]}=await call('browser_program_status',{programId:plan.programId}); if(checkpoint.status!=='checkpoint'||checkpoint.nextStep!==1) return checkpoint;return await call('browser_program',{...plan,resumeFrom:checkpoint.nextStep})`,
@@ -67,6 +67,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         result &&
         [
           'Project notes',
+          'region verified',
           'browser_locate',
           'browser_form',
           'Topic',
@@ -173,7 +174,11 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
     const reply = chat.messages.at(-1);
     assert.ok(
       receivedPage,
-      JSON.stringify({ calls, content: reply.content, tools: reply.toolResults }).slice(0, 700),
+      JSON.stringify({
+        calls,
+        content: reply.content,
+        output: reply.toolResults?.[0]?.output?.text?.slice(-650),
+      }),
     );
     assert.ok(completed, lastResult.slice(0, 1000));
     assert.match(reply.content, /Verified page content/);

@@ -244,6 +244,65 @@ export default function pageAction(input, nonce) {
     scrollY,
     documentHeight: document.documentElement.scrollHeight,
   };
+  function uniqueSelectors(el) {
+    const parts = [];
+    const tag = globalThis.CSS.escape(el.localName);
+    if (el.id) parts.push('#' + globalThis.CSS.escape(el.id));
+    for (const attribute of [
+      'data-testid',
+      'data-test',
+      'aria-label',
+      'name',
+      'title',
+      'placeholder',
+    ]) {
+      const value = el.getAttribute(attribute);
+      if (!value || value.length > 100) continue;
+      parts.push(tag + '[' + attribute + '=' + globalThis.CSS.escape(value) + ']');
+    }
+    const selectors = [];
+    for (const selector of parts) {
+      if (selector.length > 500) continue;
+      let found = false,
+        duplicate = false;
+      for (const node of query(selector)) {
+        if (node !== el) {
+          duplicate = true;
+          break;
+        }
+        found = true;
+      }
+      if (found && !duplicate) selectors.push(selector);
+      if (selectors.length === 2) break;
+    }
+    return selectors;
+  }
+  function ancestors(el) {
+    const result = [];
+    let node = el;
+    for (let depth = 0; node && depth < 60 && result.length < 5; depth++) {
+      node =
+        node.parentElement ??
+        node.getRootNode().host ??
+        node.ownerDocument.defaultView?.frameElement;
+      if (
+        !node ||
+        !node.matches(
+          'article,main,form,dialog,nav,header,footer,fieldset,section,li,tr,table,iframe,[role]',
+        )
+      )
+        continue;
+      const label = node.querySelector(':scope > :is(legend,caption,h1,h2,h3,h4,h5,h6)');
+      const name = compact(
+        node.getAttribute('aria-label') ||
+          node.title ||
+          label?.innerText ||
+          (node.matches('li,tr') ? rendered(node) : ''),
+      );
+      result.push({ ref: reference(node), role: semanticRole(node), name });
+    }
+    return result;
+  }
   function elementInfo(el) {
     const rect = position(el);
     const shown = visible(el);
@@ -290,6 +349,57 @@ export default function pageAction(input, nonce) {
     }
     const end = input.offset + result.length;
     return { viewport, [key]: result, total, nextOffset: end < total ? end : null };
+  }
+  if (input.action === 'region') {
+    const node = target();
+    if (!visible(node)) throw Error('Target is not visible.');
+    const bounds = position(node);
+    if (
+      bounds.right <= 0 ||
+      bounds.bottom <= 0 ||
+      bounds.left >= innerWidth ||
+      bounds.top >= innerHeight
+    )
+      throw Error('Target outside viewport. Scroll into view before capturing.');
+    return { ref: reference(node), viewport, bounds };
+  }
+  if (input.action === 'context') {
+    const node = target();
+    if (!visible(node)) throw Error('Target is hidden.');
+    const data = elementInfo(node);
+    const ids = (node.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    const descriptions = ids
+      .slice(0, 4)
+      .map((id) => compact(rendered(node.getRootNode().getElementById(id))))
+      .filter(Boolean);
+    const icons = [];
+    for (const icon of node.querySelectorAll('svg,img,[role=img]')) {
+      if (icons.length >= 5) break;
+      const hint = compact(
+        icon.getAttribute('aria-label') ||
+          icon.getAttribute('alt') ||
+          icon.querySelector('title')?.textContent ||
+          icon.getAttribute('data-icon'),
+      );
+      if (hint) icons.push(hint);
+    }
+    const siblings = [];
+    for (const sibling of [node.previousElementSibling, node.nextElementSibling]) {
+      if (!sibling || !visible(sibling) || sensitive(sibling)) continue;
+      siblings.push({
+        ref: reference(sibling),
+        role: semanticRole(sibling),
+        name: describe(sibling).name,
+      });
+    }
+    return {
+      target: data,
+      selectors: sensitive(node) ? [] : uniqueSelectors(node),
+      ancestors: ancestors(node),
+      descriptions,
+      icons,
+      siblings,
+    };
   }
   if (input.action === 'dialogs') {
     const dialogs = [];

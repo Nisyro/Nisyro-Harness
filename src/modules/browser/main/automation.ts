@@ -102,14 +102,57 @@ export async function capture(tab: Pick<Tab, 'contents'>) {
   throw new Error('Page has no visible pixels. Show the browser tab, then retry.');
 }
 
-export async function screenshot(tab: Pick<Tab, 'contents'>) {
-  const image = await capture(tab);
+const region = z.object({
+  ref: z.string(),
+  viewport: z.object({
+    width: z.number().positive(),
+    height: z.number().positive(),
+    scrollX: z.number(),
+    scrollY: z.number(),
+  }),
+  bounds: z.object({ left: z.number(), right: z.number(), top: z.number(), bottom: z.number() }),
+});
+export async function screenshot(
+  tab: Pick<Tab, 'contents'>,
+  input?: { ref?: string; selector?: string; padding?: number },
+) {
+  let target =
+    input?.ref || input?.selector
+      ? region.parse(await page(tab, { ...input, action: 'region' }))
+      : undefined;
+  let image = await capture(tab);
+  let clip;
+  if (target) {
+    for (let attempt = 0; ; attempt++) {
+      const after = region.parse(await page(tab, { ref: target.ref, action: 'region' }));
+      if (JSON.stringify(target) === JSON.stringify(after)) break;
+      if (attempt >= 3)
+        throw new Error('Target moved during capture. Wait for the page to stabilize.');
+      target = after;
+      image = await capture(tab);
+    }
+    const { bounds, viewport } = target;
+    const padding = input?.padding ?? 8;
+    const left = Math.max(0, bounds.left - padding);
+    const top = Math.max(0, bounds.top - padding);
+    const right = Math.min(viewport.width, bounds.right + padding);
+    const bottom = Math.min(viewport.height, bounds.bottom + padding);
+    const size = image.getSize();
+    const x = Math.floor((left * size.width) / viewport.width);
+    const y = Math.floor((top * size.height) / viewport.height);
+    const width = Math.ceil((right * size.width) / viewport.width) - x;
+    const height = Math.ceil((bottom * size.height) / viewport.height) - y;
+    if (width < 1 || height < 1) throw new Error('Empty screenshot region.');
+    image = image.crop({ x, y, width, height });
+    clip = { ref: target.ref, left, top, width: right - left, height: bottom - top, viewport };
+  }
   const { width, height } = image.getSize();
   const frame =
     Math.max(width, height) > 1800
       ? image.resize(width >= height ? { width: 1800 } : { height: 1800 })
       : image;
   return {
+    ...(clip ? { clip } : {}),
     pageImages: 1,
     images: [{ page: 1, dataUrl: 'data:image/jpeg;base64,' + frame.toJPEG(82).toString('base64') }],
     pixels: frame.getSize(),
