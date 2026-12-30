@@ -926,24 +926,92 @@ export default function pageAction(input, nonce) {
       nextOffset: input.offset + rows.length < matches.length ? input.offset + rows.length : null,
     };
   }
-  if (input.action === 'scroll') {
-    const root = input.ref || input.selector ? target() : window;
-    const element = root === window ? document.scrollingElement : root;
-    if (!element) throw Error('No scrollable document.');
-    const before = { x: element.scrollLeft, y: element.scrollTop };
-    root.scrollBy({ top: input.dy, left: input.dx, behavior: 'instant' });
-    const x = element.scrollLeft,
-      y = element.scrollTop;
-    const maxY = Math.max(0, element.scrollHeight - element.clientHeight);
+  if (input.action === 'scroll' || input.action === 'scrollContext') {
+    const node = input.ref || input.selector ? target() : document.scrollingElement;
+    if (!node) throw Error('No scrollable document.');
+    const doc = node.ownerDocument;
+    const viewport = doc.scrollingElement;
+    function geometry(element) {
+      const style = getComputedStyle(element);
+      const rangeX = Math.max(0, element.scrollWidth - element.clientWidth);
+      const rangeY = Math.max(0, element.scrollHeight - element.clientHeight);
+      const enabled = (value) =>
+        element === viewport
+          ? !['hidden', 'clip'].includes(value)
+          : ['scroll', 'auto', 'overlay'].includes(value);
+      const horizontal = enabled(style.overflowX) && rangeX > 0;
+      const vertical = enabled(style.overflowY) && rangeY > 0;
+      const rtl = style.direction === 'rtl';
+      const minX = rtl ? -rangeX : 0;
+      const maxX = rtl ? 0 : rangeX;
+      const reversed = style.display.includes('flex') && style.flexDirection === 'column-reverse';
+      const minY = reversed ? -rangeY : 0;
+      const maxY = reversed ? 0 : rangeY;
+      const x = element.scrollLeft,
+        y = element.scrollTop;
+      return {
+        containerRef: reference(element),
+        document: element === viewport,
+        horizontal,
+        vertical,
+        rtl,
+        x,
+        y,
+        minX,
+        minY,
+        maxX,
+        maxY,
+        atLeft: x <= minX + 0.5,
+        atRight: x >= maxX - 0.5,
+        atTop: y <= minY + 0.5,
+        atBottom: y >= maxY - 0.5,
+        remainingX: Math.max(0, maxX - x),
+        remainingY: Math.max(0, maxY - y),
+        width: element.clientWidth,
+        height: element.clientHeight,
+      };
+    }
+    const ancestors = [];
+    if (input.action === 'scrollContext' || input.nearest) {
+      for (let item = node, depth = 0; item && depth < 128; depth++) {
+        const info = geometry(item);
+        if (info.horizontal || info.vertical || info.document) ancestors.push({ item, info });
+        if (item === viewport) break;
+        item = item.assignedSlot ?? item.parentElement ?? item.getRootNode().host;
+      }
+    }
+    if (input.action === 'scrollContext')
+      return { targetRef: reference(node), containers: ancestors.map((entry) => entry.info) };
+    const element = input.nearest
+      ? ancestors.find(({ info }) => (!input.dx || info.horizontal) && (!input.dy || info.vertical))
+          ?.item
+      : node;
+    if (!element)
+      throw Error('No scrollable ancestor for the requested axes. Inspect browser_scroll_context.');
+    const before = geometry(element);
+    const left = before.horizontal ? input.dx : 0;
+    const top = before.vertical ? input.dy : 0;
+    if (left || top) element.scrollBy({ top, left, behavior: 'instant' });
+    const after = geometry(element);
+    const deltaX = after.x - before.x,
+      deltaY = after.y - before.y;
+    const outcome = (amount, available, delta, start, end) =>
+      !amount
+        ? 'idle'
+        : !available
+          ? 'not-scrollable'
+          : delta
+            ? 'moved'
+            : (amount < 0 ? start : end)
+              ? 'boundary'
+              : 'blocked';
     return {
-      x,
-      y,
-      deltaX: x - before.x,
-      deltaY: y - before.y,
-      atTop: y <= 1,
-      atBottom: y >= maxY - 1,
-      maxY,
-      remainingY: Math.max(0, maxY - y),
+      ...after,
+      deltaX,
+      deltaY,
+      moved: !!(deltaX || deltaY),
+      resultX: outcome(input.dx, before.horizontal, deltaX, after.atLeft, after.atRight),
+      resultY: outcome(input.dy, before.vertical, deltaY, after.atTop, after.atBottom),
     };
   }
   function ensureOrdinaryField(element) {

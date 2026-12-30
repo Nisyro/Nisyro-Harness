@@ -379,6 +379,7 @@ app
         const recycle=document.querySelector('#recycle');
         const refresh=()=>{const n=Math.floor(recycle.scrollTop/30);recycle.firstChild.innerHTML='<div style="position:absolute;top:'+n*30+'px">'+Array.from({length:Math.min(5,20-n)},(_,k)=>row(n+k)).join('')+'</div>'};
         refresh();recycle.onscroll=refresh;
+        document.body.insertAdjacentHTML('beforeend','<div id="outer" style="height:70px;overflow:auto"><div id="strip" dir="rtl" style="width:180px;overflow:auto"><div style="width:580px"><b id="cell">First</b></div></div><div style="height:200px"></div></div>');
         </script>`);
         return;
       }
@@ -1110,6 +1111,62 @@ app
         bounds: { x: 0, y: 0, width: 720, height: 500 },
       });
       await runBrowser('browser_wait', { ...listPage, selector: '#recycle article' });
+      {
+        const context = z.object({
+          revision: z.number(),
+          containers: z.array(
+            z.object({
+              containerRef: z.string(),
+              horizontal: z.boolean(),
+              vertical: z.boolean(),
+              minX: z.number(),
+              x: z.number(),
+              y: z.number(),
+            }),
+          ),
+        });
+        const inspect = async () =>
+          context.parse(
+            await runBrowser('browser_scroll_context', { ...listPage, selector: '#cell' }),
+          );
+        const initial = await inspect();
+        assert.equal(initial.containers[0]?.minX, -400);
+        assert.equal(initial.containers[1]?.vertical, true);
+        const request = {
+          ...listPage,
+          revision: initial.revision,
+          selector: '#cell',
+          dx: -800,
+          dy: 0,
+        };
+        const direct = await runBrowser('browser_scroll', request);
+        z.object({ moved: z.literal(false), resultX: z.literal('not-scrollable') }).parse(direct);
+        const slide = await runBrowser('browser_scroll', { ...request, nearest: true });
+        z.object({
+          moved: z.literal(true),
+          deltaX: z.literal(-400),
+          atLeft: z.literal(true),
+          resultX: z.literal('moved'),
+          resultY: z.literal('idle'),
+        }).parse(slide);
+        const edge = await runBrowser('browser_scroll', { ...request, nearest: true });
+        z.object({ moved: z.literal(false), resultX: z.literal('boundary') }).parse(edge);
+        assert.equal((await inspect()).containers[1]?.y, 0);
+        const move = await runBrowser('browser_program', {
+          ...listPage,
+          revision: initial.revision,
+          steps: [{ action: 'scroll', target: { selector: '#cell' }, nearest: true, dy: 42 }],
+        });
+        z.object({ ok: z.literal(true) }).parse(move);
+        assert.equal((await inspect()).containers[1]?.y, 42);
+        const back = await runBrowser('browser_scroll', {
+          ...listPage,
+          ref: initial.containers[0]?.containerRef,
+          dx: 400,
+          dy: 0,
+        });
+        z.object({ x: z.literal(0), atRight: z.literal(true) }).parse(back);
+      }
       const listScope = z
         .object({ tabId: z.uuid(), revision: z.number() })
         .parse(await runBrowser('browser_inspect', listPage));

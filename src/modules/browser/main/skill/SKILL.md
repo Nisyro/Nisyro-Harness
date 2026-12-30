@@ -348,3 +348,9 @@ return await tools.nisyro({
 ```
 
 Read each successful screenshot step's untrusted.label, page, pixels and optional clip. Page numbers start at one within each result, including after a checkpoint. A final observation comes last. A failed step can still return earlier images. Check ok and complete before drawing conclusions. If images were omitted, use text, form or rows for evidence and report the visual limitation. Never replay an input just to recreate a screenshot.
+
+## Nested and horizontal scrolling
+
+Use browser_scroll_context with the ref of a list item or cell to inspect scrollable ancestors in order. Call browser_scroll with a containerRef as ref, or set nearest to true with a child ref. A scroll step in browser_program also accepts nearest. A boundary never transfers movement to an outer pane. Explicitly choose an outer container if needed. For horizontal scrolling set dy to zero. Check minX and maxX. Right-to-left lists can start at zero and extend toward negative x. A reverse column can use negative y.
+
+Read resultX and resultY separately. A boundary means no further movement in that direction. A not-scrollable result means the selected element has no usable range on that axis. For blocked movement inspect the layout again. Check moved and actual deltas before repeating. Wait for new rows on lazy lists.

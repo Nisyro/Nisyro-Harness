@@ -305,6 +305,28 @@ const programTarget = z.union([
   z.strictObject({ ref }),
   z.strictObject({ selector, ...scopedTarget }),
 ]);
+const axisResult = z.enum(['idle', 'not-scrollable', 'moved', 'boundary', 'blocked']);
+const scrollPosition = z.object({
+  containerRef: ref,
+  document: z.boolean(),
+  horizontal: z.boolean(),
+  vertical: z.boolean(),
+  rtl: z.boolean(),
+  x: z.number(),
+  y: z.number(),
+  minX: z.number(),
+  minY: z.number(),
+  maxX: z.number(),
+  maxY: z.number(),
+  atLeft: z.boolean(),
+  atRight: z.boolean(),
+  atTop: z.boolean(),
+  atBottom: z.boolean(),
+  remainingX: z.number(),
+  remainingY: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
 const programStep = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('screenshot'),
@@ -316,6 +338,7 @@ const programStep = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('require'), condition: pageTest, when }),
   z.strictObject({
     action: z.literal('scroll'),
+    nearest: z.boolean().optional(),
     target: programTarget.optional(),
     dx: z.number().min(-10000).max(10000).default(0),
     dy: z.number().min(-10000).max(10000).default(600),
@@ -1180,38 +1203,59 @@ export const browserDomain = {
       }),
       (input, ctx) => waitFor(ctx.tab(input.tabId), input, ctx.signal),
     ),
+    browser_scroll_context: command(
+      'read',
+      'List scrollable ancestors of an inspected ref or unique selector, innermost first. Returns containerRef, horizontal and vertical ranges, direction and boundaries without moving the page.',
+      z
+        .strictObject({ ...versioned, ...target })
+        .refine(
+          (input) => Boolean(input.ref) !== Boolean(input.selector),
+          'Provide one ref or selector.',
+        ),
+      async (input, ctx) => {
+        const tab = checkedTab(ctx, input);
+        const revision = tab.revision;
+        const result = z
+          .object({ targetRef: ref, containers: z.array(scrollPosition) })
+          .parse(await page(tab, { ...input, action: 'scrollContext' }));
+        if (tab.revision !== revision || ctx.owner.tabs.get(tab.id) !== tab)
+          throw new Error('Page changed. Inspect again.');
+        return { tabId: tab.id, revision, ...result };
+      },
+    ),
     browser_scroll: command(
       'write',
-      'Scroll a visible page or container by CSS pixels. Returns actual deltaX, deltaY, atTop, atBottom, maxY and remainingY.',
+      'Scroll a visible page or container by CSS pixels. Use nearest to scroll the closest scrollable ancestor of a child, without chaining at boundaries. For horizontal only set dy:0. Returns moved, per-axis results, actual deltas, signed ranges and boundaries.',
       z.strictObject({
         ...guarded,
         ...target,
+        nearest: z.boolean().optional(),
         dx: z.number().min(-10000).max(10000).default(0),
         dy: z.number().min(-10000).max(10000).default(600),
       }),
       async ({ observe, ...input }, ctx) => {
         const tab = checkedTab(ctx, input);
         const visible = visibleTab(ctx, tab.id);
+        const revision = tab.revision;
+        guard(ctx, tab, revision);
         const finish = track(ctx, tab, 'scroll');
-        const position = z
-          .object({
-            x: z.number(),
-            y: z.number(),
-            deltaX: z.number(),
-            deltaY: z.number(),
-            maxY: z.number(),
-            atTop: z.boolean(),
-            atBottom: z.boolean(),
-            remainingY: z.number(),
-          })
-          .parse(
-            await page(visible, { ...input, action: 'scroll' }).catch((error: unknown) => {
-              finish('failed');
-              throw error;
-            }),
-          );
-        finish('ok');
-        return { ...position, ...(await observed(tab, observe, ctx)) };
+        try {
+          const position = scrollPosition
+            .extend({
+              deltaX: z.number(),
+              deltaY: z.number(),
+              moved: z.boolean(),
+              resultX: axisResult,
+              resultY: axisResult,
+            })
+            .parse(await page(visible, { ...input, action: 'scroll' }));
+          guard(ctx, tab, revision);
+          finish('ok');
+          return { tabId: tab.id, revision, ...position, ...(await observed(tab, observe, ctx)) };
+        } catch (error) {
+          finish('verify');
+          throw error;
+        }
       },
     ),
     browser_act: command(

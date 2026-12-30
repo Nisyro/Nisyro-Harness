@@ -144,6 +144,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'browser_compare',
           'browser_outline',
           'browser_export_pdf',
+          'browser_scroll_context',
           'browser_collect',
           'browser_paginate',
           'browser_answer_dialog',
