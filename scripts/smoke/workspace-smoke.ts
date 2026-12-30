@@ -303,7 +303,23 @@ app
     const invoke = (body: string) =>
       win.webContents.executeJavaScript(`(async () => { ${body} })()`);
     win.show();
+    const childSite = createServer((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(
+        `<input aria-label="Frame topic"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Update</button><output></output><input type="password" value="hidden-frame-value"><button onclick="location.href='/new'">Continue</button>`,
+      );
+    });
+    await new Promise<void>((resolve) => childSite.listen(0, resolve));
+    const childAddress = childSite.address();
+    assert.ok(childAddress && typeof childAddress === 'object');
     const site = createServer((request, response) => {
+      if (request.url === '/frame-test') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          `<title>Frame test</title><iframe width="600" height="200" title="Embedded form" src="http://localhost:${childAddress.port}/frame"></iframe><button id="cover" onclick="document.querySelector('aside').hidden=false">Cover</button><aside hidden style="position:fixed;inset:0;background:white"></aside>`,
+        );
+        return;
+      }
       if (request.url?.startsWith('/saved-result')) {
         response.writeHead(201, { 'Content-Type': 'text/plain' });
         response.end('Saved asynchronously');
@@ -843,12 +859,105 @@ app
         ['changed', 'ok', 'missing'],
       );
       assert.equal(listing.parse(await runBrowser('browser_tabs')).active, openedTabs.active);
+      const embedded = z
+        .object({ tabId: z.uuid() })
+        .parse(await runBrowser('browser_open', { url: new URL('/frame-test', url).href }));
+      await runBrowser('browser_wait', { ...embedded, selector: 'iframe' });
+      await browserModule.ipc!.call('placement', {
+        id: embedded.tabId,
+        lease: randomUUID(),
+        bounds: { x: 0, y: 0, width: 720, height: 500 },
+      });
+      const frameScope = z
+        .object({ tabId: z.uuid(), revision: z.number() })
+        .parse(await runBrowser('browser_inspect', embedded));
+      const listChildren = async () =>
+        z
+          .object({
+            untrusted: z.object({
+              frames: z.array(
+                z.object({ frameId: z.string(), title: z.string(), origin: z.string() }),
+              ),
+            }),
+          })
+          .parse(await runBrowser('browser_frame_read', { ...frameScope, action: 'list' }))
+          .untrusted.frames;
+      const child = (await listChildren())[0];
+      assert.ok(child);
+      assert.equal(child.title, 'Embedded form');
+      assert.equal(child.origin, 'http://localhost:' + childAddress.port);
+      const childScope = { ...frameScope, frameId: child.frameId };
+      const controls = z
+        .object({
+          untrusted: z.object({
+            elements: z.array(z.object({ name: z.string(), ref: z.string(), role: z.string() })),
+          }),
+        })
+        .parse(await runBrowser('browser_frame_read', { ...childScope, action: 'inspect' }))
+        .untrusted.elements;
+      const embeddedField = controls.find((item) => item.name === 'Frame topic');
+      const updateButton = controls.find((item) => item.name === 'Update');
+      const nextButton = controls.find((item) => item.name === 'Continue');
+      assert.ok(embeddedField && updateButton && nextButton);
+      await runBrowser('browser_frame_act', {
+        ...childScope,
+        action: 'fill',
+        ref: embeddedField.ref,
+        text: 'Frame value',
+      });
+      const formData = JSON.stringify(
+        await runBrowser('browser_frame_read', { ...childScope, action: 'form' }),
+      );
+      assert.match(formData, /Frame value/);
+      assert.doesNotMatch(formData, /hidden-frame-value/);
+      await runBrowser('browser_frame_act', {
+        ...childScope,
+        action: 'click',
+        ref: updateButton.ref,
+      });
+      assert.match(
+        JSON.stringify(
+          await runBrowser('browser_frame_read', {
+            ...childScope,
+            action: 'text',
+            selector: 'output',
+          }),
+        ),
+        /Frame value/,
+      );
+      await runBrowser('browser_frame_act', {
+        ...childScope,
+        action: 'click',
+        ref: nextButton.ref,
+      });
+      let replacement;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        replacement = (await listChildren())[0];
+        if (replacement && replacement.frameId !== child.frameId) break;
+      }
+      assert.ok(replacement && replacement.frameId !== child.frameId);
+      await assert.rejects(
+        runBrowser('browser_frame_act', { ...childScope, action: 'click', ref: updateButton.ref }),
+        /Frame changed/,
+      );
+      await runBrowser('browser_act', { ...frameScope, action: 'click', selector: '#cover' });
+      await assert.rejects(
+        runBrowser('browser_frame_read', {
+          ...frameScope,
+          frameId: replacement.frameId,
+          action: 'inspect',
+        }),
+        /obscured/,
+      );
+      await runBrowser('browser_tab', { ...embedded, action: 'close' });
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);
       await assert.rejects(executeDomainCommand('browser_text', opened, undefined, otherSession));
     } finally {
       await browserModule.ipc!.call('clear', undefined);
+      childSite.close();
       site.close();
       win.hide();
     }

@@ -212,3 +212,7 @@ return await tools.nisyro({
 ```
 
 If a page is still loading, wait for it by tabId and read browser_tabs again. If a source changed, discard its old revision and check that the destination is still relevant before comparing again. For changing lists, use browser_rows on each tab and join by a unique user-relevant identifier inside run_code.
+
+## Cross-origin embedded pages
+
+Use browser_frames first. When an embedded document is marked inaccessible, use browser_frame_read with action list, tabId and revision for the visible active tab. Check the returned origin and title against the user's intended destination. With the returned frameId, call browser_frame_read with inspect, form or text. The controls, positions and refs are scoped to that frame. Use browser_frame_act with the same tabId, revision, frameId and an inspected ref for click, hover or fill. Confirm results by reading the frame again. A frame navigation invalidates its handle even if the surrounding page did not change. List again and inspect the destination. Never send passwords, verification codes or payment details. Leave hidden, transformed, nested cross-origin or ambiguous frames to the user. Only direct HTTP(S) child frames are supported.

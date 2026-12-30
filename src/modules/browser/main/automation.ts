@@ -6,7 +6,7 @@ import type { Tab } from './tab';
 import pageWorld from './page-world.js?raw';
 
 const point = z.object({ x: z.number(), y: z.number() });
-export async function page(tab: Pick<Tab, 'contents'>, request: object) {
+export function pageCode(request: object) {
   const nonce = randomUUID().slice(0, 12);
   const code =
     '(() => {try {return {ok:true, value:(' +
@@ -16,12 +16,19 @@ export async function page(tab: Pick<Tab, 'contents'>, request: object) {
     ',' +
     JSON.stringify(nonce) +
     ')}} catch (error) {return {ok:false,message:String(error.message).slice(0,500)}}})()';
+  return code;
+}
+export async function page(tab: Pick<Tab, 'contents'>, request: object) {
+  const code = pageCode(request);
+  return pageResult(await tab.contents.executeJavaScriptInIsolatedWorld(1001, [{ code }]));
+}
+export function pageResult(raw: unknown) {
   const result = z
     .discriminatedUnion('ok', [
       z.object({ ok: z.literal(true), value: z.unknown() }),
       z.object({ ok: z.literal(false), message: z.string() }),
     ])
-    .parse(await tab.contents.executeJavaScriptInIsolatedWorld(1001, [{ code }]));
+    .parse(raw);
   if (!result.ok) throw new Error(result.message);
   return result.value;
 }

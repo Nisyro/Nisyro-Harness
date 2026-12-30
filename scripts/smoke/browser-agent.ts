@@ -78,6 +78,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'Topic',
           'browser_program',
           'browser_frames',
+          'browser_frame_read',
+          'browser_frame_act',
           'browser_program_status',
           'browser_probe',
           'browser_compare',
