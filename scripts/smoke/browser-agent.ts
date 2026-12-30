@@ -65,7 +65,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
   const call = `const call = async(command,input={})=>{const result=await tools.nisyro({command,input});if(result.isError)throw new Error(JSON.stringify(result.error));return result.data};`;
   const setup = `${call} const {active,tabs}=await call('browser_tabs');const {revision}=tabs.find(t=>t.tabId===active);const plan={...${plan},tabId:active,revision};`;
   const turns = [
-    `${call} const help=[];let offset=0;do{const batch=await call('help',{domain:'browser',view:'summary',offset});help.push(batch);offset=batch.nextOffset}while(offset!=null&&help.length<10);const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');const target=await call('browser_context',{selector:'label + button'});const shot=await call('browser_screenshot',{ref:target.untrusted.target.ref,padding:0});const second=await call('browser_screenshot',{selector:'#name',padding:0});return {opened,form,help,verifiedCrop:shot.clip?.ref===target.untrusted.target.ref && shot.pixels.width>0 && second.clip?.width>shot.clip.width && !shot.images && !second.images?'region verified':'missing crop'}`,
+    `${call} const help=[];let offset=0;do{const batch=await call('help',{domain:'browser',view:'summary',offset});help.push(batch);offset=batch.nextOffset}while(offset!=null&&help.length<10);const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const outline=await call('browser_outline',{limit:20});if(!outline.untrusted.tree.some(item=>item.role==='heading'&&item.name==='Project notes'))return outline;const form=await call('browser_form');const target=await call('browser_context',{selector:'label + button'});const shot=await call('browser_screenshot',{ref:target.untrusted.target.ref,padding:0});const second=await call('browser_screenshot',{selector:'#name',padding:0});return {opened,form,help,verifiedCrop:shot.clip?.ref===target.untrusted.target.ref && shot.pixels.width>0 && second.clip?.width>shot.clip.width && !shot.images && !second.images?'region verified':'missing crop'}`,
     setup +
       `const probe=await call('browser_probe',{tabId:plan.tabId,revision:plan.revision,tests:[{role:'textbox',name:'Topic',count:1}]});if(!probe.untrusted.tests[0].matched)return probe;return await call('browser_program',{...plan,stepBudget:1})`,
     setup +
@@ -121,6 +121,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'browser_program_status',
           'browser_probe',
           'browser_compare',
+          'browser_outline',
           'browser_collect',
           'browser_answer_dialog',
           'browser_history',

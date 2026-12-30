@@ -542,6 +542,105 @@ export default function pageAction(input, nonce) {
       truncated: events.length > input.limit,
     };
   }
+  if (input.action === 'outline') {
+    const groupSelector =
+      'main,nav,form,fieldset,section,article,aside,header,footer,dialog,table,thead,tbody,tr,li,ul,ol,details,iframe,[role=dialog],[role=alertdialog],[role=region],[role=group],[role=toolbar],[role=navigation],[role=main],[role=treeitem],[role=row],[role=listitem],[role=menu],[role=tablist]';
+    const explicitRoot = input.within ? resolveRef(input.within) : undefined;
+    const tree = [];
+    const groups = new Map();
+    const parentOf = (element) =>
+      element.parentElement ??
+      element.getRootNode().host ??
+      element.ownerDocument.defaultView?.frameElement;
+    const pathTo = (element) => {
+      const path = [];
+      for (let parent = parentOf(element); parent && path.length < 12; parent = parentOf(parent)) {
+        if (parent.matches(groupSelector) || parent === explicitRoot) path.unshift(parent);
+        if (parent === explicitRoot) break;
+      }
+      return path;
+    };
+    const groupName = (element) => {
+      const label = element.getAttribute('aria-labelledby');
+      const labelled = label
+        ?.split(/\s+/)
+        .slice(0, 5)
+        .map((id) => compact(rendered(element.getRootNode().getElementById(id))))
+        .filter(Boolean)
+        .join(' ');
+      const heading = element.querySelector(
+        ':scope > :is(legend,summary,caption,h1,h2,h3,h4,h5,h6,[role=heading])',
+      );
+      const row = element.matches('tr,li,[role=row],[role=listitem]') ? rendered(element) : '';
+      return compact(
+        element.getAttribute('aria-label') || labelled || rendered(heading) || element.title || row,
+      );
+    };
+    let visited = 0;
+    let emitted = 0;
+    let size = 0;
+    let more = false;
+    const candidates = findSemantic({ within: input.within, inViewport: input.inViewport });
+    for (const element of candidates) {
+      if (
+        element.matches(groupSelector) &&
+        !element.matches(
+          'button,a,input,select,textarea,[tabindex],[onclick],[contenteditable=true]',
+        )
+      )
+        continue;
+      if (visited++ < input.offset) continue;
+      if (emitted >= input.limit) {
+        more = true;
+        break;
+      }
+      const info = describe(element);
+      const item = {
+        ref: reference(element),
+        role: info.role,
+        name: info.sensitive ? '' : info.name,
+        disabled: info.disabled,
+        required: info.required,
+        checked: info.checked,
+        invalid: info.invalid,
+        expanded: info.expanded,
+        selected: info.selected,
+        sensitive: info.sensitive,
+        focused: info.focused,
+        offscreen: info.offscreen,
+      };
+      const path = pathTo(element);
+      const additions = path
+        .filter((parent) => !groups.has(parent))
+        .map((parent) => [
+          parent,
+          {
+            ref: reference(parent),
+            role: semanticRole(parent),
+            name: groupName(parent),
+            children: [],
+          },
+        ]);
+      const bytes =
+        JSON.stringify(item).length +
+        additions.reduce((total, pair) => total + JSON.stringify(pair[1]).length, 0);
+      if (emitted && size + bytes > 20000) {
+        more = true;
+        break;
+      }
+      size += bytes;
+      for (const [parent, node] of additions) groups.set(parent, node);
+      let children = tree;
+      for (const parent of path) {
+        const branch = groups.get(parent);
+        if (!children.includes(branch)) children.push(branch);
+        children = branch.children;
+      }
+      children.push(item);
+      emitted++;
+    }
+    return { tree, controls: emitted, viewport, nextOffset: more ? input.offset + emitted : null };
+  }
   if (input.action === 'inspect') {
     const elements = [];
     let count = 0;

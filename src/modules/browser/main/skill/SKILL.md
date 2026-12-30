@@ -248,3 +248,21 @@ Read the stop reason and untrusted.rows. end-observed means the bottom stayed qu
 ## Full-document visual checks
 
 Call browser_screenshot with fullPage true and the inspected tabId and revision to capture the rendered document without scrolling the user's viewport. Omit ref, selector and padding. Inspect documentBounds, viewport and pixels to distinguish document coordinates from viewport coordinates. The image can be downscaled. Check the current viewport and locate the actual control before interacting. Avoid capturing private or sensitive content. An image does not include unloaded items in virtual lists or contents hidden inside a scrolling pane. Use browser_collect for those lists. For very large or shifting documents, capture smaller stable regions instead.
+
+## Reading page structure
+
+When controls repeat, start with browser_outline. It returns the visible controls and headings nested under their enclosing regions, dialogs, lists, rows and forms. Inspect untrusted.tree and its children. Use nextOffset to continue with identical filters. Parent groups can span multiple batches. Match them by ref in the same tab and revision. Follow a group ref with browser_outline or browser_locate using within. Empty regions and ordinary body paragraphs may be absent. Use browser_text for prose. Use browser_form only when actual field values are needed.
+
+```js
+const outline = await tools.nisyro({ command: 'browser_outline', input: { limit: 50 } });
+if (outline.isError || outline.truncation?.truncated) return outline;
+const { tabId, revision, untrusted } = outline.data;
+const nodes = untrusted.tree.slice();
+for (const item of nodes) if (item.children) nodes.push(...item.children);
+const groups = nodes.filter((item) => item.role === 'form' && item.name === 'Shipping');
+if (groups.length !== 1 || untrusted.nextOffset !== null) return outline.data;
+return await tools.nisyro({
+  command: 'browser_locate',
+  input: { tabId, revision, within: groups[0].ref, role: 'button', name: 'Edit' },
+});
+```

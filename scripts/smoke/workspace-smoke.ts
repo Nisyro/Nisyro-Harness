@@ -327,6 +327,13 @@ app
         );
         return;
       }
+      if (request.url === '/outline-test') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          `<main><h1>Addresses</h1><form aria-label="Shipping"><button type="button" onclick="document.querySelector('output').textContent='Shipping edited'">Edit</button><input type="password" value="private-outline-fixture"></form><form aria-label="Billing"><button type="button" onclick="document.querySelector('output').textContent='Billing edited'">Edit</button></form><section hidden><button>Hidden control</button></section><output></output></main>`,
+        );
+        return;
+      }
       if (request.url === '/scroll-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<style>section{height:120px;overflow:auto;position:relative}article{height:30px}</style><section id="lazy"></section><section id="recycle"><div style="height:600px"></div></section><script>
@@ -1146,6 +1153,76 @@ app
         );
         await runBrowser('browser_tab', { ...capturePage, action: 'close' });
       }
+      const outlinePage = z
+        .object({ tabId: z.uuid() })
+        .parse(await runBrowser('browser_open', { url: new URL('/outline-test', url).href }));
+      await browserModule.ipc!.call('placement', {
+        id: outlinePage.tabId,
+        lease: randomUUID(),
+        bounds: { x: 0, y: 0, width: 720, height: 500 },
+      });
+      await runBrowser('browser_wait', { ...outlinePage, text: 'Addresses' });
+      const outlineNode = z.object({ role: z.string(), ref: z.string(), name: z.string() });
+      const outlineTree = z.object({
+        revision: z.number(),
+        untrusted: z.object({
+          tree: z.array(
+            outlineNode.extend({
+              children: z.array(outlineNode.extend({ children: z.array(outlineNode).optional() })),
+            }),
+          ),
+          nextOffset: z.number().nullable(),
+        }),
+      });
+      const treeResult = await runBrowser('browser_outline', { ...outlinePage, limit: 3 });
+      assert.doesNotMatch(JSON.stringify(treeResult), /private-outline-fixture|Hidden control/);
+      const top = outlineTree.parse(treeResult);
+      assert.equal(top.untrusted.nextOffset, 3);
+      const section = top.untrusted.tree[0];
+      assert.ok(section);
+      const shipping = section.children.find((item) => item.name === 'Shipping');
+      assert.ok(shipping);
+      assert.equal(shipping.role, 'form');
+      assert.equal(shipping.children?.[0]?.name, 'Edit');
+      const more = outlineTree.parse(
+        await runBrowser('browser_outline', {
+          ...outlinePage,
+          revision: top.revision,
+          offset: top.untrusted.nextOffset,
+          limit: 3,
+        }),
+      );
+      assert.equal(more.untrusted.tree[0]?.ref, section.ref);
+      assert.ok(more.untrusted.tree[0]?.children.some((item) => item.name === 'Billing'));
+      const scopedTree = await runBrowser('browser_outline', {
+        ...outlinePage,
+        within: shipping.ref,
+      });
+      assert.doesNotMatch(JSON.stringify(scopedTree), /Billing|private-outline-fixture/);
+      const editShipping = located.parse(
+        await runBrowser('browser_locate', {
+          ...outlinePage,
+          revision: top.revision,
+          within: shipping.ref,
+          role: 'button',
+          name: 'Edit',
+        }),
+      );
+      assert.equal(editShipping.untrusted.total, 1);
+      const editTarget = editShipping.untrusted.matches[0];
+      assert.ok(editTarget);
+      await runBrowser('browser_act', {
+        ...outlinePage,
+        revision: top.revision,
+        ref: editTarget.ref,
+        action: 'click',
+      });
+      await runBrowser('browser_wait', {
+        ...outlinePage,
+        selector: 'output',
+        text: 'Shipping edited',
+      });
+      await runBrowser('browser_tab', { ...outlinePage, action: 'close' });
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);
