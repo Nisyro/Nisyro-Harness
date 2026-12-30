@@ -42,6 +42,27 @@ describe('Browser command domain', () => {
     expect(tools.browser_open.effect).toBe('write');
     expect(tools.browser_act.effect).toBe('restrictedWrite');
   });
+  it('guards programs and file choices with a tab revision and restricted permissions', () => {
+    const scope = { tabId: crypto.randomUUID(), revision: 1 };
+    expect(tools.browser_program.effect).toBe('restrictedWrite');
+    expect(tools.browser_upload.effect).toBe('restrictedWrite');
+    expect(tools.browser_frames.effect).toBe('read');
+    const choose = { ...scope, ref: 'file' };
+    expect(
+      tools.browser_upload.schema.safeParse({ ...choose, paths: ['example.txt'] }).success,
+    ).toBe(false);
+    const step = { action: 'click', target: { role: 'button', name: 'Apply' } };
+    expect(tools.browser_program.schema.safeParse({ steps: [step] }).success).toBe(false);
+    expect(
+      tools.browser_program.schema.safeParse({ ...scope, steps: Array(26).fill(step) }).success,
+    ).toBe(false);
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...scope,
+        steps: [{ action: 'upload', ref: 'file' }],
+      }).success,
+    ).toBe(false);
+  });
   it('requires an owner, respects pauses and keeps sessions separate', async () => {
     await expect(tools.browser_tabs.execute({})).rejects.toThrow('chat session');
     await browser(session).act({ type: 'pause' });

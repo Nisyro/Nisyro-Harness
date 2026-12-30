@@ -31,6 +31,8 @@ export const messages: Record<string, string> = {
   'browser.invalid': '请输入有效的网页地址或搜索词。',
   'browser.missing': '找不到标签页，请重新打开。',
   'browser.limit': '最多可打开 20 个标签页，请先关闭一个。',
+  'browser.upload_to': '选择要发送给 {value0} 的文件',
+  'browser.attach': '添加文件',
   'browser.failure': '浏览器操作失败',
   'browser.failed': '无法加载此页面',
   'browser.retry': '重新加载',

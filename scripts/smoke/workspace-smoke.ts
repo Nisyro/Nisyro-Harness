@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, net } from 'electron';
+import { app, BrowserWindow, ipcMain, net, dialog } from 'electron';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { z } from 'zod';
@@ -310,9 +310,13 @@ app
       });
       response.end(`<title>Agent test</title><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
         <input aria-label="Name"><input type="password" value="fixture-password"><input type="checkbox" aria-label="Keep"><select><option>one</option><option>two</option></select>
-        <button onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
+        <button id="apply" onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
         <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
-        <a id="route" href="#details">Details</a>`);
+        <a id="route" href="#details">Details</a>
+        <input type="file" id="attachment" onchange="this.files[0].text().then(t=>document.querySelector('output').textContent=t)"><output></output>
+        <button id="ask" onclick="document.querySelector('dialog').showModal()">Review</button>
+        <dialog>Review notes<button onclick="this.closest('dialog').close()">Cancel</button></dialog>
+        <iframe title="Preview" srcdoc="<button>Inside</button>"></iframe>`);
     });
     await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
     try {
@@ -346,7 +350,7 @@ app
       await assert.rejects(
         runBrowser('browser_act', {
           action: 'click',
-          selector: 'body > button',
+          selector: '#apply',
           tabId: stamp.tabId,
           revision: stamp.revision + 1,
         }),
@@ -410,7 +414,7 @@ app
       }).parse(failedObservation);
       const applied = await runBrowser('browser_act', {
         action: 'click',
-        selector: 'body > button',
+        selector: '#apply',
         observe: { kind: 'text', selector: 'p', wait: { text: 'example-two' } },
       });
       z.object({
@@ -445,6 +449,109 @@ app
         1,
       );
       assert.equal(located.parse(await runBrowser('browser_locate', edits)).untrusted.total, 1);
+      const scope = { tabId: stamp.tabId, revision: stamp.revision };
+      const frame = z
+        .object({
+          untrusted: z.object({
+            frames: z.array(z.object({ ref: z.string(), accessible: z.literal(true) })),
+          }),
+        })
+        .parse(await runBrowser('browser_frames', scope)).untrusted.frames[0];
+      assert(frame);
+      const inside = located.parse(
+        await runBrowser('browser_locate', {
+          ...scope,
+          role: 'button',
+          name: 'Inside',
+          within: frame.ref,
+        }),
+      );
+      assert.equal(inside.untrusted.total, 1);
+      const steps = [
+        { action: 'fill', target: { role: 'textbox', name: 'Name' }, text: 'staged' },
+        { action: 'select', target: { selector: 'select' }, value: 'one' },
+        { action: 'click', target: { role: 'button', name: 'Apply' } },
+        { action: 'wait', condition: { text: 'staged-one' } },
+        { action: 'assert', target: { selector: 'p' }, contains: 'staged-one' },
+        { action: 'read', target: { selector: 'p' } },
+      ];
+      const programResult = await runBrowser('browser_program', { ...scope, steps });
+      assert.match(JSON.stringify(programResult), /staged-one/);
+      z.object({ ok: z.literal(true), trace: z.array(z.unknown()).length(6) }).parse(programResult);
+      const stopped = await runBrowser('browser_program', {
+        ...scope,
+        steps: [
+          { action: 'assert', target: { selector: 'p' }, contains: 'not available' },
+          { action: 'fill', target: { selector: 'input[aria-label]' }, text: 'wrong' },
+        ],
+      });
+      z.object({ ok: z.literal(false), stoppedAt: z.literal(0), remaining: z.literal(1) }).parse(
+        stopped,
+      );
+      const inputState = JSON.stringify(
+        await runBrowser('browser_form', { selector: 'input[aria-label=Name]' }),
+      );
+      assert.match(inputState, /staged/);
+      assert.doesNotMatch(inputState, /wrong/);
+      const history = await runBrowser('browser_history', { tabId: scope.tabId });
+      assert.match(JSON.stringify(history), /"status":"failed"/);
+      assert.doesNotMatch(JSON.stringify(history), /staged|example|fixture-password|not available/);
+      await runBrowser('browser_act', { action: 'click', selector: '#ask', ...scope });
+      const modal = z
+        .object({
+          untrusted: z.object({
+            dialogs: z.array(z.object({ ref: z.string(), text: z.string() })),
+          }),
+        })
+        .parse(await runBrowser('browser_dialogs', scope)).untrusted.dialogs[0];
+      assert(modal);
+      assert.match(modal.text, /Review notes/);
+      const cancel = located.parse(
+        await runBrowser('browser_locate', {
+          ...scope,
+          within: modal.ref,
+          role: 'button',
+          name: 'Cancel',
+        }),
+      ).untrusted.matches[0];
+      assert(cancel);
+      await runBrowser('browser_act', { action: 'click', ref: cancel.ref, ...scope });
+      await runBrowser('browser_wait', { selector: 'dialog', state: 'hidden' });
+      const pendingProgram = runBrowser('browser_program', {
+        ...scope,
+        steps: [
+          { action: 'wait', condition: { text: 'this text never appears', timeout: 5000 } },
+          { action: 'fill', target: { role: 'textbox', name: 'Name' }, text: 'unexpected edit' },
+        ],
+      });
+      const interrupted = assert.rejects(pendingProgram, /stopped|paused/);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await browserModule.ipc!.call('action', { scope: session, action: { type: 'pause' } });
+      await interrupted;
+      await browserModule.ipc!.call('action', { scope: session, action: { type: 'resume' } });
+      const lastAction = await runBrowser('browser_history', { tabId: scope.tabId, limit: 1 });
+      z.object({
+        actions: z.tuple([z.object({ action: z.literal('wait'), status: z.literal('verify') })]),
+      }).parse(lastAction);
+      assert.doesNotMatch(JSON.stringify(await runBrowser('browser_form')), /unexpected edit/);
+      const attachment = located.parse(
+        await runBrowser('browser_locate', { selector: '#attachment' }),
+      ).untrusted.matches[0];
+      assert(attachment);
+      const dialogOriginal = dialog.showOpenDialog;
+      const filePath = join(dirname(path), 'browser-attachment.txt');
+      writeFileSync(filePath, 'test attachment');
+      try {
+        dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+        const args = { ...scope, ref: attachment.ref };
+        assert.deepEqual(await runBrowser('browser_upload', args), { cancelled: true });
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+        const uploaded = await runBrowser('browser_upload', args);
+        assert.equal(z.object({ count: z.number() }).parse(uploaded).count, 1);
+        await runBrowser('browser_wait', { selector: 'output', text: 'test attachment' });
+      } finally {
+        dialog.showOpenDialog = dialogOriginal;
+      }
       const diagnostics = JSON.stringify(await runBrowser('browser_diagnostics'));
       assert.match(diagnostics, /GET 200 mainFrame/);
       assert.doesNotMatch(diagnostics, /private=omit|visiting=1/);

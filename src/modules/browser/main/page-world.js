@@ -290,6 +290,67 @@ export default function pageAction(input, nonce) {
     const end = input.offset + result.length;
     return { viewport, [key]: result, total, nextOffset: end < total ? end : null };
   }
+  if (input.action === 'dialogs') {
+    const dialogs = [];
+    for (const dialog of query('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]')) {
+      if (!visible(dialog)) continue;
+      const actions = [];
+      for (const control of dialog.querySelectorAll(controls)) {
+        if (!visible(control)) continue;
+        actions.push({
+          ref: reference(control),
+          role: semanticRole(control),
+          name: describe(control).name,
+          disabled: control.matches(':disabled,[aria-disabled=true]'),
+        });
+        if (actions.length >= 15) break;
+      }
+      dialogs.push({ ref: reference(dialog), text: rendered(dialog).slice(0, 1000), actions });
+      if (dialogs.length >= 5) break;
+    }
+    return { dialogs };
+  }
+  if (input.action === 'frames') {
+    const all = Array.from(query('iframe,frame')).filter(visible);
+    const frames = all.slice(input.offset, input.offset + input.limit).map((el) => ({
+      ref: reference(el),
+      name: compact(el.title || el.name),
+      bounds: position(el),
+      accessible: !!el.contentDocument,
+      parent: el.ownerDocument.defaultView?.frameElement
+        ? reference(el.ownerDocument.defaultView.frameElement)
+        : null,
+    }));
+    return {
+      frames,
+      total: all.length,
+      nextOffset: input.offset + frames.length < all.length ? input.offset + frames.length : null,
+    };
+  }
+  if (input.action === 'uploadInfo' || input.action === 'upload') {
+    const el = target();
+    if (
+      !el.matches('input[type=file]') ||
+      el.disabled ||
+      el.webkitdirectory ||
+      !visible(el) ||
+      el.ownerDocument !== document
+    )
+      throw Error('Choose a visible top-level file input in the active browser tab.');
+    if (input.action === 'uploadInfo') return { multiple: el.multiple };
+    if (!el.multiple && input.files.length !== 1)
+      throw Error('The file input accepts only one file.');
+    const transfer = new globalThis.DataTransfer();
+    for (const item of input.files) {
+      const bytes = Uint8Array.from(globalThis.atob(item.data), (letter) => letter.charCodeAt(0));
+      transfer.items.add(new globalThis.File([bytes], item.name, { type: item.type }));
+    }
+    el.files = transfer.files;
+    const count = el.files.length;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { count };
+  }
   if (input.action === 'locateAll') {
     const matches = input.ref
       ? [target()]

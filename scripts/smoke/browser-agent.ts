@@ -30,9 +30,17 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       if (usesTools) calls++;
       if (
         result &&
-        ['Project notes', 'browser_locate', 'browser_form', 'Topic'].every((text) =>
-          JSON.stringify(result.content).includes(text),
-        )
+        [
+          'Project notes',
+          'browser_locate',
+          'browser_form',
+          'Topic',
+          'browser_program',
+          'browser_frames',
+          'browser_history',
+          'browser_dialogs',
+          'browser_upload',
+        ].every((text) => JSON.stringify(result.content).includes(text))
       )
         receivedPage = true;
       const event = (delta: object, finish: string | null) => {

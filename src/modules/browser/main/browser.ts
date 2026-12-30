@@ -33,6 +33,37 @@ export class Browser {
   private partition?: Session;
   active: string | null = null;
   paused = false;
+  private readonly activityLog: {
+    tabId: string;
+    revision: number;
+    action: string;
+    time: number;
+    durationMs: number;
+    status: 'running' | 'ok' | 'failed' | 'verify';
+  }[] = [];
+  record(tab: Tab, action: string) {
+    const entry: (typeof this.activityLog)[number] = {
+      tabId: tab.id,
+      revision: tab.revision,
+      action,
+      time: Date.now(),
+      durationMs: 0,
+      status: 'running',
+    };
+    this.activityLog.push(entry);
+    if (this.activityLog.length > 100) this.activityLog.shift();
+    return (status: 'ok' | 'failed' | 'verify') => {
+      if (entry.status !== 'running') return;
+      entry.status = status;
+      entry.durationMs = Date.now() - entry.time;
+    };
+  }
+  history(tabId: string | undefined, limit: number) {
+    return this.activityLog
+      .filter((item) => !tabId || item.tabId === tabId)
+      .slice(-limit)
+      .map((item) => ({ ...item }));
+  }
   private operation?: {
     controller: AbortController;
     activity: NonNullable<BrowserState['activity']>;
@@ -124,6 +155,7 @@ export class Browser {
     this.publish();
   }
   forget() {
+    this.activityLog.length = 0;
     this.recent = [];
     this.closed = [];
   }

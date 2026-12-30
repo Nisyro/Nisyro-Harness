@@ -36,6 +36,8 @@ export const messages: Record<string, string> = {
   'browser.invalid': 'Enter a valid web address or search term.',
   'browser.missing': 'Tab unavailable. Reopen the page.',
   'browser.limit': 'Close a tab to open another. Each chat supports up to 20 tabs.',
+  'browser.upload_to': 'Choose files to send to {value0}',
+  'browser.attach': 'Attach files',
   'browser.failure': 'Browser action failed',
   'browser.failed': 'Could not load page',
   'browser.retry': 'Try again',
