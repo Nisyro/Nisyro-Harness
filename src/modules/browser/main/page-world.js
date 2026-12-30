@@ -767,6 +767,218 @@ export default function pageAction(input, nonce) {
       Object.entries(input.fields).map(([name, field]) => [name, extract(field)]),
     );
   }
+  if (input.action === 'datasets') {
+    const scope = input.within ? resolveRef(input.within) : document;
+    if (scope !== document && scope.getRootNode() !== document)
+      throw Error('Choose a region in the main document.');
+    const rowTypes = 'tbody > tr,[role=row],li,[role=listitem],article,[role=article]';
+    const cellTypes = ':scope > :is(td,th,[role=cell],[role=gridcell],[role=rowheader])';
+    function locator(node) {
+      const path = [];
+      for (let part = node; part && path.length < 18; part = part.parentElement) {
+        const tag = globalThis.CSS.escape(part.localName);
+        if (part.id && part.id.length <= 80) {
+          const anchor = '#' + globalThis.CSS.escape(part.id);
+          if (document.querySelectorAll(anchor).length === 1) {
+            path.unshift(anchor);
+            break;
+          }
+        }
+        let index = 1;
+        for (
+          let sibling = part.previousElementSibling;
+          sibling;
+          sibling = sibling.previousElementSibling
+        )
+          if (sibling.localName === part.localName) index++;
+        path.unshift(tag + ':nth-of-type(' + index + ')');
+      }
+      const result = path.join(' > ');
+      if (
+        result.length > 440 ||
+        document.querySelectorAll(result).length !== 1 ||
+        document.querySelector(result) !== node
+      )
+        return null;
+      return result;
+    }
+    const groups = new Map();
+    let scanned = 0;
+    let truncated = false;
+    for (const row of scope.querySelectorAll(rowTypes)) {
+      if (++scanned > 3000) {
+        truncated = true;
+        break;
+      }
+      if (
+        !visible(row) ||
+        row.closest('thead,tfoot') ||
+        row.querySelector(':scope > [role=columnheader]')
+      )
+        continue;
+      const parent = row.parentElement;
+      if (!parent) continue;
+      const type = row.matches('tr,[role=row]')
+        ? 'table'
+        : row.matches('li,[role=listitem]')
+          ? 'list'
+          : 'articles';
+      let kinds = groups.get(parent);
+      if (!kinds) {
+        kinds = new Map();
+        groups.set(parent, kinds);
+      }
+      if (!kinds.has(type)) kinds.set(type, []);
+      kinds.get(type).push(row);
+    }
+    const entries = [];
+    let index = 0;
+    let size = 0;
+    for (const [parent, kinds] of groups) {
+      for (const [type, rows] of kinds) {
+        if (type !== 'table' && rows.length < 2) continue;
+        if (index++ < input.offset) continue;
+        if (entries.length >= input.limit || size >= 18000)
+          return { datasets: entries, nextOffset: index - 1, truncated };
+        const base = locator(parent);
+        const suffix =
+          type === 'table'
+            ? ':is(tr,[role=row]):not(:has(> [role=columnheader]))'
+            : type === 'list'
+              ? ':is(li,[role=listitem])'
+              : ':is(article,[role=article])';
+        const selector = base && base + ' > ' + suffix;
+        const warnings = [];
+        const valid =
+          selector &&
+          selector.length <= 500 &&
+          Array.from(document.querySelectorAll(selector)).filter(visible).length === rows.length;
+        if (!valid) warnings.push('unstable-selector');
+        let container;
+        for (
+          let node = parent;
+          node && node !== document.scrollingElement;
+          node = node.parentElement
+        ) {
+          if (
+            node.clientHeight > 0 &&
+            node.scrollHeight > node.clientHeight &&
+            ['auto', 'scroll', 'overlay'].includes(getComputedStyle(node).overflowY)
+          ) {
+            container = locator(node);
+            if (!container) warnings.push('unstable-container');
+            break;
+          }
+        }
+        const region =
+          parent.closest('table,[role=table],[role=grid],ul,ol,[role=list],section,main') ?? parent;
+        const title = compact(
+          region.getAttribute('aria-label') ||
+            region.querySelector(':scope > caption,:scope > h1,:scope > h2')?.innerText,
+        );
+        const headers =
+          type === 'table'
+            ? Array.from(
+                region.querySelectorAll('thead tr:last-child > :is(th,td),[role=columnheader]'),
+              ).filter(
+                (el) => visible(el) && el.closest('table,[role=table],[role=grid]') === region,
+              )
+            : [];
+        const inspected = rows.slice(0, 100);
+        const cells = inspected.map((row) => Array.from(row.querySelectorAll(cellTypes)));
+        const width = cells[0]?.length ?? 0;
+        const irregular =
+          type === 'table' &&
+          (!width ||
+            cells.some(
+              (line) =>
+                line.length !== width ||
+                line.some(
+                  (cell, i) =>
+                    (cell.cellIndex >= 0 && cell.cellIndex !== i) ||
+                    cell.colSpan > 1 ||
+                    (cell.rowSpan !== undefined && cell.rowSpan !== 1) ||
+                    cell.getAttribute('aria-colspan') > 1 ||
+                    cell.getAttribute('aria-rowspan') > 1,
+                ),
+            ) ||
+            (headers.length > 0 && headers.length !== width));
+        if (irregular) warnings.push('irregular-cells');
+        if (width > 12) warnings.push('column-limit');
+        if (rows.length > inspected.length) warnings.push('sampled-keys');
+        const fields = {};
+        const labels = {};
+        const candidateKeys = [];
+        const samples = inspected.slice(0, input.sample).map(() => ({}));
+        function add(field, label, spec, nodes) {
+          if (Object.keys(fields).length >= 12) return;
+          fields[field] = spec;
+          labels[field] = label;
+          const values = nodes.map((node) => {
+            if (
+              !node ||
+              !visible(node) ||
+              sensitive(node) ||
+              node.querySelector('input,textarea,select,[contenteditable=true]')
+            )
+              return null;
+            if (spec.read === 'href')
+              return /^https?:/.test(node.href) && node.href.length < 1024 ? node.href : null;
+            return compact(rendered(node)) || null;
+          });
+          samples.forEach((sample, i) => {
+            sample[field] = values[i]?.slice(0, 100) ?? null;
+          });
+          if (
+            nodes.length > 1 &&
+            values.every((value) => value && value.length < (spec.read === 'href' ? 1024 : 200)) &&
+            new Set(values).size === values.length
+          )
+            candidateKeys.push(field);
+        }
+        if (type === 'table' && !irregular) {
+          for (let i = 0; i < Math.min(width, 12); i++) {
+            const nodes = cells.map((line) => line[i]);
+            if (nodes.some((node) => node !== node.parentElement.children[i])) {
+              warnings.push('irregular-cells');
+              break;
+            }
+            if (!nodes.some(visible)) continue;
+            add(
+              'column' + (i + 1),
+              compact(rendered(headers[i])),
+              { selector: ':scope > :nth-child(' + (i + 1) + ')', read: 'text' },
+              nodes,
+            );
+          }
+        } else add('text', '', { read: 'text' }, inspected);
+        if (inspected.every((row) => row.querySelectorAll('a[href]').length === 1))
+          add(
+            'link',
+            '',
+            { selector: 'a[href]', read: 'href' },
+            inspected.map((row) => row.querySelector('a[href]')),
+          );
+        const entry = {
+          type,
+          title,
+          ref: reference(region),
+          matched: rows.length,
+          checked: inspected.length,
+          selector: valid ? selector : null,
+          container,
+          fields,
+          labels,
+          candidateKeys,
+          samples,
+          warnings,
+        };
+        size += JSON.stringify(entry).length;
+        entries.push(entry);
+      }
+    }
+    return { datasets: entries, nextOffset: null, truncated };
+  }
   if (input.action === 'rows' || input.action === 'collect' || input.action === 'paginate') {
     function extract(row, spec) {
       const node = spec.selector ? row.querySelector(spec.selector) : row;

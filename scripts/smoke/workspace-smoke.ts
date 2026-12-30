@@ -374,6 +374,14 @@ app
         <a id="none" href="/detail?item=7" target="_blank" onclick="event.preventDefault()">No popup</a>`);
         return;
       }
+      if (request.url === '/data-scan') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<table id="invoice:table"><caption>Invoices</caption><thead><tr><th>Code</th><th>State</th><th>Private</th></tr></thead><tbody><tr><td>A</td><td>Open</td><td><input type="password" value="never-return"></td></tr><tr><td>B</td><td>Open</td><td><input value="never-return"></td></tr></tbody></table>
+        <div role="grid" aria-label="Jobs"><div role="row"><span role="columnheader">Job</span></div><div role="row"><span role="gridcell">Alpha</span></div><div role="row"><span role="gridcell">Beta</span></div></div>
+        <ul><li><a href="/a">Item</a></li><li><a href="/b">Item</a></li></ul>
+        <table><tbody><tr><td colspan="2">Merged</td></tr><tr><td>One</td><td>Two</td></tr></tbody></table>`);
+        return;
+      }
       if (request.url === '/pages-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<main></main><button id="next">Next page</button><button id="stuck">No change</button><button id="switch">More</button><button id="leave">Leave</button><output></output><script>
@@ -1620,6 +1628,86 @@ app
         }
       }
       {
+        const source = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/data-scan', url).href }));
+        await runBrowser('browser_wait', { ...source, selector: 'table' });
+        const schema = z.object({
+          revision: z.number(),
+          untrusted: z.object({
+            nextOffset: z.number().nullable(),
+            datasets: z.array(
+              z.object({
+                type: z.string(),
+                title: z.string(),
+                ref: z.string(),
+                selector: z.string(),
+                labels: z.record(z.string(), z.string()),
+                fields: z.record(z.string(), z.unknown()),
+                candidateKeys: z.array(z.string()),
+                samples: z.array(z.record(z.string(), z.string().nullable())),
+                warnings: z.array(z.string()),
+              }),
+            ),
+          }),
+        });
+        const batch = schema.parse(await runBrowser('browser_datasets', { ...source, limit: 2 }));
+        assert.equal(batch.untrusted.nextOffset, 2);
+        const [invoices, jobs] = batch.untrusted.datasets;
+        assert.ok(invoices && jobs);
+        assert.equal(invoices.title, 'Invoices');
+        assert.equal(invoices.labels.column1, 'Code');
+        assert.deepEqual(invoices.candidateKeys, ['column1']);
+        assert.equal(invoices.samples[0]?.column3, null);
+        assert.doesNotMatch(JSON.stringify(batch), /never-return/);
+        assert.equal(jobs.title, 'Jobs');
+        assert.equal(jobs.labels.column1, 'Job');
+        assert.equal(jobs.samples[1]?.column1, 'Beta');
+        await assert.rejects(
+          runBrowser('browser_rows', {
+            ...source,
+            revision: batch.revision + 1,
+            selector: invoices.selector,
+            fields: invoices.fields,
+          }),
+          /revision/i,
+        );
+        for (const group of [invoices, jobs]) {
+          const result = z
+            .object({
+              untrusted: z.object({
+                rows: z.array(z.object({ fields: z.record(z.string(), z.unknown()) })),
+              }),
+            })
+            .parse(
+              await runBrowser('browser_rows', {
+                ...source,
+                revision: batch.revision,
+                selector: group.selector,
+                fields: group.fields,
+              }),
+            );
+          assert.deepEqual(
+            result.untrusted.rows.map((row) => row.fields.column1),
+            group.samples.map((row) => row.column1),
+          );
+        }
+        const more = schema.parse(await runBrowser('browser_datasets', { ...source, offset: 2 }));
+        assert.equal(more.untrusted.nextOffset, null);
+        assert.deepEqual(more.untrusted.datasets[0]?.candidateKeys, ['link']);
+        assert.ok(more.untrusted.datasets[1]?.warnings.includes('irregular-cells'));
+        const scoped = schema.parse(
+          await runBrowser('browser_datasets', { ...source, within: invoices.ref, sample: 0 }),
+        );
+        assert.equal(scoped.untrusted.datasets.length, 1);
+        assert.deepEqual(scoped.untrusted.datasets[0]?.samples, []);
+        await assert.rejects(
+          runBrowser('browser_datasets', { ...source, revision: batch.revision + 1 }),
+          /revision/i,
+        );
+        await runBrowser('browser_tab', { ...source, action: 'close' });
+      }
+      {
         const regionPage = z
           .object({ tabId: z.uuid() })
           .parse(await runBrowser('browser_open', { url: new URL('/region-test', url).href }));
@@ -2046,27 +2134,28 @@ app
         await new Promise(r=>setTimeout(r,100));
       }
       if(!row?.textContent.includes('管理')) throw new Error('Gmail 授权后未显示账户');
-      const sidebar = ${connectorButton};
-      if (sidebar.querySelectorAll('img').length !== 1) throw new Error('侧栏应只显示已连接的 Gmail');`);
+      const sidebar = () => ${connectorButton};
+      for(let i=0;i<50 && sidebar()?.querySelectorAll('img').length!==1;i++) await new Promise(r=>setTimeout(r,100));
+      if (sidebar()?.querySelectorAll('img').length !== 1) throw new Error('侧栏应只显示已连接的 Gmail');`);
     connectedApps.add('googledrive').add('github');
     await invoke(`
-      const sidebar = ${connectorButton};
+      const sidebar = () => ${connectorButton};
       const refresh=()=>[...document.querySelectorAll('#app-main button')].find(button=>button.textContent.trim()==='刷新账户');
       for(let i=0;i<50 && !refresh();i++) await new Promise(r=>setTimeout(r,100));
       if(!refresh()) throw new Error('刷新账户入口不存在');
       refresh().click();
-      for(let i=0;i<50 && sidebar.querySelectorAll('img').length!==3;i++) await new Promise(r=>setTimeout(r,100));
-      if (sidebar.querySelectorAll('img').length !== 3) throw new Error('侧栏未更新已连接应用');`);
+      for(let i=0;i<50 && sidebar()?.querySelectorAll('img').length!==3;i++) await new Promise(r=>setTimeout(r,100));
+      if (sidebar()?.querySelectorAll('img').length !== 3) throw new Error('侧栏未更新已连接应用');`);
     connectedApps.add('googlecalendar').add('slack').add('notion');
     await invoke(`
-      const sidebar = ${connectorButton};
+      const sidebar = () => ${connectorButton};
       const refresh=()=>[...document.querySelectorAll('#app-main button')].find(button=>button.textContent.trim()==='刷新账户');
       for(let i=0;i<50 && !refresh();i++) await new Promise(r=>setTimeout(r,100));
       if(!refresh()) throw new Error('刷新账户入口不存在');
       refresh().click();
-      const appNames = () => sidebar.querySelector('span[title]')?.title.split('、') ?? [];
+      const appNames = () => sidebar()?.querySelector('span[title]')?.title.split('、') ?? [];
       for(let i=0;i<50 && appNames().length!==6;i++) await new Promise(r=>setTimeout(r,100));
-      if (appNames().length !== 6 || sidebar.querySelectorAll('img').length !== 3) throw new Error('侧栏最多显示三个图标，悬停时列出所有已连接应用');
+      if (appNames().length !== 6 || sidebar()?.querySelectorAll('img').length !== 3) throw new Error('侧栏最多显示三个图标，悬停时列出所有已连接应用');
       const row=document.querySelector('[role="group"][aria-label="gmail"]');
       const trigger=row.querySelector('button[aria-haspopup="menu"]');
       trigger.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerType:'mouse'}));
@@ -2084,7 +2173,7 @@ app
         await new Promise(r=>setTimeout(r,100));
       }
       const current=document.querySelector('[role="group"][aria-label="gmail"]');
-      if(current?.textContent.includes('管理') || appNames().includes('gmail') || sidebar.querySelectorAll('img').length !== 3) throw new Error('断开后应更新侧栏的已连接应用');`);
+      if(current?.textContent.includes('管理') || appNames().includes('gmail') || sidebar()?.querySelectorAll('img').length !== 3) throw new Error('断开后应更新侧栏的已连接应用');`);
     assert.equal(connectedApps.has('gmail'), false);
     assert(existsSync(path));
     closeDatabase();

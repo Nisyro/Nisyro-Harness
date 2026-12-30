@@ -77,14 +77,23 @@ const local = async () => {
                 ],
               },
             };
-          } else if (first.task.includes('receipt'))
+          } else output = { command: 'browser_datasets', input: binding };
+        } else if (latest.data?.untrusted?.datasets) {
+          const [data] = latest.data.untrusted.datasets;
+          const byLabel = (label: string) =>
+            Object.keys(data.labels).find((k) => data.labels[k] === label);
+          const key = first.task.includes('receipt') ? byLabel('Receipt') : 'text';
+          const amount = byLabel('Amount');
+          if (!key || !data.selector || !data.candidateKeys.includes(key))
+            output = { answer: 'missing identity' };
+          else if (amount)
             output = {
               command: 'browser_paginate',
               input: {
                 ...binding,
-                selector: 'tbody tr',
+                selector: data.selector,
                 key: 'id',
-                fields: { id: { selector: '.receipt' }, amount: { selector: '.amount' } },
+                fields: { id: data.fields[key], amount: data.fields[amount] },
                 next: { selector: 'button', name: 'Next page' },
               },
             };
@@ -93,9 +102,9 @@ const local = async () => {
               command: 'browser_collect',
               input: {
                 ...binding,
-                selector: 'article',
-                container: 'section',
-                fields: { id: {} },
+                selector: data.selector,
+                container: data.container,
+                fields: { id: data.fields[key] },
                 key: 'id',
               },
             };

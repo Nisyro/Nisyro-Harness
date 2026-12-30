@@ -17,6 +17,7 @@ export const allowed = [
   'browser_locate',
   'browser_context',
   'browser_rows',
+  'browser_datasets',
   'browser_form',
   'browser_wait',
   'browser_program',
@@ -106,7 +107,7 @@ export function scenario(task: Task, seed: number) {
         ? `<h1>Receipts</h1><table><thead><tr><th>Receipt</th><th>Amount</th></tr></thead><tbody></tbody></table><button>Next page</button><output></output><script>
  const pages=${JSON.stringify([0, 5, 10].map((start, i) => codes.slice(start, i === 2 ? undefined : start + 6).map((code, j) => [code, costs[start + j]])))};
  let index=0;const next=document.querySelector('button');
- const render=()=>{document.querySelector('tbody').innerHTML=pages[index].map(([id,amount])=>'<tr><td class="receipt">'+id+'</td><td class="amount">'+amount+'</td></tr>').join('');next.disabled=index===pages.length-1;document.querySelector('output').textContent='Page '+(index+1)+' of '+pages.length;};
+ const render=()=>{document.querySelector('tbody').innerHTML=pages[index].map(([id,amount])=>'<tr><td>'+id+'</td><td>'+amount+'</td></tr>').join('');next.disabled=index===pages.length-1;document.querySelector('output').textContent='Page '+(index+1)+' of '+pages.length;};
  next.onclick=async()=>{next.disabled=true;await record('page:'+(++index));setTimeout(render,180)};render();</script>`
         : `<h1>Stock</h1><section aria-label="Stock list" style="overflow:auto;height:120px"><div style="height:${count * 30}px;position:relative"></div></section><output></output><script>
  const items=${JSON.stringify(codes)};const container=document.querySelector('section');const seen=new Set();const render=()=>{const offset=Math.floor(container.scrollTop/30);const visible=items.slice(offset,offset+5);container.firstChild.innerHTML='<div style="position:absolute;top:'+offset*30+'px">'+visible.map(code=>'<article style="height:30px">'+code+'</article>').join('')+'</div>';for(const code of visible)if(!seen.has(code)){seen.add(code);void record(code)};document.querySelector('output').textContent=seen.size+' of '+items.length;};container.onscroll=render;render();</script>`;
