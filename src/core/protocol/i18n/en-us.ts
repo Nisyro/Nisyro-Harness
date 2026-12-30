@@ -2905,6 +2905,8 @@ export const messages: Record<string, string> = {
   'review.expand_all_unmodified_code': 'Expand all unchanged code',
   'review.expand_hidden_rows':
     '{value0, plural, one {Expand # hidden row} other {Expand # hidden rows}}',
+  'review.lines_folded': '{count, plural, one {# line folded} other {# lines folded}}',
+  'review.unchanged_lines_folded': 'Unchanged lines omitted',
   'review.explain_changes': 'Explain changes',
   'review.failed': '{value0} failed',
   'review.failed_to_modify_timeline': 'Failed to modify timeline',

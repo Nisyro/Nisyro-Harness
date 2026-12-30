@@ -363,6 +363,9 @@ it('derives tool step startedAt from persisted durationMs and keeps nested call 
         callInputs: {
           'p1/1': { path: 'big.py', content: 'print(1)' },
         },
+        editContexts: {
+          'p1/2': { startLine: 9, oldLines: 7, newLines: 7 },
+        },
       },
       isError: false,
       durationMs: 5_000,
@@ -388,7 +391,13 @@ it('derives tool step startedAt from persisted durationMs and keeps nested call 
   const programDetails = programStep!.output?.details as {
     calls?: { durationMs?: number }[];
     callInputs?: Record<string, Record<string, unknown>>;
+    editContexts?: Record<string, Record<string, unknown>>;
   };
   expect(programDetails.calls?.[0]?.durationMs).toBe(1_200);
   expect(programDetails.callInputs?.['p1/1']).toEqual({ path: 'big.py', content: 'print(1)' });
+  expect(programDetails.editContexts?.['p1/2']).toEqual({
+    startLine: 9,
+    oldLines: 7,
+    newLines: 7,
+  });
 });

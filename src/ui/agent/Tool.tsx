@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { cn } from '../cn';
 import { Shimmer } from '../Shimmer';
 import { FadeText, TraceDisclosure } from './Trace';
 
@@ -9,7 +8,7 @@ export type ToolStepProps = {
   status: ToolStepStatus;
   icon: ReactNode;
   label: string;
-  target?: { text: string; title?: string; mono?: boolean };
+  target?: { text: string; title?: string };
   stats?: { added: number; deleted: number };
   progress?: { text: string; title?: string; keepVisible?: boolean };
   children: ReactNode;
@@ -33,16 +32,9 @@ export function ToolStep({
           <span className="shrink-0">
             {running ? <Shimmer>{label}</Shimmer> : <span>{label}</span>}
           </span>
-          {target?.text ? (
-            <FadeText
-              className={cn(target.mono && 'font-mono text-ui-chat-body')}
-              title={target.title}
-            >
-              {target.text}
-            </FadeText>
-          ) : null}
+          {target?.text ? <FadeText title={target.title}>{target.text}</FadeText> : null}
           {stats && (status === 'done' || status === 'interrupted') && (
-            <span className="shrink-0 font-mono text-ui-chat-body tabular-nums">
+            <span className="shrink-0 text-ui-chat-body tabular-nums">
               <span className="text-success">+{stats.added}</span>{' '}
               <span className="text-danger">−{stats.deleted}</span>
             </span>

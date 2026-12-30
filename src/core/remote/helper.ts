@@ -258,6 +258,14 @@ export interface ScopedFileOperation {
   writable?: boolean;
 }
 
+export interface ScopedEditContext {
+  startLine: number;
+  oldLines: number;
+  newLines: number;
+  oldSnippet?: string;
+  newSnippet?: string;
+}
+
 export interface ScopedFileResponse {
   instructions?: { path: string; content: string }[];
   data?: string;
@@ -274,6 +282,7 @@ export interface ScopedFileResponse {
   nextOffset?: number;
   nextByteOffset?: number;
   error?: string;
+  edit?: ScopedEditContext;
 }
 
 export interface ScopedCommandResult {

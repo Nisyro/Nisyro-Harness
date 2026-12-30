@@ -23,9 +23,14 @@ export function SubagentCard({
         failed={failed}
         footer={
           footer && (
-            <div className="flex items-center gap-2 text-ui-chat-body text-ink-2">
+            <div className="flex items-center gap-2 text-ui-subhead text-ink-2">
               <span>{footer.text}</span>
-              <Button size="sm" variant="ghost" onClick={footer.onOpen}>
+              <Button
+                className="h-6 px-2 text-ui-subhead"
+                size="sm"
+                variant="ghost"
+                onClick={footer.onOpen}
+              >
                 {t('ui.open_subagent_chat')}
               </Button>
             </div>
@@ -34,7 +39,7 @@ export function SubagentCard({
         input={prompt || undefined}
         title={title ?? ''}
       >
-        {reply ? <div className="px-3.5 py-2.5 text-ui-chat-body">{reply}</div> : undefined}
+        {reply ? <div className="px-3 py-1.5 text-ui-chat-body">{reply}</div> : undefined}
       </ToolCard>
     </div>
   );

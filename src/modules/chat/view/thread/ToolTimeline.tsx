@@ -697,7 +697,6 @@ function ChatToolStep({ result, live }: { result: AgentToolResult; live: boolean
       target={{
         text: target.short,
         title: target.full,
-        mono: ['bash', 'command', 'grep', 'find'].includes(result.name),
       }}
     >
       <ToolBody failed={failed} result={result} />
@@ -733,7 +732,7 @@ export function TaskNoticeStep({
       icon={iconOf(task.kind === 'bash' ? 'bash' : 'task')}
       label={label}
       status={failed ? 'error' : 'done'}
-      target={{ text: task.label, title: task.label, mono: task.kind === 'bash' }}
+      target={{ text: task.label, title: task.label }}
       progress={{ keepVisible: standalone, text: meta ? `· ${meta}` : '' }}
     >
       <div className="mb-1 mt-1 min-w-0">
@@ -753,7 +752,7 @@ export function TaskNoticeStep({
           input={task.label}
           title={i18nT('chat.background_task', { value0: '' }).trim()}
         >
-          <div className="px-3.5 py-2.5">
+          <div className="px-3 py-1.5">
             <ChatMarkdown mode="static">{text}</ChatMarkdown>
           </div>
         </ToolCard>
@@ -782,10 +781,12 @@ function unwrapProgramResult(result: AgentToolResult): AgentToolResult[] {
     | {
         previews?: Record<string, string>;
         callInputs?: Record<string, Record<string, unknown>>;
+        editContexts?: Record<string, Record<string, unknown>>;
       }
     | undefined;
   const previews = details?.previews;
   const callInputs = details?.callInputs;
+  const editContexts = details?.editContexts;
   const unwrapped = calls.map((call): AgentToolResult => {
     const failed = call.status === 'error';
     const text = failed
@@ -798,6 +799,17 @@ function unwrapProgramResult(result: AgentToolResult): AgentToolResult[] {
         : undefined;
     const input = recordedInput ?? (recoveredPath ? { path: recoveredPath } : undefined);
     const argumentsOmitted = recordedInput === undefined && call.argumentsBytes !== undefined;
+    const editContext = call.name === 'edit' ? editContexts?.[call.id] : undefined;
+    const outputDetails =
+      argumentsOmitted || editContext
+        ? {
+            ...(argumentsOmitted && {
+              argumentsOmitted: true,
+              argumentsBytes: call.argumentsBytes,
+            }),
+            ...(editContext && { edit: editContext }),
+          }
+        : undefined;
     const finishedAt =
       call.status === 'unfinished' ? undefined : (result.finishedAt ?? result.startedAt ?? 0);
     const startedAt =
@@ -810,14 +822,12 @@ function unwrapProgramResult(result: AgentToolResult): AgentToolResult[] {
       input,
       startedAt,
       finishedAt,
-      ...(text || failed || argumentsOmitted
+      ...(text || failed || outputDetails
         ? {
             output: {
               text,
               ...(failed && { isError: true }),
-              ...(argumentsOmitted && {
-                details: { argumentsOmitted: true, argumentsBytes: call.argumentsBytes },
-              }),
+              ...(outputDetails && { details: outputDetails }),
             },
           }
         : {}),

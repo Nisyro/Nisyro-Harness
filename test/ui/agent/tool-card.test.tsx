@@ -34,6 +34,7 @@ it('没有 copyText 时不出现复制按钮，增删统计照常显示', async 
   expect(host.querySelector('button')).toBeNull();
   expect(host.textContent).toContain('+3');
   expect(host.textContent).toContain('-1');
+  expect(host.querySelector('span.tabular-nums')!.className).not.toContain('text-ui-chat-body');
 });
 
 it('输入默认折叠两行，点击展开并在可滚动容器内支持再次收起', async () => {
@@ -70,7 +71,7 @@ it('输出滚动容器在内容超出时按滚动位置切换上下边缘渐隐�
     </ToolCard>,
   );
   const body = host.querySelector<HTMLDivElement>('[data-tool-card-body]')!;
-  expect(body.className).toContain('max-h-44');
+  expect(body.className).toContain('max-h-40');
   Object.defineProperty(body, 'scrollHeight', { value: 400, configurable: true });
   Object.defineProperty(body, 'clientHeight', { value: 100, configurable: true });
   Object.defineProperty(body, 'scrollTop', { value: 0, writable: true, configurable: true });

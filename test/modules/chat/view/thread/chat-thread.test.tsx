@@ -1729,6 +1729,106 @@ it('相邻的同文件编辑合并为一条并累计增删行数，失败或被�
     '已在 2 秒内运行echo first',
     '已在 5 秒内运行echo second',
   ]);
+
+  const firstToggle = toggles()[0]!;
+  await act(async () => firstToggle.click());
+  const mergedWrap = firstToggle.parentElement!;
+  await vi.waitFor(() => {
+    expect(mergedWrap.querySelectorAll('[data-tool-card-body]')).toHaveLength(1);
+  });
+  const card = mergedWrap.querySelector('.shadow-card')!;
+  expect(card.querySelector('span[title="dir/build_workbook.py"]')?.textContent).toBe(
+    'build_workbook.py',
+  );
+  const stats = card.querySelector('span.tabular-nums')!;
+  expect(stats.textContent).toBe('+4-4');
+  const foldedBars = [...card.querySelectorAll<HTMLDivElement>('[data-diff-collapsed]')];
+  expect(foldedBars).toHaveLength(2);
+  for (const bar of foldedBars) {
+    expect(bar.textContent).toBe('未修改内容已折叠');
+    expect(bar.querySelector('button')).toBeNull();
+  }
+});
+
+it('带上下文行号的同文件多次编辑显示真实上下文与精确“n 行已折叠”且不可展开', async () => {
+  const client = new QueryClient();
+  const render = () =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace
+            durationMs={0}
+            live={false}
+            parts={[
+              {
+                type: 'tools',
+                results: [
+                  {
+                    id: 'ctx-e1',
+                    name: 'edit',
+                    input: { path: 'dir/build_workbook.py', oldText: 'old1', newText: 'new1' },
+                    finishedAt: 1_000,
+                    output: {
+                      text: 'dir/build_workbook.py',
+                      details: {
+                        edit: {
+                          startLine: 9,
+                          oldLines: 7,
+                          newLines: 7,
+                          oldSnippet: 'a1\na2\na3\nold1\na4\na5\na6\n',
+                          newSnippet: 'a1\na2\na3\nnew1\na4\na5\na6\n',
+                        },
+                      },
+                    },
+                  },
+                  {
+                    id: 'ctx-e2',
+                    name: 'edit',
+                    input: { path: 'dir/build_workbook.py', oldText: 'old2', newText: 'new2' },
+                    finishedAt: 1_100,
+                    output: {
+                      text: 'dir/build_workbook.py',
+                      details: {
+                        edit: {
+                          startLine: 42,
+                          oldLines: 7,
+                          newLines: 7,
+                          oldSnippet: 'b1\nb2\nb3\nold2\nb4\nb5\nb6\n',
+                          newSnippet: 'b1\nb2\nb3\nnew2\nb4\nb5\nb6\n',
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ]}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  await render();
+  const toggle = host.querySelector<HTMLButtonElement>('button[data-trace-toggle]')!;
+  await act(async () => toggle.click());
+  const card = toggle.parentElement!.querySelector('.shadow-card')!;
+  await vi.waitFor(() => {
+    expect(card.querySelectorAll('[data-diff-collapsed]')).toHaveLength(1);
+  });
+  const bar = card.querySelector<HTMLDivElement>('[data-diff-collapsed]')!;
+  expect(bar.textContent).toBe('26 行已折叠');
+  expect(bar.querySelector('button')).toBeNull();
+  await vi.waitFor(() => {
+    const shadowText = [...card.querySelectorAll('*')]
+      .map((node) => node.shadowRoot?.textContent ?? '')
+      .join('');
+    expect(shadowText).toContain('a1');
+    expect(shadowText).toContain('a6');
+    expect(shadowText).toContain('b1');
+    expect(shadowText).toContain('b6');
+  });
+
+  setLocale('en-US');
+  await render();
+  expect(card.querySelector('[data-diff-collapsed]')!.textContent).toBe('26 lines folded');
 });
 
 it('超长 run_code 子调用参数使用 callInputs 还原写入文件，历史记录可恢复路径并区分省略与空文件', async () => {
@@ -1878,6 +1978,69 @@ it('通用工具与命令使用统一卡片：顶部类型、可展开两行输�
     commandWrap.querySelector<HTMLButtonElement>('button[data-tool-input-toggle]')!.textContent,
   ).toBe('$ node -e "console.log(1)"');
   const commandBody = commandWrap.querySelector<HTMLDivElement>('[data-tool-card-body]')!;
-  expect(commandBody.className).toContain('max-h-44');
+  expect(commandBody.className).toContain('max-h-40');
+  expect(commandBody.className).not.toContain('border-t');
+  expect(commandBody.parentElement!.className).toContain('border-t');
   expect(commandBody.textContent).toBe('line-a\nline-b');
+});
+
+it('grep 搜索卡片显示短文件名与整理后的行号结果，且分隔线不被滚动渐隐遮挡', async () => {
+  const client = new QueryClient();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <ReplyTrace
+          durationMs={0}
+          live={false}
+          parts={[
+            {
+              type: 'tools',
+              results: [
+                {
+                  id: 'g-region',
+                  name: 'grep',
+                  input: {
+                    pattern: '序号（先填',
+                    path: 'C:/dir/build_workbook.py',
+                  },
+                  finishedAt: 1_000,
+                  output: {
+                    text: JSON.stringify({
+                      view: 'regions',
+                      files: [
+                        {
+                          path: 'C:/dir/build_workbook.py',
+                          offset: 0,
+                          regions: [
+                            {
+                              start: 387,
+                              end: 388,
+                              hits: [387],
+                              lines: ['序号（先填）', '下一行'],
+                            },
+                          ],
+                        },
+                      ],
+                    }),
+                  },
+                },
+              ],
+            },
+          ]}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  const toggle = host.querySelector<HTMLButtonElement>('button[data-trace-toggle]')!;
+  await act(async () => toggle.click());
+  const wrap = toggle.parentElement!;
+  expect(wrap.querySelector('button[data-tool-input-toggle]')!.textContent).toBe(
+    '序号（先填 · build_workbook.py',
+  );
+  const body = wrap.querySelector<HTMLDivElement>('[data-tool-card-body]')!;
+  expect(body.textContent).toBe('build_workbook.py\n387: 序号（先填）\n388: 下一行');
+  expect(body.textContent).not.toContain('"regions"');
+  expect(body.textContent).not.toContain('"offset"');
+  expect(body.className).not.toContain('border-t');
+  expect(body.parentElement!.className).toContain('border-t');
 });

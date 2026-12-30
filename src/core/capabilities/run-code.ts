@@ -378,8 +378,10 @@ export function createRunCodeTool(
       });
       const previews: Record<string, string> = {};
       const callInputs: Record<string, Record<string, unknown>> = {};
+      const editContexts: Record<string, Record<string, unknown>> = {};
       let nestedArgBytes = 0;
       let callInputsBytes = 0;
+      let editContextsBytes = 0;
       const siteDeployments: unknown[] = [];
       const executionFacts = new Map<string, ExecutionFacts>();
       const connectorSchemas = new Map<string, ConnectorSchemaRecord>();
@@ -390,6 +392,7 @@ export function createRunCodeTool(
             calls: [...calls],
             previews: { ...previews },
             ...(Object.keys(callInputs).length && { callInputs: { ...callInputs } }),
+            ...(Object.keys(editContexts).length && { editContexts: { ...editContexts } }),
             ...(todos.result && { todoResult: todos.result }),
           },
         });
@@ -404,6 +407,7 @@ export function createRunCodeTool(
           details: {
             previews,
             ...(Object.keys(callInputs).length && { callInputs }),
+            ...(Object.keys(editContexts).length && { editContexts }),
             ...(media.metrics.received && { imageDelivery: media.metrics }),
             ...(todos.result && { todoResult: todos.result }),
             ...(siteDeployments.length && { siteDeployments }),
@@ -543,6 +547,32 @@ export function createRunCodeTool(
           }
         }
         const details = result.details && typeof result.details === 'object' ? result.details : {};
+        if (
+          !isError &&
+          name === 'edit' &&
+          'edit' in details &&
+          details.edit &&
+          typeof details.edit === 'object'
+        ) {
+          const editRecord = details.edit as Record<string, unknown>;
+          if (
+            typeof editRecord.startLine === 'number' &&
+            typeof editRecord.oldLines === 'number' &&
+            typeof editRecord.newLines === 'number'
+          ) {
+            const size = Buffer.byteLength(JSON.stringify(editRecord));
+            const stored =
+              editContextsBytes + size <= callInputsTotalBytes
+                ? editRecord
+                : {
+                    startLine: editRecord.startLine,
+                    oldLines: editRecord.oldLines,
+                    newLines: editRecord.newLines,
+                  };
+            editContexts[toolCall.id] = stored;
+            editContextsBytes += Buffer.byteLength(JSON.stringify(stored));
+          }
+        }
         if (
           name === SITE_DEPLOY_TOOL &&
           !isError &&

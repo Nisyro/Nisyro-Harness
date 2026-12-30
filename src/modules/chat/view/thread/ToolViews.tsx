@@ -4,6 +4,9 @@ import type { AgentToolResult, SubagentDetails } from '../../../../core/protocol
 import {
   CodeBracketIcon as CodeXml,
   CommandLineIcon as Terminal,
+  DocumentMagnifyingGlassIcon,
+  FolderOpenIcon,
+  MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline';
 import { ToolCard, ToolOutput } from '../../../../ui/agent/ToolCard';
 import { FileIcon } from '../../../../ui/FileIcon';
@@ -117,19 +120,107 @@ function ReadView({ result, title, failed }: ViewProps & { title: string }) {
   );
 }
 
-function TextView({ result, title, input, failed }: ViewProps & { title: string; input?: string }) {
-  const text = outputText(result);
+function formatSearchOutput(name: 'grep' | 'find' | 'ls', raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{')) return raw;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return raw;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return raw;
+  const record = parsed as Record<string, unknown>;
+  if (name === 'ls' && Array.isArray(record.entries)) {
+    const lines = record.entries.filter((item): item is string => typeof item === 'string');
+    return lines.length ? lines.join('\n') : formatOutput(raw);
+  }
+  if (name === 'find') {
+    if (Array.isArray(record.matches)) {
+      const lines = record.matches.filter((item): item is string => typeof item === 'string');
+      return lines.length ? lines.join('\n') : formatOutput(raw);
+    }
+    if (Array.isArray(record.directories)) {
+      const blocks = record.directories.flatMap((item) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+        const entry = item as Record<string, unknown>;
+        const directory = typeof entry.directory === 'string' ? fileName(entry.directory) : '';
+        const names = Array.isArray(entry.names)
+          ? entry.names.filter((value): value is string => typeof value === 'string')
+          : [];
+        if (!directory && !names.length) return [];
+        return [[`${directory}/`, ...names.map((value) => `  ${value}`)].join('\n')];
+      });
+      return blocks.length ? blocks.join('\n') : formatOutput(raw);
+    }
+  }
+  if (name === 'grep') {
+    if (Array.isArray(record.files)) {
+      const blocks = record.files.flatMap((item) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+        const file = item as Record<string, unknown>;
+        const label = typeof file.path === 'string' ? fileName(file.path) : '';
+        if (Array.isArray(file.regions)) {
+          const regionBlocks = file.regions.flatMap((regionItem) => {
+            if (!regionItem || typeof regionItem !== 'object' || Array.isArray(regionItem))
+              return [];
+            const region = regionItem as Record<string, unknown>;
+            const start = typeof region.start === 'number' ? region.start : 1;
+            const lines = Array.isArray(region.lines)
+              ? region.lines.filter((line): line is string => typeof line === 'string')
+              : [];
+            return lines.length ? [lines.map((line, i) => `${start + i}: ${line}`).join('\n')] : [];
+          });
+          if (!regionBlocks.length) return label ? [label] : [];
+          return [label ? `${label}\n${regionBlocks.join('\n--\n')}` : regionBlocks.join('\n--\n')];
+        }
+        const count = typeof file.count === 'number' ? ` (${file.count})` : '';
+        return label ? [`${label}${count}`] : [];
+      });
+      return blocks.length ? blocks.join('\n\n') : formatOutput(raw);
+    }
+    if (Array.isArray(record.matches)) {
+      const lines = record.matches.flatMap((item) => {
+        if (typeof item === 'string') return [item];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+        const match = item as Record<string, unknown>;
+        const label = typeof match.path === 'string' ? fileName(match.path) : '';
+        const line = typeof match.line === 'number' ? `:${match.line}` : '';
+        const text = typeof match.text === 'string' ? match.text : '';
+        return [`${label}${line}: ${text}`];
+      });
+      return lines.length ? lines.join('\n') : formatOutput(raw);
+    }
+  }
+  return formatOutput(raw);
+}
+
+function TextView({
+  result,
+  title,
+  input,
+  icon,
+  formattedText,
+  failed,
+}: ViewProps & {
+  title: string;
+  input?: string;
+  icon?: React.ReactNode;
+  formattedText?: string;
+}) {
+  const raw = outputText(result);
+  const text = formattedText ?? (raw ? formatOutput(raw) : '');
   if (!text && !input) return null;
   return (
     <div className="mb-1 mt-1 min-w-0">
       <ToolCard
-        copyText={text || undefined}
+        copyText={raw || undefined}
         failed={failed}
-        icon={<CodeXml aria-hidden className="size-3.5 shrink-0 text-ink-2" />}
+        icon={icon ?? <CodeXml aria-hidden className="size-3.5 shrink-0 text-ink-2" />}
         input={input || undefined}
         title={title}
       >
-        {text ? <ToolOutput text={formatOutput(text)} /> : undefined}
+        {text ? <ToolOutput text={text} /> : undefined}
       </ToolCard>
     </div>
   );
@@ -170,7 +261,7 @@ function WriteView({ result, failed }: ViewProps) {
             title={fileName(path) || i18nT('chat.write')}
             titleTooltip={path || undefined}
           >
-            <div className="px-3.5 py-2.5">
+            <div className="px-3 py-1.5">
               <Caption>
                 {hasContent ? i18nT('chat.empty_file') : i18nT('chat.the_parameter_is_too')}
               </Caption>
@@ -182,15 +273,57 @@ function WriteView({ result, failed }: ViewProps) {
   );
 }
 
+export type EditContext = {
+  startLine: number;
+  oldLines: number;
+  newLines: number;
+  oldSnippet?: string;
+  newSnippet?: string;
+};
+
+function readEditContext(value: unknown): EditContext | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.startLine !== 'number' ||
+    typeof record.oldLines !== 'number' ||
+    typeof record.newLines !== 'number'
+  )
+    return undefined;
+  return {
+    startLine: record.startLine,
+    oldLines: record.oldLines,
+    newLines: record.newLines,
+    ...(typeof record.oldSnippet === 'string' && { oldSnippet: record.oldSnippet }),
+    ...(typeof record.newSnippet === 'string' && { newSnippet: record.newSnippet }),
+  };
+}
+
 export function toolEdits(result: AgentToolResult) {
   const input = result.input as {
     oldText?: string;
     newText?: string;
-    edits?: { oldText?: string; newText?: string }[];
+    edits?: { oldText?: string; newText?: string; context?: unknown }[];
   } | null;
-  return (input?.edits ?? (input ? [input] : [])).filter(
-    (edit) => edit.oldText !== undefined && edit.newText !== undefined,
+  if (Array.isArray(input?.edits)) {
+    return input.edits
+      .filter((edit) => edit.oldText !== undefined && edit.newText !== undefined)
+      .map((edit) => {
+        const context = readEditContext(edit.context);
+        return {
+          oldText: edit.oldText!,
+          newText: edit.newText!,
+          ...(context && { context }),
+        };
+      });
+  }
+  if (input?.oldText === undefined || input.newText === undefined) return [];
+  const context = readEditContext(
+    result.output?.details && typeof result.output.details === 'object'
+      ? (result.output.details as Record<string, unknown>).edit
+      : undefined,
   );
+  return [{ oldText: input.oldText, newText: input.newText, ...(context && { context }) }];
 }
 
 function EditView({ result, failed }: ViewProps) {
@@ -207,7 +340,7 @@ function EditView({ result, failed }: ViewProps) {
           title={fileName(path) || i18nT('chat.edit')}
           titleTooltip={path || undefined}
         >
-          <div className="px-3.5 py-2.5">
+          <div className="px-3 py-1.5">
             <Caption>{i18nT('chat.the_parameter_is_too')}</Caption>
           </div>
         </ToolCard>
@@ -217,15 +350,7 @@ function EditView({ result, failed }: ViewProps) {
   return (
     <Suspense fallback={null}>
       <div className="mb-1 mt-1 min-w-0 space-y-1.5">
-        {edits.map((edit, index) => (
-          <EditDiffCard
-            failed={failed}
-            key={index}
-            newText={edit.newText!}
-            oldText={edit.oldText!}
-            path={path}
-          />
-        ))}
+        <EditDiffCard edits={edits} failed={failed} path={path} />
       </div>
     </Suspense>
   );
@@ -284,7 +409,7 @@ function GenericView({ result, failed }: ViewProps) {
         {text ? (
           <ToolOutput text={formatOutput(text)} />
         ) : omitted ? (
-          <div className="px-3.5 py-2.5">
+          <div className="px-3 py-1.5">
             <Caption>{i18nT('chat.the_parameter_is_too')}</Caption>
           </div>
         ) : undefined}
@@ -314,7 +439,7 @@ function ToolView({ result, failed }: ViewProps) {
             failed={failed}
             title={i18nT('chat.submit_plan')}
           >
-            <div className="space-y-1.5 px-3.5 py-2.5">
+            <div className="space-y-1.5 px-3 py-1.5">
               <ChatMarkdown animated={false}>{str('plan')}</ChatMarkdown>
               {failed && <p className="text-ui-chat-body text-ink-2">{outputText(result)}</p>}
             </div>
@@ -340,7 +465,9 @@ function ToolView({ result, failed }: ViewProps) {
       return (
         <TextView
           failed={failed}
-          input={str('path') || '.'}
+          formattedText={formatSearchOutput('ls', outputText(result))}
+          icon={<FolderOpenIcon aria-hidden className="size-3.5 shrink-0 text-ink-2" />}
+          input={str('path') ? fileName(str('path')) : '.'}
           result={result}
           title={i18nT('chat.view')}
         />
@@ -349,7 +476,9 @@ function ToolView({ result, failed }: ViewProps) {
       return (
         <TextView
           failed={failed}
-          input={[str('pattern'), str('path')].filter(Boolean).join(' · ')}
+          formattedText={formatSearchOutput('grep', outputText(result))}
+          icon={<MagnifyingGlassIcon aria-hidden className="size-3.5 shrink-0 text-ink-2" />}
+          input={[str('pattern'), str('path') && fileName(str('path'))].filter(Boolean).join(' · ')}
           result={result}
           title={i18nT('chat.search')}
         />
@@ -358,7 +487,11 @@ function ToolView({ result, failed }: ViewProps) {
       return (
         <TextView
           failed={failed}
-          input={[str('pattern'), str('path')].filter(Boolean).join(' · ')}
+          formattedText={formatSearchOutput('find', outputText(result))}
+          icon={
+            <DocumentMagnifyingGlassIcon aria-hidden className="size-3.5 shrink-0 text-ink-2" />
+          }
+          input={[str('pattern'), str('path') && fileName(str('path'))].filter(Boolean).join(' · ')}
           result={result}
           title={i18nT('chat.find')}
         />

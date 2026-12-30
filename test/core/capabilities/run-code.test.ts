@@ -972,3 +972,38 @@ it('records compacted callInputs for oversized child arguments and calls past cu
   expect(typeof details.callInputs!['command-6']!.command).toBe('string');
   expect(details.callInputs!['command-6']!.command as string).toContain('echo zzz');
 });
+
+it('records editContexts for nested edit calls', async () => {
+  const editContext = {
+    startLine: 9,
+    oldLines: 7,
+    newLines: 7,
+    oldSnippet: 'a\nb\nc\nold\nd\ne\nf\n',
+    newSnippet: 'a\nb\nc\nnew\nd\ne\nf\n',
+  };
+  executeTool.mockResolvedValueOnce({
+    toolCall: { id: 'edit-ctx-1' },
+    isError: false,
+    result: {
+      content: [{ type: 'text', text: 'dir/sample.py' }],
+      details: { edit: editContext },
+    },
+  });
+  const localContext: Pick<ExtensionToolContext, 'tools' | 'executeTool'> = {
+    ...context,
+    tools: [...context.tools, { ...context.tools[0]!, name: 'edit' }],
+  };
+  const result = await runCodeTool.execute(
+    'program',
+    {
+      code: `await tools.edit({ path: 'dir/sample.py', oldText: 'old', newText: 'new' }); return 'ok';`,
+    },
+    undefined,
+    undefined,
+    localContext as ExtensionToolContext,
+  );
+  expect(result.isError).toBe(false);
+  expect((result.details as { editContexts?: Record<string, unknown> }).editContexts).toEqual({
+    'edit-ctx-1': editContext,
+  });
+});

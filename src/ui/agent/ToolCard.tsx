@@ -73,24 +73,22 @@ export function ToolCard({
 
       <div
         className={cn(
-          'flex items-center px-3.5 text-ui-subhead text-ink-2',
-          input
-            ? 'min-h-8 gap-1.5 pt-2.5 pb-1'
-            : cn('min-h-10 gap-2 py-2', hasBody && 'border-b border-line'),
+          'flex items-center px-3 text-ui-subhead text-ink-2',
+          input ? 'gap-1.5 pt-2 pb-0.5' : cn('gap-2 py-1.5', hasBody && 'border-b border-line'),
         )}
       >
         {icon}
         <span
           className={cn(
             'min-w-0 truncate leading-normal',
-            input ? 'font-medium text-ink-2' : 'font-mono text-ink',
+            input ? 'font-medium text-ink-2' : 'font-medium text-ink',
           )}
           title={titleTooltip ?? title}
         >
           {title}
         </span>
         {stats && (
-          <span className="ml-auto inline-flex shrink-0 items-center gap-2 font-mono text-ui-chat-body tabular-nums">
+          <span className="ml-auto inline-flex shrink-0 items-center gap-2 tabular-nums">
             <span className="text-success">+{stats.added}</span>
             <span className="text-danger">-{stats.deleted}</span>
           </span>
@@ -101,7 +99,7 @@ export function ToolCard({
             aria-label="Copy code"
             onClick={copy}
             className={cn(
-              '-mr-1 ml-auto flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-chip px-1.5 text-ui-subhead font-medium transition-colors duration-fast hover:bg-hover',
+              '-mr-1 ml-auto flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-chip px-1.5 text-ui-subhead font-medium transition-colors duration-fast hover:bg-hover',
               copied ? 'text-success' : 'text-ink-2 hover:text-ink',
             )}
           >
@@ -115,7 +113,7 @@ export function ToolCard({
         )}
       </div>
       {input && (
-        <div className="px-3.5 pb-2.5">
+        <div className="px-3 pb-1.5">
           {inputExpanded ? (
             <div
               ref={markVerticalFade}
@@ -127,7 +125,7 @@ export function ToolCard({
                 aria-expanded
                 data-tool-input-toggle
                 onClick={() => setInputExpanded(false)}
-                className="block w-full cursor-pointer text-left font-mono text-ui-chat-body whitespace-pre-wrap break-words text-ink"
+                className="block w-full cursor-pointer text-left font-mono text-ui-chat-body leading-snug whitespace-pre-wrap break-words text-ink"
               >
                 {input}
               </button>
@@ -138,7 +136,7 @@ export function ToolCard({
               aria-expanded={false}
               data-tool-input-toggle
               onClick={() => setInputExpanded(true)}
-              className="line-clamp-2 w-full cursor-pointer text-left font-mono text-ui-chat-body whitespace-pre-wrap break-words text-ink"
+              className="line-clamp-2 w-full cursor-pointer text-left font-mono text-ui-chat-body leading-snug whitespace-pre-wrap break-words text-ink"
             >
               {input}
             </button>
@@ -146,26 +144,27 @@ export function ToolCard({
         </div>
       )}
       {hasBody && (
-        <div
-          ref={markVerticalFade}
-          data-tool-card-body
-          className={cn(
-            input && 'border-t border-line',
-            bodyClassName ?? 'max-h-44 overflow-y-auto',
-            'data-fade-top:mask-t-from-88% data-fade-bottom:mask-b-from-88%',
-          )}
-        >
-          {children}
+        <div className={cn(input && 'border-t border-line')}>
+          <div
+            ref={markVerticalFade}
+            data-tool-card-body
+            className={cn(
+              bodyClassName ?? 'max-h-40 overflow-y-auto',
+              'data-fade-top:mask-t-from-88% data-fade-bottom:mask-b-from-88%',
+            )}
+          >
+            {children}
+          </div>
         </div>
       )}
-      {footer && <div className="border-t border-line px-3.5 py-2">{footer}</div>}
+      {footer && <div className="border-t border-line px-3 py-1.5">{footer}</div>}
     </div>
   );
 }
 
 export const ToolOutput = memo(function ToolOutput({ text }: { text: string }) {
   return (
-    <pre className="px-3.5 py-2.5 font-mono text-ui-chat-body whitespace-pre-wrap break-words text-ink-2">
+    <pre className="px-3 py-1.5 font-mono text-ui-chat-body leading-snug whitespace-pre-wrap break-words text-ink-2">
       {text}
     </pre>
   );

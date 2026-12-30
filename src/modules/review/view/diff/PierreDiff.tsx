@@ -1,6 +1,8 @@
-import { useSyncExternalStore, type CSSProperties } from 'react';
+import { Fragment, useSyncExternalStore, type CSSProperties } from 'react';
+import { EllipsisHorizontalIcon } from '@heroicons/react/24/outline';
 import { parseDiffFromFile } from '@pierre/diffs';
 import { File, FileDiff } from '@pierre/diffs/react';
+import { t as i18nT } from '../../../../core/protocol/i18n';
 import { ToolCard } from '../../../../ui/agent/ToolCard';
 import { FileIcon } from '../../../../ui/FileIcon';
 
@@ -22,7 +24,7 @@ const tokenStyle = {
 } as CSSProperties;
 
 const transparentSurfaceCSS =
-  ':host, pre, code { --diffs-bg: transparent; --diffs-light-bg: transparent; --diffs-dark-bg: transparent; background-color: transparent; }';
+  ':host, pre, code { --diffs-bg: transparent; --diffs-light-bg: transparent; --diffs-dark-bg: transparent; background-color: transparent; } [data-separator] [data-expand-button] { display: none; } [data-separator=line-info-basic] { background-color: var(--field); }';
 
 const baseOptions = {
   diffStyle: 'unified',
@@ -84,24 +86,74 @@ export function CodeFileCard({
   );
 }
 
+type EditDiffContext = {
+  startLine: number;
+  oldLines: number;
+  newLines: number;
+  oldSnippet?: string;
+  newSnippet?: string;
+};
+
+function foldedLinesBetween(
+  prev: EditDiffContext | undefined,
+  curr: EditDiffContext | undefined,
+): number | undefined {
+  if (!prev || !curr) return undefined;
+  const prevEnd = prev.startLine + prev.newLines - 1;
+  const currEnd = curr.startLine + curr.oldLines - 1;
+  if (curr.startLine > prevEnd + 1) return curr.startLine - prevEnd - 1;
+  if (prev.startLine > currEnd + 1) return prev.startLine - currEnd - 1;
+  return 0;
+}
+
 export function EditDiffCard({
   path,
-  oldText,
-  newText,
+  edits,
   failed,
 }: {
   path: string;
-  oldText: string;
-  newText: string;
+  edits: readonly { oldText: string; newText: string; context?: EditDiffContext }[];
   failed: boolean;
 }) {
   const themeType = useAppThemeType();
-  const fileDiff = parseDiffFromFile(
-    { name: path, contents: withFinalNewline(oldText) },
-    { name: path, contents: withFinalNewline(newText) },
+  const diffs = edits.map(({ oldText, newText, context }) => {
+    const oldSource = context?.oldSnippet ?? oldText;
+    const newSource = context?.newSnippet ?? newText;
+    const parsed = parseDiffFromFile(
+      { name: path, contents: withFinalNewline(oldSource) },
+      { name: path, contents: withFinalNewline(newSource) },
+      { context: 3 },
+    );
+    if (!context || context.oldSnippet === undefined || context.startLine <= 1) return parsed;
+    const offset = context.startLine - 1;
+    return {
+      ...parsed,
+      isPartial: true,
+      hunks: parsed.hunks.map((hunk, hunkIndex) => ({
+        ...hunk,
+        collapsedBefore: hunkIndex === 0 ? 0 : hunk.collapsedBefore,
+        additionStart: hunk.additionStart + offset,
+        deletionStart: hunk.deletionStart + offset,
+      })),
+    };
+  });
+  const added = diffs.reduce(
+    (total, fileDiff) => total + fileDiff.hunks.reduce((sum, hunk) => sum + hunk.additionLines, 0),
+    0,
   );
-  const added = fileDiff.hunks.reduce((sum, hunk) => sum + hunk.additionLines, 0);
-  const deleted = fileDiff.hunks.reduce((sum, hunk) => sum + hunk.deletionLines, 0);
+  const deleted = diffs.reduce(
+    (total, fileDiff) => total + fileDiff.hunks.reduce((sum, hunk) => sum + hunk.deletionLines, 0),
+    0,
+  );
+  const relabelSeparators = (node: HTMLElement, _instance: unknown, phase: string) => {
+    if (phase === 'unmount') return;
+    const root = node.shadowRoot;
+    if (!root) return;
+    for (const label of root.querySelectorAll<HTMLElement>('[data-unmodified-lines]')) {
+      const match = /^(\d+)/.exec(label.textContent);
+      if (match) label.textContent = i18nT('review.lines_folded', { count: Number(match[1]) });
+    }
+  };
   return (
     <ToolCard
       bodyClassName="max-h-80 overflow-y-auto"
@@ -111,11 +163,41 @@ export function EditDiffCard({
       title={fileName(path)}
       titleTooltip={path || undefined}
     >
-      <FileDiff
-        fileDiff={fileDiff}
-        options={{ ...baseOptions, overflow: 'wrap', themeType }}
-        style={tokenStyle}
-      />
+      {diffs.map((fileDiff, index) => {
+        const foldedCount =
+          index > 0 ? foldedLinesBetween(edits[index - 1]?.context, edits[index]?.context) : 0;
+        return (
+          <Fragment key={index}>
+            {index > 0 &&
+              (foldedCount === 0 ? (
+                <div className="border-t border-line" />
+              ) : (
+                <div
+                  data-diff-collapsed
+                  className="flex h-6 select-none items-center gap-1.5 border-y border-line bg-field px-3 text-ui-subhead text-ink-3"
+                >
+                  <EllipsisHorizontalIcon aria-hidden className="size-3.5 shrink-0" />
+                  <span>
+                    {foldedCount === undefined
+                      ? i18nT('review.unchanged_lines_folded')
+                      : i18nT('review.lines_folded', { count: foldedCount })}
+                  </span>
+                </div>
+              ))}
+            <FileDiff
+              fileDiff={fileDiff}
+              options={{
+                ...baseOptions,
+                hunkSeparators: 'line-info-basic',
+                onPostRender: relabelSeparators,
+                overflow: 'wrap',
+                themeType,
+              }}
+              style={tokenStyle}
+            />
+          </Fragment>
+        );
+      })}
     </ToolCard>
   );
 }

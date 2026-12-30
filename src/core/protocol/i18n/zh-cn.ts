@@ -2628,6 +2628,8 @@ export const messages: Record<string, string> = {
   'review.diff_layout': '差异布局',
   'review.expand_all_unmodified_code': '展开所有未修改的代码',
   'review.expand_hidden_rows': '展开 {value0} 个隐藏的行',
+  'review.lines_folded': '{count} 行已折叠',
+  'review.unchanged_lines_folded': '未修改内容已折叠',
   'review.explain_changes': '解释更改',
   'review.failed': '{value0}失败',
   'review.failed_to_modify_timeline': '修改时间线失败',

@@ -235,6 +235,7 @@ export function projectMessages(
                 | {
                     previews?: Record<string, string>;
                     callInputs?: Record<string, Record<string, unknown>>;
+                    editContexts?: Record<string, Record<string, unknown>>;
                     siteDeployments?: unknown[];
                     todoResult?: unknown;
                   }
@@ -249,6 +250,7 @@ export function projectMessages(
                 ...(program && {
                   previews: program.previews,
                   ...(program.callInputs && { callInputs: program.callInputs }),
+                  ...(program.editContexts && { editContexts: program.editContexts }),
                   siteDeployments: program.siteDeployments,
                   ...(program.todoResult !== undefined && { todoResult: program.todoResult }),
                 }),
