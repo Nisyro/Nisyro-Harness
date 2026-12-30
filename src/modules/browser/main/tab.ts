@@ -237,6 +237,9 @@ export class Tab extends Surface {
       dialog: this.dialogs?.current,
     };
   }
+  invalidateRevision() {
+    this.generation++;
+  }
   get revision() {
     return this.generation;
   }

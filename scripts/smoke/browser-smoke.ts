@@ -399,7 +399,20 @@ async function run(window: BrowserWindow) {
     () => view()?.webContents.getURL() === url + '/agent#saved',
     'program returned to the original workbench tab',
   );
+  await wait(() => js('!!document.querySelector("[data-browser-resume]")'), 'review handoff');
+  const paused = await state();
+  assert.equal(paused.paused, true);
+  assert.deepEqual(paused.handoff, { tabId: paused.active, reason: 'review' });
+  await capture('browser-handoff');
+  await js('document.querySelector("[data-browser-resume]").click()');
+  await wait(
+    async () =>
+      !(await state()).paused && (await js('!document.querySelector("[data-browser-handoff]")')),
+    'resume model access',
+  );
   const follow = await state();
+  assert.equal(follow.handoff, undefined);
+  assert.equal(follow.active, paused.active);
   assert.equal(follow.tabs.length, 3);
   assert.ok(follow.active);
   const child = follow.tabs.find(

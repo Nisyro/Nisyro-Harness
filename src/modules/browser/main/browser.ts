@@ -38,6 +38,21 @@ export class Browser {
   private partition?: Session;
   active: string | null = null;
   paused = false;
+  private handoff?: BrowserState['handoff'];
+  handOver(
+    tabId: string,
+    revision: number,
+    reason: NonNullable<BrowserState['handoff']>['reason'],
+  ) {
+    const tab = this.get(tabId);
+    if (this.active !== tabId || !tab.attached || tab.revision !== revision)
+      throw new Error('The visible tab changed. Inspect it again before handing over.');
+    retainTab(tab);
+    for (const item of this.tabs.values()) item.invalidateRevision();
+    this.handoff = { tabId, reason };
+    this.paused = true;
+    this.publish();
+  }
   private sequence = 0;
   private activityLog: BrowserActivity[] = [];
   record(tab: Tab, action: string, step?: BrowserActivity['step']) {
@@ -99,6 +114,7 @@ export class Browser {
       tabs: Array.from(this.tabs.values(), (tab) => tab.state),
       active: this.active,
       paused: this.paused,
+      handoff: this.handoff,
       activity: this.operation?.activity,
       program: this.programs.current,
       actions: this.history(undefined, 100),
@@ -228,6 +244,7 @@ export class Browser {
     this.programs.clear(id);
     this.activityLog = this.activityLog.filter((item) => item.tabId !== id);
     this.tabs.delete(id);
+    if (this.handoff?.tabId === id) this.handoff = undefined;
     if (this.active === id) {
       this.selection++;
       this.active = [...this.tabs.keys()][Math.max(0, index - 1)] ?? null;
@@ -249,6 +266,7 @@ export class Browser {
     this.active = null;
     const tabs = [...this.tabs.values()];
     this.tabs.clear();
+    this.handoff = undefined;
     for (const tab of tabs) tab.dispose();
     this.forget();
     this.publish();
@@ -278,6 +296,8 @@ export class Browser {
         this.interrupt();
         break;
       case 'resume':
+        if (byAgent) throw new Error('Only the user can resume browser access.');
+        this.handoff = undefined;
         this.paused = false;
         break;
       case 'closeAll':

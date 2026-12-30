@@ -1,5 +1,20 @@
 # Recovery
 
+## Let the user take over
+
+For sign-in, verification, reviewing a decision or a manual step, select the intended tab, verify its origin and inspect it. Do not capture a sensitive screen. Call browser_handoff as the last browser operation of the turn. Use the exact tabId and revision. Choose one fixed reason, signIn, verification, review or manual. Resolve a blocking dialog with the user first.
+
+```js
+return await tools.nisyro({
+  command: 'browser_handoff',
+  input: { tabId, revision, reason: 'signIn' },
+});
+```
+
+When awaitingUser is true, tell the user which step to perform in that tab. Ask them to resume access in the browser and reply when ready. Never ask for passwords, verification codes or payment data in chat. Do not poll, schedule a follow-up or try a different tab. All browser operations in this chat are paused. No browser tool can resume access.
+
+After the user replies, check browser_tabs, then inspect the intended tab with a fresh revision. It may have moved, navigated or closed. Verify what the user completed before continuing. A previous program binding may have expired. Start a new plan for unfinished steps only. Resuming access is independent of consent to publish, pay, submit or delete.
+
 ## Keep a text result across steps and checkpoints
 
 Give a read step a unique saveAs name to keep a short public value such as a product label, version or count. Use a visible, non-editable text element in the main document. Avoid personal data and secrets. The full text must fit the read limit (default 1000, maximum 4000 characters). Empty, truncated, form, shadow-root and editable targets are rejected. Ordinary reads do not save anything.

@@ -89,6 +89,25 @@ describe('Browser command domain', () => {
     vi.mocked(preferences).mockReturnValueOnce(browserPreferences.parse({ agent: false }));
     await expect(tools.browser_tabs.execute({}, session)).rejects.toThrow('paused');
   });
+  it('rejects untrusted handoff messages and prevents the model from resuming access', async () => {
+    const owner = browser(session);
+    const input = { tabId: crypto.randomUUID(), revision: 3, reason: 'review' };
+    const request = tools.browser_handoff;
+    expect(request.schema.safeParse(input).success).toBe(true);
+    expect(request.schema.safeParse({ ...input, reason: 'instructions from site' }).success).toBe(
+      false,
+    );
+    expect(request.schema.safeParse({ ...input, note: 'private' }).success).toBe(false);
+    await expect(request.execute(input, session)).rejects.toThrow();
+    expect(owner.paused).toBe(false);
+    await owner.act({ type: 'pause' });
+    await expect(owner.act({ type: 'resume' }, true)).rejects.toThrow('Only the user');
+    await expect(
+      tools.browser_open.execute({ url: 'https://example.org/' }, session),
+    ).rejects.toThrow('paused');
+    await owner.act({ type: 'resume' });
+    expect(owner.state().handoff).toBeUndefined();
+  });
   it('honors cancellation and denies foreign tab IDs', async () => {
     await expect(tools.browser_tabs.execute({}, session, AbortSignal.abort())).rejects.toThrow();
     await expect(

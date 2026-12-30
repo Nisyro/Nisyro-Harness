@@ -101,6 +101,7 @@ function Page({
   const id = tab.id;
   const agent = useBrowser((s) => s.preferences?.agent);
   const act = (action: BrowserAction) => send(action, state.scope);
+  const handoff = agent && state.paused && state.handoff?.tabId === id ? state.handoff : undefined;
   const toggle = state.paused ? 'resume' : 'pause';
   const [draft, setDraft] = useState<string | null>(null);
   const [find, setFind] = useState<string | null>(null);
@@ -277,7 +278,7 @@ function Page({
             <span className="truncate">{t('browser.' + state.activity)}</span>
           </span>
         )}
-        {agent && (
+        {agent && !handoff && (
           <IconButton
             aria-label={t('browser.' + toggle)}
             title={t('browser.' + toggle)}
@@ -381,6 +382,21 @@ function Page({
           close={() => setActivity(false)}
           clear={() => act({ type: 'clearActivity', id })}
         />
+      )}
+      {handoff && (
+        <section
+          role="status"
+          data-browser-handoff=""
+          className="flex min-w-0 items-center gap-2 border-b border-line px-3 py-2"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-ui-body text-ink">{t('browser.handoff_' + handoff.reason)}</div>
+            <div className="text-ui-caption text-ink-2">{t('browser.handoff_hint')}</div>
+          </div>
+          <Button size="sm" data-browser-resume="" onClick={() => act({ type: 'resume' })}>
+            {t('browser.resume')}
+          </Button>
+        </section>
       )}
       {tab.dialog && (
         <section

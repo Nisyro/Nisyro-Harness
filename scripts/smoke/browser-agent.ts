@@ -98,6 +98,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       `const probe=await call('browser_probe',{tabId:plan.tabId,revision:plan.revision,tests:[{role:'textbox',name:'Topic',count:1}]});if(!probe.untrusted.tests[0].matched)return probe;return await call('browser_program',{...plan,stepBudget:1})`,
     setup +
       `const comparison=await call('browser_compare',{sources:tabs.map(({tabId,revision})=>({tabId,revision})),fields:{heading:{selector:'h2'},route:{selector:'body > p:last-of-type'}}}); if(!comparison.complete || comparison.fields[0].status!=='equal'||comparison.fields[1].status!=='different')return comparison;const {programs:[checkpoint]}=await call('browser_program_status',{programId:plan.programId}); if(checkpoint.status!=='checkpoint'||checkpoint.nextStep!==1) return checkpoint;return await call('browser_program',{...plan,resumeFrom:checkpoint.nextStep})`,
+    setup + `return await call('browser_handoff',{tabId:active,revision,reason:'review'})`,
   ];
   const provider = createServer((request, response) => {
     if (request.url !== '/v1/chat/completions') {
@@ -123,7 +124,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         media = receivedImages(input.messages);
         omitted = lastResult.includes('Images omitted');
       }
-      if (usesTools && calls === turns.length) {
+      if (usesTools && calls === turns.length - 1) {
         programMedia = receivedImages(input.messages).slice(-2);
         programOmitted = lastResult.includes('Images omitted');
       }
@@ -131,7 +132,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       const code = turns[calls];
       if (
         result &&
-        calls === turns.length &&
+        calls === turns.length - 1 &&
         lastResult.includes('Agent draft') &&
         lastResult.includes(id) &&
         lastResult.includes('previousRevision') &&
@@ -152,6 +153,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'Project notes',
           'region verified',
           'background preserved',
+          'browser_handoff',
           'browser_locate',
           'browser_form',
           'Topic',
@@ -234,7 +236,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       text:
         'Open and inspect ' +
         url +
-        ' and save Agent draft as the topic, then open the details link, read its route, return to the original tab and verify the saved topic using the nisyro tool.',
+        ' and save Agent draft as the topic, then open the details link, read its route, return to the original tab and verify the saved topic using the nisyro tool. Hand the tab back to me for review.',
       attachments: [],
       comments: [],
       context: [],
@@ -279,6 +281,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       }),
     );
     assert.ok(completed, lastResult.slice(0, 1000));
+    assert.match(lastResult, /awaitingUser/);
     assert.deepEqual(
       programMedia.map((item) => item.split(' ')[0]),
       vision ? ['blue', 'red'] : [],

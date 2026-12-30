@@ -54,7 +54,9 @@ export interface BrowserActivity {
   status: 'running' | 'ok' | 'failed' | 'verify' | 'skipped';
   step?: { programId: string; index: number; total: number };
 }
+export const handoffReason = z.enum(['signIn', 'verification', 'review', 'manual']);
 export interface BrowserState {
+  handoff?: { tabId: string; reason: z.output<typeof handoffReason> };
   actions?: BrowserActivity[];
   program?: ProgramProgress;
   scope: string;

@@ -225,7 +225,46 @@ async function run() {
         Array.from({ length: count }, (_, i) => ({ sku: String(i), item: 'Item ' + i })),
       );
     }
-    await runBrowser('browser_tab', { ...listPage, action: 'close' });
+    {
+      const request = { ...listScope, reason: 'manual' };
+      const handoff = () => runBrowser('browser_handoff', request);
+      const state = async () =>
+        z
+          .object({
+            paused: z.boolean(),
+            handoff: z.object({ tabId: z.uuid(), reason: z.string() }).optional(),
+          })
+          .parse(await browserModule.ipc!.call('state', session));
+      await assert.rejects(
+        runBrowser('browser_handoff', { ...request, revision: request.revision + 1 }),
+        /revision/,
+      );
+      const other = z
+        .object({ tabId: z.uuid() })
+        .parse(await runBrowser('browser_open', { url: new URL('/scroll-test', url).href }));
+      await assert.rejects(handoff(), /Tab changed/);
+      await runBrowser('browser_tab', { ...other, action: 'close' });
+      assert.equal((await state()).paused, false);
+      z.object({ paused: z.literal(true), awaitingUser: z.literal(true) }).parse(await handoff());
+      assert.deepEqual((await state()).handoff, { tabId: listPage.tabId, reason: 'manual' });
+      await assert.rejects(runBrowser('browser_tabs'), /paused/);
+      await assert.rejects(runBrowser('browser_open', { url }), /paused/);
+      await browserModule.ipc!.call('action', { scope: session, action: { type: 'resume' } });
+      assert.equal((await state()).handoff, undefined);
+      await assert.rejects(handoff(), /revision/);
+      const fresh = z
+        .object({ revision: z.number() })
+        .parse(await runBrowser('browser_inspect', listPage));
+      assert.ok(fresh.revision > request.revision);
+      await runBrowser('browser_handoff', { ...request, ...fresh });
+      await browserModule.ipc!.call('action', {
+        scope: session,
+        action: { type: 'close', id: listPage.tabId },
+      });
+      assert.equal((await state()).paused, true);
+      assert.equal((await state()).handoff, undefined);
+      await browserModule.ipc!.call('action', { scope: session, action: { type: 'resume' } });
+    }
     {
       const slow = z
         .object({ tabId: z.uuid() })

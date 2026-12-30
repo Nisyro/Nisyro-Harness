@@ -95,6 +95,12 @@ export const messages: Record<string, string> = {
   'browser.close_hint':
     'Sign-ins and recent pages in this chat will be cleared. Unsaved changes will be lost.',
   'browser.pause': 'Pause model access',
+  'browser.handoff_signIn': 'Sign in on this tab',
+  'browser.handoff_verification': 'Complete verification on this tab',
+  'browser.handoff_review': 'Review this page',
+  'browser.handoff_manual': 'Complete the step on this tab',
+  'browser.handoff_hint':
+    'Model access to the browser is paused for this chat. When ready, resume access and reply in chat.',
   'browser.resume': 'Resume model access',
   'browser.preview': 'Browser preview',
   'browser.popout': 'Open in browser tab',
