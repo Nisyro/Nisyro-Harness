@@ -49,3 +49,63 @@ it('returns previous evidence when a click has no confirmed effect', async () =>
     untrusted: { rows: [{ id: 'a' }] },
   });
 });
+
+it('keeps only confirmed pages when the next page remains busy or lacks an end marker', async () => {
+  for (const [busy, reason] of [
+    [true, 'busy'],
+    [false, 'end-unconfirmed'],
+  ] as const) {
+    let clicks = 0;
+    const result = await paginate(
+      {
+        ...input,
+        timeout: 600,
+        endMarker: 'footer',
+        summary: { columns: ['id'], expectedRows: 1, includeRows: true },
+      },
+      {
+        signal: new AbortController().signal,
+        check: () => {},
+        navigated: () => false,
+        read: async () =>
+          clicks
+            ? { busy, rows: [{ id: '999' }], next: 'disabled', endConfirmed: false }
+            : { rows: [{ id: '1' }], next: 'ready', ref: 'control' },
+        click: async (_ref, confirm) => {
+          await confirm();
+          clicks++;
+        },
+      },
+    );
+    expect(result).toMatchObject({
+      reason,
+      count: 1,
+      clicks: 1,
+      untrusted: {
+        rows: [{ id: '1' }],
+        summary: { complete: false, columns: { id: { sum: '1' } } },
+      },
+    });
+    expect(clicks).toBe(1);
+  }
+});
+it('rechecks readiness before dispatch when a loading indicator returns', async () => {
+  let preparing = false;
+  let clicked = false;
+  const result = await paginate(
+    { ...input, busy: '.loading' },
+    {
+      signal: new AbortController().signal,
+      check: () => {},
+      navigated: () => false,
+      read: async () => ({ busy: preparing, rows: [{ id: '1' }], next: 'ready', ref: 'control' }),
+      click: async (_ref, confirm) => {
+        preparing = true;
+        await confirm();
+        clicked = true;
+      },
+    },
+  );
+  expect(clicked).toBe(false);
+  expect(result).toMatchObject({ reason: 'page-changed', clicks: 0 });
+});

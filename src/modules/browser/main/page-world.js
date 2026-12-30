@@ -1425,10 +1425,17 @@ export default function pageAction(input, nonce) {
       }
     }
     if (input.action === 'paginate') {
+      const waiting = { rows: [], next: 'missing', busy: true };
+      if (
+        input.busy &&
+        Array.from(document.querySelectorAll(input.busy)).some((node) => visible(node))
+      )
+        return waiting;
       const rows = [];
       let size = 0;
       for (const row of document.querySelectorAll(input.selector)) {
         if (!visible(row)) continue;
+        if (row.closest('[aria-busy=true]')) return waiting;
         const data = Object.fromEntries(
           Object.entries(input.fields).map(([name, spec]) => {
             if (spec.selector && row.querySelectorAll(spec.selector).length !== 1)
@@ -1458,12 +1465,21 @@ export default function pageAction(input, nonce) {
         (button.closest('form') && button.matches('button:not([type=button])'))
       )
         return { rows, next: 'unsupported' };
-      if (
-        button.matches(':disabled,[aria-disabled=true]') ||
-        button.closest('[inert],[aria-disabled=true]')
-      )
-        return { rows, next: 'disabled' };
+      if (button.closest('[aria-busy=true]')) return waiting;
       if (describe(button).name !== input.next.name) return { rows, next: 'changed' };
+      if (button.closest('[inert]') || button.parentElement?.closest('[aria-disabled=true]'))
+        return { rows, next: 'unsupported' };
+      if (button.matches(':disabled,[aria-disabled=true]')) {
+        if (!input.endMarker) return { rows, next: 'disabled' };
+        const markers = Array.from(document.querySelectorAll(input.endMarker)).filter((node) =>
+          visible(node),
+        );
+        return {
+          rows,
+          next: 'disabled',
+          endConfirmed: markers.length === 1 && !markers[0].closest('[aria-busy=true]'),
+        };
+      }
       return { rows, next: 'ready', ref: reference(button) };
     }
     if (input.action === 'collect') {

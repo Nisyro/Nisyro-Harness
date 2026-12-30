@@ -15,6 +15,8 @@ export const pagination = z
     limit,
     settleMs,
     next: z.strictObject({ selector, name: z.string().trim().min(1).max(200) }),
+    busy: selector.optional(),
+    endMarker: selector.optional(),
     maxPages: z.int().min(1).max(20).default(5),
     timeout: z.int().min(500).max(15000).default(5000),
   })
@@ -31,6 +33,8 @@ export const pagination = z
 const batch = z.object({
   rows: z.array(z.record(z.string(), z.union([z.string(), z.boolean(), z.null()]))),
   next: z.enum(['ready', 'disabled', 'missing', 'ambiguous', 'changed', 'unsupported', 'overflow']),
+  busy: z.boolean().default(false),
+  endConfirmed: z.boolean().optional(),
   ref: z.string().optional(),
 });
 type Snapshot = z.output<typeof batch>;
@@ -69,6 +73,8 @@ export async function paginate(input: Request, driver: Driver) {
         fields: input.fields,
         key: input.key,
         next: input.next,
+        busy: input.busy,
+        endMarker: input.endMarker,
       }),
     );
     driver.signal.throwIfAborted();
@@ -83,8 +89,22 @@ export async function paginate(input: Request, driver: Driver) {
       let pending = '';
       let since = 0;
       let stable: Snapshot | undefined;
+      let waiting: string | undefined;
       while (Date.now() < until) {
         const current = await read();
+        if (Date.now() >= until) break;
+        waiting = current.busy
+          ? 'busy'
+          : input.endMarker && current.next === 'disabled' && current.endConfirmed !== true
+            ? 'end-unconfirmed'
+            : undefined;
+        if (waiting) {
+          pending = '';
+          await delay(Math.min(80, Math.max(0, until - Date.now())), undefined, {
+            signal: driver.signal,
+          });
+          continue;
+        }
         if (current.next === 'overflow') return finish('batch-too-large');
         const signature = JSON.stringify(current);
         if (signature !== pending) {
@@ -101,7 +121,7 @@ export async function paginate(input: Request, driver: Driver) {
         }
         await delay(Math.min(80, input.settleMs), undefined, { signal: driver.signal });
       }
-      if (!stable) return finish(clicks ? 'unconfirmed-transition' : 'no-stable-rows');
+      if (!stable) return finish(waiting ?? (clicks ? 'unconfirmed-transition' : 'no-stable-rows'));
       const ids = identity(stable);
       if (samples.has(ids)) return finish('repeated-page');
       samples.add(ids);

@@ -505,6 +505,19 @@ app
         </section><section aria-label="Quotes">${[1, 2, 3].map((i) => `<div><span>Quote ${i}</span><span>${i * 12}</span></div>`).join('')}</section><nav>${[1, 2, 3].map((i) => `<div><b>Skip ${i}</b><span>Link</span></div>`).join('')}</nav>`);
         return;
       }
+      if (request.url === '/pending-pages') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<!doctype html><button id="wrong" disabled>Archive</button><button id="more">Next</button><div id="loader" hidden>Loading</div><main><article>1</article></main><output>Clicks 0</output><footer hidden>Done</footer><script>
+          const button=document.querySelector('#more'),main=document.querySelector('main'),loader=document.querySelector('#loader');let clicks=0;
+          button.onclick=()=>{
+            document.querySelector('output').textContent='Clicks '+(++clicks);
+            button.disabled=true;main.innerHTML='<article>999</article>';
+            if(clicks===1)main.setAttribute('aria-busy','true');else loader.hidden=false;
+            setTimeout(()=>{main.removeAttribute('aria-busy');loader.hidden=true;main.innerHTML='<article>'+(clicks+1)+'</article>';button.disabled=clicks===2;if(clicks===2)document.querySelector('footer').hidden=false},520);
+          };
+        </script>`);
+        return;
+      }
       if (request.url === '/large-pages') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<!doctype html><button>Next group</button><output></output><main></main><script>
@@ -3925,6 +3938,84 @@ app
           await runBrowser('browser_tab', { ...pageId, action: 'close' });
           await rm(exportRoot, { recursive: true, force: true });
         }
+      }
+      {
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/pending-pages', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: 'article' });
+        const stamp = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', opened));
+        const request = {
+          ...stamp,
+          selector: 'article',
+          key: 'id',
+          fields: { id: {} },
+          settleMs: 100,
+          timeout: 2500,
+          summary: { columns: ['id'], expectedRows: 1 },
+        };
+        const wrong = await runBrowser('browser_paginate', {
+          ...request,
+          next: { selector: '#wrong', name: 'Next' },
+        });
+        assert.equal(
+          z.object({ reason: z.string() }).parse(wrong).reason,
+          'next-changed',
+          'Disabled replacement must not certify the last page',
+        );
+        z.object({
+          clicks: z.literal(0),
+          untrusted: z.object({ summary: z.object({ complete: z.literal(false) }) }),
+        }).parse(wrong);
+        const next = { selector: '#more', name: 'Next' };
+        const full = await runBrowser('browser_paginate', {
+          ...request,
+          next,
+          busy: '#loader',
+          summary: { columns: ['id'], expectedRows: 3, includeRows: true },
+        });
+        z.object({
+          reason: z.literal('next-disabled'),
+          clicks: z.literal(2),
+          count: z.literal(3),
+          untrusted: z.object({
+            rows: z.tuple([
+              z.object({ id: z.literal('1') }),
+              z.object({ id: z.literal('2') }),
+              z.object({ id: z.literal('3') }),
+            ]),
+            summary: z.object({
+              complete: z.literal(true),
+              columns: z.object({ id: z.object({ sum: z.literal('6') }) }),
+            }),
+          }),
+        }).parse(full);
+        const blocked = await runBrowser('browser_paginate', {
+          ...request,
+          next,
+          endMarker: 'footer[hidden]',
+          timeout: 600,
+        });
+        z.object({
+          reason: z.literal('end-unconfirmed'),
+          clicks: z.literal(0),
+          untrusted: z.object({ summary: z.object({ complete: z.literal(false) }) }),
+        }).parse(blocked);
+        const final = await runBrowser('browser_paginate', {
+          ...request,
+          next,
+          endMarker: 'footer',
+        });
+        z.object({ reason: z.literal('next-disabled'), clicks: z.literal(0) }).parse(final);
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Clicks 2' });
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
       {
         const opened = z

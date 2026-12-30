@@ -104,4 +104,6 @@ return await tools.nisyro({
 });
 ```
 
+For asynchronous tables set busy to a CSS selector for a visible loading indicator. The collector also waits while a matched row, next control or their ancestors declare aria-busy. If the next button can temporarily become disabled, set endMarker to the CSS selector of a unique message visible only on the last page. The collector then requires both the expected disabled button and one visible marker. A busy or end-unconfirmed timeout preserves earlier batches and excludes the pending page. Inspect the page before taking further action. Never retry a pagination click just because confirmation timed out. A renamed disabled control, inert panel or disabled ancestor cannot confirm the end.
+
 The pages array gives each page's offset and added row count in untrusted.rows. Use the source total to check coverage. Check the current page if the next control is missing, changed or disabled. On a repeated page, key conflict or unconfirmed transition, stop and inspect. Never assume partial data covers all records. At a page limit the current page has already been collected. A navigation result only includes rows from the old document. Inspect the destination and get a new revision before continuing.
