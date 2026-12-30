@@ -273,3 +273,35 @@ it('checks frame outcomes only on specific documents and gates program continuat
     true,
   );
 });
+
+it('bounds passage search in a single document', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 3 };
+  const search = (options: object) =>
+    tools.browser_find.schema.safeParse({ ...scope, query: 'term', ...options }).success;
+  expect(tools.browser_find.effect).toBe('read');
+  expect(search({})).toBe(true);
+  for (const bad of [
+    { query: ' ' },
+    { query: 'a'.repeat(257) },
+    { limit: 21 },
+    { context: 301 },
+    { cursor: 'stale' },
+    { ref: 'item', selector: 'p' },
+  ])
+    expect(search(bad)).toBe(false);
+  expect(
+    tools.browser_program.schema.safeParse({
+      ...scope,
+      steps: [{ action: 'find', query: 'exact', target: { selector: 'main' } }],
+    }).success,
+  ).toBe(true);
+  expect(
+    tools.browser_frame_read.schema.safeParse({
+      ...scope,
+      frameId: '0'.repeat(32),
+      action: 'find',
+      query: 'match',
+      limit: 0,
+    }).success,
+  ).toBe(false);
+});

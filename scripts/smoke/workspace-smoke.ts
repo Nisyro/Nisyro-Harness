@@ -343,6 +343,13 @@ app
         response.end('Saved');
         return;
       }
+      if (request.url === '/find-text') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end(
+          `<!doctype html><h1>Search</h1><main><p>First 🚀A+B [4] tail</p><p>second a+<b>b</b>   [4] final</p><p hidden>secret a+b [4]</p><div style="opacity:0"><span>a+b [4]</span></div><textarea>private A+B [4]</textarea><div contenteditable="true">editable A+B [4]</div><div id="host"></div></main><footer>A+B [4]</footer><button onclick="document.querySelector('p').textContent='changed'">Replace</button><script>document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<p>shadow A+B [4] result</p>'</script>`,
+        );
+        return;
+      }
       if (request.url === '/program-read') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<!DOCTYPE html><input aria-label="Draft" value="Other"><input id="private" type="password" value="never-in-trace"><button id="update">Refresh</button><section id="content"><input id="draft" aria-label="Draft" value="Old"></section><section id="other"><table><tr><td>Unrelated</td></tr></table></section><output>Idle</output><script>
@@ -523,6 +530,65 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/find-text', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: 'main' });
+        const stamp = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', opened));
+        const search = { ...stamp, query: 'A+B [4]', selector: 'main', limit: 1, context: 1 };
+        const first = z
+          .object({
+            untrusted: z.object({
+              total: z.literal(3),
+              matches: z.tuple([z.object({ before: z.literal('🚀'), ref: z.string() })]),
+              nextCursor: z.string(),
+            }),
+          })
+          .parse(await runBrowser('browser_find', search)).untrusted;
+        const next = { ...search, cursor: first.nextCursor, context: 50, limit: 10 };
+        const rest = await runBrowser('browser_find', next);
+        z.object({
+          untrusted: z.object({
+            offset: z.literal(1),
+            nextCursor: z.null(),
+            matches: z.tuple([
+              z.object({ match: z.literal('a+b [4]') }),
+              z.object({ before: z.literal('shadow ') }),
+            ]),
+          }),
+        }).parse(rest);
+        assert.doesNotMatch(JSON.stringify(rest), /private|editable|secret/);
+        await assert.rejects(
+          runBrowser('browser_find', { ...next, query: 'shadow' }),
+          /expired|changed/,
+        );
+        const plan = await runBrowser('browser_program', {
+          ...stamp,
+          steps: [
+            {
+              action: 'find',
+              query: search.query,
+              target: { selector: 'main' },
+              caseSensitive: true,
+            },
+          ],
+        });
+        z.object({
+          complete: z.literal(true),
+          trace: z.tuple([z.object({ untrusted: z.object({ total: z.literal(2) }) })]),
+        }).parse(plan);
+        await runBrowser('browser_act', { ...stamp, action: 'click', selector: 'button' });
+        await assert.rejects(runBrowser('browser_find', next), /expired|changed/);
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
+      }
       {
         const opened = z
           .object({ tabId: z.uuid() })
@@ -1832,6 +1898,18 @@ app
       assert.deepEqual(nested.ancestors, [child.origin]);
       assert.equal(nested.origin, 'http://127.0.0.1:' + childAddress.port);
       const nestedScope = { ...frameScope, frameId: nested.frameId };
+      const outerFind = await runBrowser('browser_frame_read', {
+        ...childScope,
+        action: 'find',
+        query: 'Outer only',
+      });
+      z.object({ untrusted: z.object({ total: z.literal(1) }) }).parse(outerFind);
+      const innerFind = await runBrowser('browser_frame_read', {
+        ...nestedScope,
+        action: 'find',
+        query: 'Outer only',
+      });
+      z.object({ untrusted: z.object({ total: z.literal(0) }) }).parse(innerFind);
       const frameData = await runBrowser('browser_frame_read', {
         ...nestedScope,
         action: 'datasets',
@@ -2126,6 +2204,10 @@ app
         frameId: child.frameId,
         request,
       });
+      await assert.rejects(
+        runBrowser('browser_frame_read', { ...nestedScope, action: 'find', query: 'Outer only' }),
+        /Frame changed/,
+      );
       const frameProof = {
         condition: { selector: 'output', text: 'Embedded draft' },
         stopOn: [{ label: 'manual', condition: { selector: 'output', text: 'Manual review' } }],

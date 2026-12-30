@@ -726,6 +726,145 @@ export default function pageAction(input, nonce) {
   }
   if (input.action === 'probe') return input.tests.map((test) => evaluate(test, true));
   if (input.action === 'wait') return evaluate(input, false);
+  if (input.action === 'find') {
+    const root = input.ref || input.selector ? target() : document.body;
+    if (!root || !visible(root)) throw Error('Choose a visible search region.');
+    const excluded =
+      'input,textarea,select,option,script,style,template,noscript,[contenteditable],[role=textbox],[hidden],[inert],[aria-hidden=true]';
+    const reject = (element) => sensitive(element) || element.matches(excluded);
+    const host = (element) => element.parentElement ?? element.getRootNode().host;
+    let ancestor = root;
+    while (ancestor) {
+      const css = getComputedStyle(ancestor);
+      if (
+        reject(ancestor) ||
+        css.opacity === '0' ||
+        css.display === 'none' ||
+        css.visibility === 'hidden'
+      )
+        throw Error('Choose visible non-editable page text.');
+      ancestor = host(ancestor);
+    }
+    const blocks = [];
+    let container;
+    let content = '';
+    let visited = 0;
+    let length = 0;
+    let truncated = false;
+    const flush = () => {
+      const text = content.replace(/\s+/gu, ' ').trim();
+      if (text) blocks.push({ element: container, text });
+      content = '';
+    };
+    const stack = [{ node: root, block: root }];
+    while (stack.length) {
+      const { node, block } = stack.pop();
+      if (++visited > 50000 || length >= 1000000) {
+        truncated = true;
+        break;
+      }
+      if (node.nodeType === 3) {
+        if (container !== block) {
+          flush();
+          container = block;
+        }
+        const value = node.nodeValue || '';
+        content += value.slice(0, 1000000 - length);
+        length += value.length;
+        if (length > 1000000) {
+          truncated = true;
+          break;
+        }
+        continue;
+      }
+      if (node.nodeType !== 1 || reject(node) || node.localName === 'iframe') continue;
+      const style = getComputedStyle(node);
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        style.opacity === '0' ||
+        style.contentVisibility === 'hidden'
+      )
+        continue;
+      if (node.localName === 'br') {
+        content += ' ';
+        continue;
+      }
+      const region = style.display === 'inline' || style.display === 'contents' ? block : node;
+      const children =
+        node.localName === 'slot'
+          ? node.assignedNodes({ flatten: true })
+          : (node.shadowRoot ?? node).childNodes;
+      const capacity = Math.max(0, 50000 - visited - stack.length);
+      if (children.length > capacity) truncated = true;
+      for (let index = Math.min(children.length, capacity) - 1; index >= 0; index--)
+        stack.push({ node: children[index], block: region });
+    }
+    flush();
+    const queryText = input.query.replace(/\s+/gu, ' ');
+    const key = JSON.stringify([queryText, input.caseSensitive]);
+    const cursors = (state.searchCursors ??= new Map());
+    for (const [id, entry] of cursors) if (Date.now() - entry.created > 120000) cursors.delete(id);
+    const previous = input.cursor ? cursors.get(input.cursor) : undefined;
+    if (
+      input.cursor &&
+      (!previous ||
+        previous.key !== key ||
+        previous.root.deref() !== root ||
+        previous.truncated !== truncated ||
+        previous.blocks.length !== blocks.length ||
+        blocks.some(
+          ({ text, element }, i) =>
+            previous.blocks[i].text !== text || previous.blocks[i].element.deref() !== element,
+        ))
+    )
+      throw Error('Search expired or text changed. Start again without cursor.');
+    const escaped = Array.from(queryText, (ch) =>
+      '\\^$.*+?()[]{}|'.includes(ch) ? '\\' + ch : ch,
+    ).join('');
+    const pattern = new RegExp(escaped, input.caseSensitive ? 'gu' : 'giu');
+    const offset = previous?.offset ?? 0;
+    const matches = [];
+    let total = 0;
+    for (const { text, element } of blocks) {
+      pattern.lastIndex = 0;
+      let match;
+      while ((match = pattern.exec(text)) !== null) {
+        const index = total++;
+        if (index < offset || matches.length >= input.limit) continue;
+        const start = match.index,
+          end = pattern.lastIndex;
+        let left = Math.max(0, start - input.context),
+          right = Math.min(text.length, end + input.context);
+        if (left > 0 && /[\uDC00-\uDFFF]/u.test(text[left])) left--;
+        if (right < text.length && /[\uDC00-\uDFFF]/u.test(text[right])) right++;
+        matches.push({
+          index,
+          ref: reference(element),
+          role: semanticRole(element).slice(0, 80),
+          before: text.slice(left, start),
+          match: match[0],
+          after: text.slice(end, right),
+          moreBefore: left > 0,
+          moreAfter: right < text.length,
+        });
+      }
+    }
+    let nextCursor = null;
+    if (offset + matches.length < total) {
+      nextCursor = nonce;
+      cursors.set(nextCursor, {
+        key,
+        root: new WeakRef(root),
+        blocks: blocks.map(({ element, text }) => ({ element: new WeakRef(element), text })),
+        offset: offset + matches.length,
+        created: Date.now(),
+        truncated,
+      });
+      if (cursors.size > 3) cursors.delete(cursors.keys().next().value);
+    }
+    return { matches, total, offset, nextCursor, truncated };
+  }
   if (input.action === 'text') {
     const root = input.ref || input.selector ? target() : document.body;
     const value = rendered(root);

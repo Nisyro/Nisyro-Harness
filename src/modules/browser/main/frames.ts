@@ -1,3 +1,4 @@
+import { findOptions, findScope, oneScope } from './find-text';
 import {
   pageTest,
   outcomeOptions,
@@ -58,6 +59,9 @@ const verify = z
   .optional();
 function readActions<T extends z.ZodRawShape>(scope: T) {
   return [
+    z
+      .strictObject({ ...scope, action: z.literal('find'), ...findOptions, ...findScope })
+      .refine((value) => oneScope(value), 'Use one search region.'),
     z.strictObject({
       ...scope,
       action: z.literal('probe'),
@@ -427,6 +431,7 @@ export async function visitFrame(
       );
       return outcome;
     };
+    if (input.action === 'find') return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'probe')
       return { ...info, untrusted: { tests: await probe(input.tests) } };
     if (input.action === 'outcome') {

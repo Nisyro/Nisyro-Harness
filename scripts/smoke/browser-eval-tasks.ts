@@ -26,6 +26,7 @@ export const allowed = [
   'help',
   'browser_inspect',
   'browser_text',
+  'browser_find',
   'browser_outline',
   'browser_locate',
   'browser_context',
