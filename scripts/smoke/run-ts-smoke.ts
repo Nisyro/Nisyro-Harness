@@ -20,6 +20,7 @@ const smokes: Record<string, SmokeConfig> = {
     timeout: 180000,
     minify: false,
   },
+  'browser-eval': { external: ['node-pty', /^@earendil-works\//], timeout: 510000, minify: false },
   'browser-smoke': { external: ['node-pty', /^@earendil-works\//], timeout: 60000 },
   'desktop-smoke': { external: ['node-pty', /^@earendil-works\//], timeout: 60000 },
   'pdf-smoke': { external: ['node-pty', /^@earendil-works\//], timeout: 120000 },

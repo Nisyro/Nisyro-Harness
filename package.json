@@ -56,6 +56,7 @@
     "package:dist": "pnpm build:scopedfs && node scripts/build/prepare-runtime.ts && pnpm fetch:remote-rg && pnpm build && electron-builder --publish never",
     "smoke": "electron . --smoke-test",
     "smoke:runtime": "node scripts/smoke/run-ts-smoke.ts runtime-smoke",
+    "eval:browser": "node scripts/smoke/run-ts-smoke.ts browser-eval",
     "smoke:browser": "node scripts/smoke/run-ts-smoke.ts browser-smoke",
     "smoke:desktop": "node scripts/smoke/run-ts-smoke.ts desktop-smoke",
     "smoke:workspace": "node scripts/smoke/run-ts-smoke.ts workspace-smoke",

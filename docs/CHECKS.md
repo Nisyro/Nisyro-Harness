@@ -23,6 +23,14 @@
 
 LinkedIn 的这条署名链接对自动请求返回 999，外链任务跳过该地址。
 
+## 浏览器任务评测
+
+执行 `pnpm eval:browser --fixture`，使用脚本模拟模型响应，验证本地 HTTP 接口、Electron 页面、命令执行和评分。脚本覆盖同名表单定向编辑、重叠分页去重求和、虚拟列表完整采集。评测同时检查答案和页面事件，误改账单、重复保存或漏页都会导致失败。
+
+要评测本机模型，将 `NISYRO_BROWSER_EVAL_URL` 设为本机免鉴权的 HTTP 聊天补全地址，例如 `http://127.0.0.1:8080/v1/chat/completions`，将 `NISYRO_BROWSER_EVAL_MODEL` 设为模型标识，然后执行 `pnpm eval:browser`。服务需要接受非流式 messages 请求并返回 choices 数组。每轮要求模型返回一条 JSON 命令或最终答案。工具范围限于合成页面和浏览器命令白名单。每个任务最多 24 轮，限时 150 秒。此评测直接调用浏览器命令域，完整聊天、审批和图片传递链路由 `pnpm smoke:browser` 单独验证。
+
+可用 `NISYRO_BROWSER_EVAL_SEED` 固定数据种子，默认值为 17。比较时保持种子、模型、评测版本和预算相同。结果写入 `.tools/browser-eval-*.json`，记录运行模式、命令顺序、错误次数、耗时和分项得分。只用 local-model 模式衡量自主操作。fixture 模式用于回归检查。
+
 ## 更新基线与快照
 
 - 移除已有源码违规后运行 `pnpm baseline:prune`，提交减少的条目。CI 对照 Git 基点按文件限制允许总次数；标识符更名可以迁移指纹，总次数不得增长。
