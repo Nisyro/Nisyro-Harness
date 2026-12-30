@@ -111,8 +111,8 @@ export class Tab extends Surface {
     });
     wc.on('did-start-navigation', (_event, url, inPlace, main) => {
       if (!main) return;
+      this.generation++;
       if (!inPlace) {
-        this.generation++;
         this.error = null;
         this.matches = '';
         this.diagnostics.length = 0;

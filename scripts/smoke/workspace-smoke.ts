@@ -309,8 +309,10 @@ app
         'Set-Cookie': 'visiting=1; SameSite=Lax',
       });
       response.end(`<title>Agent test</title><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
-        <input aria-label="Name"><select><option>one</option><option>two</option></select>
-        <button onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>`);
+        <input aria-label="Name"><input type="password" value="fixture-password"><input type="checkbox" aria-label="Keep"><select><option>one</option><option>two</option></select>
+        <button onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
+        <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
+        <a id="route" href="#details">Details</a>`);
     });
     await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
     try {
@@ -344,7 +346,7 @@ app
       await assert.rejects(
         runBrowser('browser_act', {
           action: 'click',
-          selector: 'button',
+          selector: 'body > button',
           tabId: stamp.tabId,
           revision: stamp.revision + 1,
         }),
@@ -360,11 +362,98 @@ app
         revision: stamp.revision,
       });
       await runBrowser('browser_act', { action: 'select', selector: 'select', value: 'two' });
-      await runBrowser('browser_act', { action: 'click', selector: 'button' });
+      const fields = await runBrowser('browser_form', opened);
+      assert.match(JSON.stringify(fields), /example/);
+      assert.doesNotMatch(JSON.stringify(fields), /fixture-password/);
+      await runBrowser('browser_wait', { selector: 'li', text: 'Blue' });
+      await runBrowser('browser_wait', { selector: '.absent', state: 'hidden' });
+      const candidates = await runBrowser('browser_locate', { selector: 'li', limit: 1 });
+      assert.equal(
+        z
+          .object({ untrusted: z.object({ nextOffset: z.literal(1), total: z.literal(2) }) })
+          .parse(candidates).untrusted.total,
+        2,
+      );
+      const rows = await runBrowser('browser_rows', {
+        selector: 'li',
+        offset: 1,
+        fields: { title: { selector: 'a' }, url: { selector: 'a', read: 'href' } },
+      });
+      assert.deepEqual(
+        z
+          .object({ untrusted: z.object({ rows: z.array(z.object({ fields: z.unknown() })) }) })
+          .parse(rows).untrusted.rows[0]?.fields,
+        { title: 'Blue', url: new URL('/blue', url).href },
+      );
+      for (let i = 0; i < 2; i++) {
+        const result = await runBrowser('browser_act', {
+          action: 'check',
+          selector: 'input[type=checkbox]',
+          checked: true,
+          observe: {
+            kind: 'form',
+            selector: 'input[type=checkbox]',
+            wait: { selector: 'input[type=checkbox]', state: 'checked', timeout: 1200 },
+          },
+        });
+        assert.match(JSON.stringify(result), /"checked":true/);
+      }
+      const failedObservation = await runBrowser('browser_act', {
+        action: 'paste',
+        ref: field.ref,
+        text: 'example',
+        observe: { kind: 'text', wait: { text: 'not present', timeout: 150 } },
+      });
+      z.object({
+        dispatched: z.literal(true),
+        observation: z.object({ ok: z.literal(false) }),
+      }).parse(failedObservation);
+      const applied = await runBrowser('browser_act', {
+        action: 'click',
+        selector: 'body > button',
+        observe: { kind: 'text', selector: 'p', wait: { text: 'example-two' } },
+      });
+      z.object({
+        observation: z.object({
+          ok: z.literal(true),
+          untrusted: z.object({ text: z.literal('example-two') }),
+        }),
+      }).parse(applied);
       await runBrowser('browser_wait', { text: 'example-two' });
+      const located = z.object({
+        untrusted: z.object({
+          total: z.number(),
+          matches: z.array(z.object({ ref: z.string(), reason: z.string() })),
+        }),
+      });
+      const edits = { role: 'button', name: 'Edit' };
+      assert.equal(located.parse(await runBrowser('browser_locate', edits)).untrusted.total, 2);
+      const blue = located.parse(
+        await runBrowser('browser_locate', { role: 'listitem', name: 'Blue', exact: false }),
+      ).untrusted.matches[0];
+      assert(blue);
+      const within = { ...edits, within: blue.ref };
+      const scoped = located.parse(await runBrowser('browser_locate', within)).untrusted;
+      assert.equal(scoped.total, 1);
+      const edit = scoped.matches[0];
+      assert(edit);
+      await runBrowser('browser_act', { action: 'click', ref: edit.ref });
+      await assert.rejects(runBrowser('browser_locate', { ref: edit.ref }), /Stale element/);
+      assert.equal(
+        located.parse(await runBrowser('browser_locate', { ...within, name: 'Blue selected' }))
+          .untrusted.total,
+        1,
+      );
+      assert.equal(located.parse(await runBrowser('browser_locate', edits)).untrusted.total, 1);
       const diagnostics = JSON.stringify(await runBrowser('browser_diagnostics'));
       assert.match(diagnostics, /GET 200 mainFrame/);
       assert.doesNotMatch(diagnostics, /private=omit|visiting=1/);
+      await runBrowser('browser_act', { action: 'click', selector: '#route' });
+      await runBrowser('browser_wait', { urlIncludes: '#details' });
+      await assert.rejects(
+        runBrowser('browser_form', { tabId: stamp.tabId, revision: stamp.revision }),
+        /revision changed/,
+      );
       await runBrowser('browser_open', { url });
       await runBrowser('browser_wait', { text: 'returning' });
       const otherSession = randomUUID();

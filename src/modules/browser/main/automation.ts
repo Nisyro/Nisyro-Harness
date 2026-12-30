@@ -8,26 +8,38 @@ const point = z.object({ x: z.number(), y: z.number() });
 export async function page(tab: Pick<Tab, 'contents'>, request: object) {
   const nonce = randomUUID().slice(0, 12);
   const code =
-    '(' +
+    '(() => {try {return {ok:true, value:(' +
     pageWorld.replace('export default ', '') +
     ')(' +
     JSON.stringify(request) +
     ',' +
     JSON.stringify(nonce) +
-    ')';
-  const result: unknown = await tab.contents.executeJavaScriptInIsolatedWorld(1001, [{ code }]);
-  return result;
+    ')}} catch (error) {return {ok:false,message:String(error.message).slice(0,500)}}})()';
+  const result = z
+    .discriminatedUnion('ok', [
+      z.object({ ok: z.literal(true), value: z.unknown() }),
+      z.object({ ok: z.literal(false), message: z.string() }),
+    ])
+    .parse(await tab.contents.executeJavaScriptInIsolatedWorld(1001, [{ code }]));
+  if (!result.ok) throw new Error(result.message);
+  return result.value;
 }
 
 export async function waitFor(
   tab: Tab,
-  input: { selector?: string; text?: string; timeout: number },
+  input: {
+    selector?: string;
+    text?: string;
+    timeout: number;
+    state?: string;
+    urlIncludes?: string;
+  },
   signal: AbortSignal,
 ) {
   const until = Date.now() + input.timeout;
   do {
     signal.throwIfAborted();
-    if (!tab.state.loading) {
+    if (!tab.state.loading && (!input.urlIncludes || tab.state.url?.includes(input.urlIncludes))) {
       const result = await page(tab, { ...input, action: 'wait' });
       if (z.object({ matched: z.boolean() }).parse(result).matched) return { matched: true };
     }
@@ -63,7 +75,10 @@ export async function screenshot(tab: Pick<Tab, 'contents'>) {
 
 type Target = { ref?: string; selector?: string; x?: number; y?: number };
 type Interaction = Target & {
-  action: 'hover' | 'click' | 'doubleClick' | 'fill' | 'select' | 'press' | 'drag';
+  action:
+    'hover' | 'click' | 'doubleClick' | 'fill' | 'select' | 'press' | 'drag' | 'check' | 'paste';
+  checked?: boolean;
+  shift?: boolean;
   key?: string;
   text?: string;
   append?: boolean;
@@ -122,6 +137,7 @@ export async function interact(
       const event = {
         key: key === 'Space' ? ' ' : key,
         code: key,
+        modifiers: input.shift ? 8 : 0,
         windowsVirtualKeyCode: keys[key],
       };
       await send('dispatchKeyEvent', {
@@ -136,17 +152,24 @@ export async function interact(
       await page(tab, input);
       return;
     }
-    if (input.action === 'fill') {
-      await page(tab, {
-        action: 'focus',
-        ref: input.ref,
-        selector: input.selector,
-        append: input.append,
-      });
+    if (input.action === 'fill' || input.action === 'paste') {
+      const { ref } = z.object({ ref: z.string() }).parse(
+        await page(tab, {
+          action: 'focus',
+          ref: input.ref,
+          selector: input.selector,
+          append: input.append,
+        }),
+      );
+      await page(tab, { action: 'verifyFocus', ref });
       await send('insertText', { text: input.text });
       return;
     }
-    const start = await locate(tab, input);
+    const start =
+      input.action === 'check'
+        ? point.extend({ skip: z.boolean().optional() }).parse(await page(tab, input))
+        : await locate(tab, input);
+    if ('skip' in start && start.skip) return;
     const mouse = (type: string, position: z.output<typeof point>, count = 0, held = false) =>
       send('dispatchMouseEvent', {
         type,

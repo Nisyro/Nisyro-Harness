@@ -30,7 +30,13 @@ export default function pageAction(input, nonce) {
     }
   }
   function* query(selector) {
-    for (const root of roots()) yield* root.querySelectorAll(selector);
+    try {
+      for (const root of roots()) yield* root.querySelectorAll(selector);
+    } catch (error) {
+      if (error.name === 'SyntaxError')
+        throw Error('Invalid CSS selector. Use browser_inspect and an element ref.');
+      throw error;
+    }
   }
   function connected(el) {
     if (!el?.isConnected) return false;
@@ -90,6 +96,46 @@ export default function pageAction(input, nonce) {
     el.matches(
       'input[type=password],input[autocomplete*=password],input[autocomplete=one-time-code],input[autocomplete^="cc-"]',
     );
+  const sensitive = (el) =>
+    secret(el) ||
+    el.matches(
+      'input[type=file],input[type=hidden],[autocomplete~=one-time-code],[autocomplete*=cc-],[autocomplete*=password]',
+    );
+  function rendered(el) {
+    if (!el || !visible(el) || sensitive(el) || el.matches('script,style,template,noscript'))
+      return '';
+    return el.innerText ?? '';
+  }
+  function semanticRole(el) {
+    const explicit = el.getAttribute('role')?.trim().split(/\s+/)[0];
+    if (explicit) return explicit;
+    if (el.matches('a[href],area[href]')) return 'link';
+    if (el.matches('h1,h2,h3,h4,h5,h6')) return 'heading';
+    if (el.matches('button,summary,input[type=submit],input[type=button],input[type=reset]'))
+      return 'button';
+    if (el.matches('select')) return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+    if (el.matches('textarea,[contenteditable=true]')) return 'textbox';
+    if (el.matches('input')) {
+      if (el.list) return 'combobox';
+      if (['text', 'email', 'url', 'tel'].includes(el.type)) return 'textbox';
+      if (el.type === 'search') return 'searchbox';
+      if (el.type === 'range') return 'slider';
+      if (el.type === 'number') return 'spinbutton';
+      return el.type;
+    }
+    const roles = {
+      tr: 'row',
+      td: 'cell',
+      li: 'listitem',
+      ul: 'list',
+      ol: 'list',
+      img: 'img',
+      nav: 'navigation',
+      aside: 'complementary',
+      output: 'status',
+    };
+    return roles[el.localName] ?? el.localName;
+  }
   function describe(el) {
     const ids = el.getAttribute('aria-labelledby')?.split(/\s+/) ?? [];
     const labels =
@@ -99,16 +145,21 @@ export default function pageAction(input, nonce) {
       el.getAttribute('aria-label') ||
         labels ||
         el.alt ||
+        (el.matches('input[type=submit],input[type=button],input[type=reset]') && el.value) ||
         el.placeholder ||
         el.title ||
         el.innerText ||
         el.name,
     );
-    const type = el.localName === 'input' ? el.type : el.localName;
+
     const rect = position(el);
     return {
-      role: el.getAttribute('role') || type,
+      role: semanticRole(el),
       name,
+      required: el.matches(':required,[aria-required=true]') || undefined,
+      readOnly: el.readOnly || el.matches('[aria-readonly=true]') || undefined,
+      invalid: el.matches(':invalid,[aria-invalid=true]') || undefined,
+      sensitive: sensitive(el) || undefined,
       disabled: el.matches(':disabled,[aria-disabled=true]') || undefined,
       checked: el.matches('[type=radio],[type=checkbox]')
         ? el.checked
@@ -136,17 +187,51 @@ export default function pageAction(input, nonce) {
           : undefined,
     };
   }
+  const controls =
+    'a[href],button,input:not([type=hidden]),select,textarea,summary,[role],[contenteditable=true],[tabindex],h1,h2,h3,h4,h5,h6,[onclick],dialog,output';
+  function resolveRef(ref) {
+    const element = state.nodes.get(ref);
+    if (!connected(element)) throw Error('Stale element. Inspect the page again.');
+    return element;
+  }
+  function* findSemantic() {
+    const scope = input.within ? resolveRef(input.within) : null;
+    const selector =
+      input.selector ||
+      (input.role
+        ? controls + ',tr,td,li,ol,ul,img,nav,aside,article,section,main,form,table,option'
+        : controls);
+    const term = input.name?.toLowerCase();
+    for (const el of query(selector)) {
+      if (!visible(el)) continue;
+      if (scope) {
+        let node = el;
+        while (node && !scope.contains(node))
+          node = node.getRootNode().host ?? node.ownerDocument.defaultView?.frameElement;
+        if (!node) continue;
+      }
+      if (input.role && semanticRole(el) !== input.role) continue;
+      if (term) {
+        const name = describe(el).name.toLowerCase();
+        if (input.exact ? term !== name : !name.includes(term)) continue;
+      }
+      if (input.inViewport && describe(el).offscreen) continue;
+      yield el;
+    }
+  }
   function target() {
     if (input.ref && input.selector) throw Error('Use just one target: ref or selector.');
     if (input.ref) {
-      const element = state.nodes.get(input.ref);
-      if (!connected(element)) throw Error('Stale element. Inspect the page again.');
-      return element;
+      return resolveRef(input.ref);
     }
     if (input.selector) {
       const matches = Array.from(query(input.selector));
       if (matches.length !== 1)
-        throw Error('Expected exactly one element, matched ' + matches.length);
+        throw Error(
+          'Expected exactly one element, matched ' +
+            matches.length +
+            '. Use browser_locate with this selector and choose a visible ref.',
+        );
       return matches[0];
     }
     throw Error('Supply one ref or selector.');
@@ -158,15 +243,78 @@ export default function pageAction(input, nonce) {
     scrollY,
     documentHeight: document.documentElement.scrollHeight,
   };
+  function elementInfo(el) {
+    const rect = position(el);
+    const shown = visible(el);
+    const data = describe(el);
+    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+    const blocker = shown && !data.offscreen ? hit(x, y) : null;
+    const obscured = shown && !data.offscreen && (!blocker || !el.contains(blocker));
+    const reason = !shown
+      ? 'hidden'
+      : data.sensitive
+        ? 'user-required'
+        : data.disabled
+          ? 'disabled'
+          : data.offscreen
+            ? 'offscreen'
+            : obscured
+              ? 'obscured'
+              : 'ready';
+    return {
+      ref: reference(el),
+      ...data,
+      tag: el.localName,
+      text: compact(rendered(el)),
+      bounds: rect,
+      reason,
+      blocker: obscured && blocker ? { ref: reference(blocker), ...describe(blocker) } : undefined,
+      value:
+        shown && !sensitive(el) && el.matches('textarea,input,select')
+          ? compact(el.value)
+          : undefined,
+    };
+  }
+  function snapshot(elements, key) {
+    const result = [];
+    let total = 0;
+    let size = 0;
+    for (const el of elements) {
+      const index = total++;
+      if (index < input.offset || result.length >= input.limit || size >= 24000) continue;
+      const item = elementInfo(el);
+      result.push(item);
+      size += JSON.stringify(item).length;
+    }
+    const end = input.offset + result.length;
+    return { viewport, [key]: result, total, nextOffset: end < total ? end : null };
+  }
+  if (input.action === 'locateAll') {
+    const matches = input.ref
+      ? [target()]
+      : input.role || input.name || input.within || input.inViewport
+        ? findSemantic()
+        : query(input.selector);
+    return snapshot(matches, 'matches');
+  }
+  if (input.action === 'form') {
+    const scope = input.ref || input.selector ? target() : null;
+    const fields =
+      'input:not([type=hidden]),textarea,select,[role=checkbox],[role=radio],[contenteditable=true]';
+    const matches = scope
+      ? scope.matches(fields)
+        ? [scope]
+        : scope.querySelectorAll(fields)
+      : query(fields);
+    return snapshot(Array.from(matches).filter(visible), 'fields');
+  }
   if (input.action === 'inspect') {
-    const selector =
-      input.selector ||
-      'a[href],button,input:not([type=hidden]),select,textarea,summary,[role],[contenteditable=true],[tabindex],h1,h2,h3,[onclick]';
     const elements = [];
     let count = 0;
-    for (const el of query(selector)) {
-      if (!visible(el)) continue;
+    for (const el of findSemantic()) {
       const item = describe(el);
+
       if (input.text && !item.name.toLowerCase().includes(input.text.toLowerCase())) continue;
       if (count++ < input.offset) continue;
       if (elements.length >= input.limit) break;
@@ -180,16 +328,22 @@ export default function pageAction(input, nonce) {
     };
   }
   if (input.action === 'wait') {
-    const element = input.selector ? query(input.selector).find(visible) : document.body;
-    return {
-      matched: Boolean(
-        element && visible(element) && (!input.text || element.innerText?.includes(input.text)),
-      ),
-    };
+    const candidates = input.selector ? query(input.selector) : [document.body];
+    let matched = false;
+    for (const element of candidates) {
+      if (!element || !visible(element)) continue;
+      if (input.text && !rendered(element).includes(input.text)) continue;
+      if (input.state === 'enabled' && element.matches(':disabled,[aria-disabled=true]')) continue;
+      if (input.state === 'checked' && !element.matches(':checked,[aria-checked=true]')) continue;
+      if (input.state === 'focused' && element.getRootNode().activeElement !== element) continue;
+      matched = true;
+      break;
+    }
+    return { matched: input.state === 'hidden' ? !matched : matched };
   }
   if (input.action === 'text') {
     const root = input.ref || input.selector ? target() : document.body;
-    const value = secret(root) ? '' : (root.innerText ?? root.textContent ?? '');
+    const value = rendered(root);
     const end = input.offset + input.limit;
     return {
       viewport,
@@ -198,13 +352,44 @@ export default function pageAction(input, nonce) {
     };
   }
   if (input.action === 'rows') {
-    const matches = Array.from(query(input.selector));
+    const matches = Array.from(query(input.selector)).filter(visible);
+    function extract(row, spec) {
+      const node = spec.selector ? row.querySelector(spec.selector) : row;
+      if (!node || !visible(node) || sensitive(node)) return null;
+      switch (spec.read) {
+        case 'href':
+          return node.matches('a[href]') && /^https?:/.test(node.href)
+            ? node.href.slice(0, 1024)
+            : null;
+        case 'name':
+          return describe(node).name;
+        case 'ref':
+          return reference(node);
+        case 'checked':
+          return describe(node).checked ?? null;
+        case 'datetime':
+          return compact(node.getAttribute('datetime'));
+        default:
+          return compact(rendered(node));
+      }
+    }
+    let size = 0;
     const rows = [];
     for (let i = input.offset; i < Math.min(matches.length, input.offset + input.limit); i++) {
       const el = matches[i];
+      if (size >= 24000) break;
+      if (input.fields) {
+        const fields = Object.fromEntries(
+          Object.entries(input.fields).map(([key, spec]) => [key, extract(el, spec)]),
+        );
+        size += JSON.stringify(fields).length;
+        rows.push({ ref: reference(el), fields });
+        continue;
+      }
       const cells = Array.from(el.querySelectorAll('td,th'))
         .slice(0, 25)
-        .map((cell) => compact(cell.innerText));
+        .map((cell) => compact(rendered(cell)));
+      size += JSON.stringify(cells).length;
       const link = el.matches('a[href]') ? el : el.querySelector('a[href]');
       rows.push({
         ref: reference(el),
@@ -226,8 +411,15 @@ export default function pageAction(input, nonce) {
   }
   function ensureOrdinaryField(element) {
     const field = element?.closest('label')?.control ?? element;
-    if (field && (secret(field) || field.matches('input[type=file]')))
+    if (field && sensitive(field))
       throw Error('Ask the user to take over sensitive fields and file selection.');
+  }
+  if (input.action === 'verifyFocus') {
+    const el = target();
+    ensureOrdinaryField(el);
+    if (el.getRootNode().activeElement !== el || !visible(el) || el.readOnly)
+      throw Error('Focus changed. Inspect before entering text.');
+    return true;
   }
   if (input.action === 'keyboard') {
     let active = document.activeElement;
@@ -253,6 +445,20 @@ export default function pageAction(input, nonce) {
   if (!el.contains(hit(x, y))) throw Error('Target is obscured. Inspect again.');
   ensureOrdinaryField(el);
   ensureOrdinaryField(hit(x, y));
+  if (input.action === 'check') {
+    if (
+      !el.matches(
+        'input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]',
+      )
+    )
+      throw Error('Expected a checkbox, switch or radio.');
+    const checked = describe(el).checked;
+    if (checked === undefined) throw Error('Control has no checked state.');
+    if ((checked === true || checked === 'true') === input.checked && checked !== 'mixed')
+      return { x, y, skip: true };
+    if (!input.checked && el.matches('input[type=radio],[role=radio]'))
+      throw Error('Select a different radio instead.');
+  }
   if (input.action === 'focus') {
     if (
       (!el.isContentEditable && !el.matches('input,textarea')) ||
@@ -273,10 +479,13 @@ export default function pageAction(input, nonce) {
       selection.selectAllChildren(el);
       selection.collapseToEnd();
     } else if (el.selectionEnd !== null) el.setSelectionRange(el.value.length, el.value.length);
+    return { ref: reference(el) };
   }
   if (input.action === 'select') {
     if (el.localName !== 'select') throw Error('Expected a select element');
-    const option = Array.from(el.options).find((o) => o.value === input.value && !o.disabled);
+    const option = Array.from(el.options).find(
+      (o) => o.value === input.value && !o.matches(':disabled'),
+    );
     if (!option) throw Error('Option unavailable');
     el.value = option.value;
     el.dispatchEvent(new Event('input', { bubbles: true }));

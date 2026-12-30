@@ -28,7 +28,13 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
       const result = input.messages.findLast((message) => message.role === 'tool');
       const issue = usesTools && !result && calls === 0;
       if (usesTools) calls++;
-      if (result && /Project notes/.test(JSON.stringify(result.content))) receivedPage = true;
+      if (
+        result &&
+        ['Project notes', 'browser_locate', 'browser_form', 'Topic'].every((text) =>
+          JSON.stringify(result.content).includes(text),
+        )
+      )
+        receivedPage = true;
       const event = (delta: object, finish: string | null) => {
         const data = {
           id: 'chatcmpl-fixture',
@@ -52,7 +58,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
                 function: {
                   name: 'run_code',
                   arguments: JSON.stringify({
-                    code: `await tools.nisyro({command:'browser_open',input:{url:${JSON.stringify(url)}}}); return await tools.nisyro({command:'browser_inspect',input:{}})`,
+                    code: `const call = (command,input={})=>tools.nisyro({command,input}); const help=await call('help',{domain:'browser',view:'summary'});const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');return {opened,form,help}`,
                   }),
                 },
               },
