@@ -33,6 +33,7 @@ import { hostPorts } from '../ports';
 import { INLINE_IMAGE_MAX } from '../protocol/chat-input';
 import { maxProgramChars, type runCodeScripts } from './run-code-scripts';
 import {
+  compactProgramInput,
   createProgramOutput,
   deliverProgramResult,
   programTruncation,
@@ -46,6 +47,9 @@ const defaultSeconds = 120;
 const defaultCalls = 100;
 const maxRecordedCalls = 256;
 const maxConcurrentToolCalls = 16;
+const nestedArgLimit = 8 * 1024;
+const nestedTotalArgLimit = 32 * 1024;
+const callInputsTotalBytes = 256 * 1024;
 const parallelTools = new Set(['read', 'grep', 'ls', 'find', 'web_fetch', 'web_search']);
 export const PENDING_IMAGE_COUNT = Symbol('nisyro-pending-image-count');
 export const directOnly: ReadonlySet<string> = new Set([
@@ -373,6 +377,9 @@ export function createRunCodeTool(
           ]?.() ?? 0,
       });
       const previews: Record<string, string> = {};
+      const callInputs: Record<string, Record<string, unknown>> = {};
+      let nestedArgBytes = 0;
+      let callInputsBytes = 0;
       const siteDeployments: unknown[] = [];
       const executionFacts = new Map<string, ExecutionFacts>();
       const connectorSchemas = new Map<string, ConnectorSchemaRecord>();
@@ -382,6 +389,7 @@ export function createRunCodeTool(
           details: {
             calls: [...calls],
             previews: { ...previews },
+            ...(Object.keys(callInputs).length && { callInputs: { ...callInputs } }),
             ...(todos.result && { todoResult: todos.result }),
           },
         });
@@ -395,6 +403,7 @@ export function createRunCodeTool(
           content,
           details: {
             previews,
+            ...(Object.keys(callInputs).length && { callInputs }),
             ...(media.metrics.received && { imageDelivery: media.metrics }),
             ...(todos.result && { todoResult: todos.result }),
             ...(siteDeployments.length && { siteDeployments }),
@@ -458,10 +467,24 @@ export function createRunCodeTool(
         scheduler.markDispatched(request);
         const index = calls.length;
         const bytes = Buffer.byteLength(json);
+        const tempId = `${id}/${index + 1}`;
+        const omittedByNested =
+          bytes > nestedArgLimit || nestedArgBytes + bytes > nestedTotalArgLimit;
+        if (!omittedByNested) {
+          nestedArgBytes += bytes;
+        } else {
+          const compacted = compactProgramInput(
+            name,
+            args,
+            Math.max(0, callInputsTotalBytes - callInputsBytes),
+          );
+          callInputs[tempId] = compacted;
+          callInputsBytes += Buffer.byteLength(JSON.stringify(compacted));
+        }
         calls.push({
-          id: `${id}/${index + 1}`,
+          id: tempId,
           name,
-          ...(bytes <= 8192 ? { arguments: args } : { argumentsBytes: bytes }),
+          ...(omittedByNested ? { argumentsBytes: bytes } : { arguments: args }),
           status: 'unfinished',
         });
         update();
@@ -484,6 +507,10 @@ export function createRunCodeTool(
         }
         const { text, blocks, isError, durationMs } = result;
         const toolCall = { id: result.id };
+        if (Object.hasOwn(callInputs, tempId) && toolCall.id !== tempId) {
+          callInputs[toolCall.id] = callInputs[tempId]!;
+          delete callInputs[tempId];
+        }
         if (result.terminate) {
           terminate = true;
           stop.abort(new Error(text));

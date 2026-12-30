@@ -359,7 +359,11 @@ it('derives tool step startedAt from persisted durationMs and keeps nested call 
       toolCallId: 'p1',
       toolName: 'run_code',
       content: [{ type: 'text', text: '' }],
-      details: {},
+      details: {
+        callInputs: {
+          'p1/1': { path: 'big.py', content: 'print(1)' },
+        },
+      },
       isError: false,
       durationMs: 5_000,
       timestamp: 15_000,
@@ -381,7 +385,10 @@ it('derives tool step startedAt from persisted durationMs and keeps nested call 
   const [commandStep, programStep] = reply!.toolResults!;
   expect(commandStep).toMatchObject({ startedAt: 7_700, finishedAt: 10_000 });
   expect(programStep).toMatchObject({ startedAt: 10_000, finishedAt: 15_000 });
-  expect(
-    (programStep!.output?.details as { calls?: { durationMs?: number }[] })?.calls?.[0]?.durationMs,
-  ).toBe(1_200);
+  const programDetails = programStep!.output?.details as {
+    calls?: { durationMs?: number }[];
+    callInputs?: Record<string, Record<string, unknown>>;
+  };
+  expect(programDetails.calls?.[0]?.durationMs).toBe(1_200);
+  expect(programDetails.callInputs?.['p1/1']).toEqual({ path: 'big.py', content: 'print(1)' });
 });

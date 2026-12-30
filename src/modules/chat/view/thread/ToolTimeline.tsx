@@ -28,6 +28,7 @@ import type {
 } from '../../../../core/protocol/agent';
 import { Reasoning, useReasoningSnippet } from '../../../../ui/agent/Reasoning';
 import { ToolGroup, ToolStep, type ToolStepStatus } from '../../../../ui/agent/Tool';
+import { ToolCard } from '../../../../ui/agent/ToolCard';
 import { Trace, TraceDisclosure } from '../../../../ui/agent/Trace';
 import { Button } from '../../../../ui/Button';
 import { FileIcon } from '../../../../ui/FileIcon';
@@ -180,6 +181,7 @@ type ProgramCall = {
   id: string;
   name: string;
   arguments?: unknown;
+  argumentsBytes?: number;
   status: 'ok' | 'error' | 'unfinished';
   durationMs?: number;
   error?: string;
@@ -498,7 +500,10 @@ function stepTarget(result: AgentToolResult): { short: string; full: string } {
     case 'write':
     case 'edit':
     case 'delete':
-    case 'mkdir':
+    case 'mkdir': {
+      const path = text('path');
+      return { short: path ? basename(path) : '', full: path };
+    }
     case 'ls': {
       const path = text('path');
       return { short: basename(path) || '.', full: path };
@@ -731,27 +736,68 @@ export function TaskNoticeStep({
       target={{ text: task.label, title: task.label, mono: task.kind === 'bash' }}
       progress={{ keepVisible: standalone, text: meta ? `· ${meta}` : '' }}
     >
-      <ChatMarkdown mode="static">{text}</ChatMarkdown>
-      {task.kind === 'subagent' && (
-        <Button variant="ghost" onClick={() => void openSubagent(task.taskId, navigate)}>
-          {i18nT('chat.open_subagent_chat')}
-        </Button>
-      )}
+      <div className="mb-1 mt-1 min-w-0">
+        <ToolCard
+          failed={failed}
+          footer={
+            task.kind === 'subagent' ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void openSubagent(task.taskId, navigate)}
+              >
+                {i18nT('chat.open_subagent_chat')}
+              </Button>
+            ) : undefined
+          }
+          input={task.label}
+          title={i18nT('chat.background_task', { value0: '' }).trim()}
+        >
+          <div className="px-3.5 py-2.5">
+            <ChatMarkdown mode="static">{text}</ChatMarkdown>
+          </div>
+        </ToolCard>
+      </div>
     </ToolStep>
   );
+}
+
+const filePathOutputTools = new Set(['write', 'edit', 'delete', 'mkdir']);
+
+function recoverFilePathFromOutput(name: string, preview: string | undefined): string | undefined {
+  if (!filePathOutputTools.has(name) || !preview) return undefined;
+  const trimmed = preview.trim();
+  if (!trimmed || trimmed.includes('\n')) return undefined;
+  const match = /^Successfully wrote \d+ bytes to (.+)$/i.exec(trimmed);
+  if (match) return match[1]!.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return undefined;
+  return trimmed;
 }
 
 function unwrapProgramResult(result: AgentToolResult): AgentToolResult[] {
   if (result.name !== 'run_code') return [result];
   const calls = programCalls(result);
   if (!calls.length) return [result];
-  const previews = (result.output?.details as { previews?: Record<string, string> } | undefined)
-    ?.previews;
+  const details = result.output?.details as
+    | {
+        previews?: Record<string, string>;
+        callInputs?: Record<string, Record<string, unknown>>;
+      }
+    | undefined;
+  const previews = details?.previews;
+  const callInputs = details?.callInputs;
   const unwrapped = calls.map((call): AgentToolResult => {
     const failed = call.status === 'error';
     const text = failed
       ? [call.error, previews?.[call.id]].filter(Boolean).join('\n')
       : (previews?.[call.id] ?? '');
+    const recordedInput = call.arguments ?? callInputs?.[call.id];
+    const recoveredPath =
+      recordedInput === undefined && !failed
+        ? recoverFilePathFromOutput(call.name, previews?.[call.id])
+        : undefined;
+    const input = recordedInput ?? (recoveredPath ? { path: recoveredPath } : undefined);
+    const argumentsOmitted = recordedInput === undefined && call.argumentsBytes !== undefined;
     const finishedAt =
       call.status === 'unfinished' ? undefined : (result.finishedAt ?? result.startedAt ?? 0);
     const startedAt =
@@ -761,10 +807,20 @@ function unwrapProgramResult(result: AgentToolResult): AgentToolResult[] {
     return {
       id: call.id,
       name: call.name,
-      input: call.arguments,
+      input,
       startedAt,
       finishedAt,
-      ...(text || failed ? { output: { text, ...(failed && { isError: true }) } } : {}),
+      ...(text || failed || argumentsOmitted
+        ? {
+            output: {
+              text,
+              ...(failed && { isError: true }),
+              ...(argumentsOmitted && {
+                details: { argumentsOmitted: true, argumentsBytes: call.argumentsBytes },
+              }),
+            },
+          }
+        : {}),
     };
   });
   if (result.output?.isError && !calls.some((call) => call.status === 'error'))

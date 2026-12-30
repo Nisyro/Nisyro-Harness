@@ -234,6 +234,7 @@ export function projectMessages(
             ? (message.details as
                 | {
                     previews?: Record<string, string>;
+                    callInputs?: Record<string, Record<string, unknown>>;
                     siteDeployments?: unknown[];
                     todoResult?: unknown;
                   }
@@ -247,6 +248,7 @@ export function projectMessages(
                 ...message.nestedCalls,
                 ...(program && {
                   previews: program.previews,
+                  ...(program.callInputs && { callInputs: program.callInputs }),
                   siteDeployments: program.siteDeployments,
                   ...(program.todoResult !== undefined && { todoResult: program.todoResult }),
                 }),

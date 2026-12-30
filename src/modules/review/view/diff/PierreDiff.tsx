@@ -16,14 +16,25 @@ const tokenStyle = {
   '--diffs-bg-addition-emphasis-override': 'color-mix(in srgb, var(--success) 28%, transparent)',
   '--diffs-bg-deletion-emphasis-override': 'color-mix(in srgb, var(--danger) 28%, transparent)',
   '--diffs-fg-number-override': 'var(--ink-3)',
+  '--diffs-bg': 'transparent',
+  '--diffs-light-bg': 'transparent',
+  '--diffs-dark-bg': 'transparent',
 } as CSSProperties;
+
+const transparentSurfaceCSS =
+  ':host, pre, code { --diffs-bg: transparent; --diffs-light-bg: transparent; --diffs-dark-bg: transparent; background-color: transparent; }';
 
 const baseOptions = {
   diffStyle: 'unified',
   lineDiffType: 'word',
   disableFileHeader: true,
   theme: { light: 'github-light', dark: 'github-dark' },
+  unsafeCSS: transparentSurfaceCSS,
 } as const;
+
+function fileName(path: string) {
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+}
 
 function subscribeRootClass(onChange: () => void) {
   const observer = new MutationObserver(onChange);
@@ -55,12 +66,18 @@ export function CodeFileCard({
       copyText={content}
       failed={failed}
       icon={<FileIcon path={path} />}
-      title={path}
+      title={fileName(path)}
+      titleTooltip={path || undefined}
     >
       <File
-        className="bg-surface"
         file={{ name: path, contents: withFinalNewline(content) }}
-        options={{ disableFileHeader: true, overflow: 'wrap', theme: baseOptions.theme, themeType }}
+        options={{
+          disableFileHeader: true,
+          overflow: 'wrap',
+          theme: baseOptions.theme,
+          themeType,
+          unsafeCSS: transparentSurfaceCSS,
+        }}
         style={tokenStyle}
       />
     </ToolCard>
@@ -91,10 +108,10 @@ export function EditDiffCard({
       failed={failed}
       icon={<FileIcon path={path} />}
       stats={{ added, deleted }}
-      title={path}
+      title={fileName(path)}
+      titleTooltip={path || undefined}
     >
       <FileDiff
-        className="bg-surface"
         fileDiff={fileDiff}
         options={{ ...baseOptions, overflow: 'wrap', themeType }}
         style={tokenStyle}

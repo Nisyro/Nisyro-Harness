@@ -939,3 +939,36 @@ it('keeps storage serialization independent of program changes to JSON methods',
   );
   expect(result.content[0]).toMatchObject({ text: '42' });
 });
+
+it('records compacted callInputs for oversized child arguments and calls past cumulative budget', async () => {
+  const largeContent = 'x'.repeat(10_000);
+  const medium = 'y'.repeat(7_000);
+  const afterBudget = 'echo ' + 'z'.repeat(5_000);
+  let seq = 0;
+  executeTool.mockImplementation(async (name) => ({
+    toolCall: { id: `${name}-${++seq}` },
+    isError: false,
+    result: { content: [{ type: 'text', text: name === 'write' ? 'dir/big.py' : 'ok' }] },
+  }));
+  const result = await run(`
+    await tools.write({ path: 'dir/big.py', content: ${JSON.stringify(largeContent)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.command({ command: ${JSON.stringify(afterBudget)} });
+    return 'done';
+  `);
+  expect(result.isError).toBe(false);
+  const details = result.details as {
+    callInputs?: Record<string, Record<string, unknown>>;
+  };
+  expect(details.callInputs).toBeDefined();
+  expect(details.callInputs!['write-1']).toEqual({
+    path: 'dir/big.py',
+    content: largeContent,
+  });
+  expect(details.callInputs!['command-6']).toBeDefined();
+  expect(typeof details.callInputs!['command-6']!.command).toBe('string');
+  expect(details.callInputs!['command-6']!.command as string).toContain('echo zzz');
+});

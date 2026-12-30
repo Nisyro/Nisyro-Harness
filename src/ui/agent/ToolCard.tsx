@@ -2,27 +2,55 @@
 
 import { memo, useState, type ReactNode } from 'react';
 import { CheckIcon as Check, DocumentDuplicateIcon as Copy } from '@heroicons/react/24/outline';
+import { cn } from '../cn';
 
 export type ToolCardProps = {
-  icon: ReactNode;
+  icon?: ReactNode;
   title: string;
+  titleTooltip?: string;
+  input?: string;
   stats?: { added: number; deleted: number };
   copyText?: string;
   failed?: boolean;
   bodyClassName?: string;
-  children: ReactNode;
+  footer?: ReactNode;
+  children?: ReactNode;
 };
+
+function markVerticalFade(node: HTMLDivElement) {
+  const update = () => {
+    node.toggleAttribute('data-fade-top', node.scrollTop > 2);
+    node.toggleAttribute(
+      'data-fade-bottom',
+      node.scrollTop + node.clientHeight < node.scrollHeight - 2,
+    );
+  };
+  update();
+  node.addEventListener('scroll', update, { passive: true });
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+  observer?.observe(node);
+  if (node.firstElementChild) observer?.observe(node.firstElementChild);
+  return () => {
+    node.removeEventListener('scroll', update);
+    observer?.disconnect();
+  };
+}
 
 export function ToolCard({
   icon,
   title,
+  titleTooltip,
+  input,
   stats,
   copyText,
   failed = false,
   bodyClassName,
+  footer,
   children,
 }: ToolCardProps) {
   const [copied, setCopied] = useState(false);
+  const [inputExpanded, setInputExpanded] = useState(false);
+  const hasBody = children !== undefined && children !== null && children !== false;
 
   const copy = () => {
     void navigator.clipboard
@@ -43,9 +71,24 @@ export function ToolCard({
         />
       )}
 
-      <div className="flex min-h-11 items-center gap-2 border-b border-line px-4 py-2 text-ui-chat-body">
+      <div
+        className={cn(
+          'flex items-center px-3.5 text-ui-subhead text-ink-2',
+          input
+            ? 'min-h-8 gap-1.5 pt-2.5 pb-1'
+            : cn('min-h-10 gap-2 py-2', hasBody && 'border-b border-line'),
+        )}
+      >
         {icon}
-        <span className="min-w-0 truncate font-mono leading-normal text-ink">{title}</span>
+        <span
+          className={cn(
+            'min-w-0 truncate leading-normal',
+            input ? 'font-medium text-ink-2' : 'font-mono text-ink',
+          )}
+          title={titleTooltip ?? title}
+        >
+          {title}
+        </span>
         {stats && (
           <span className="ml-auto inline-flex shrink-0 items-center gap-2 font-mono text-ui-chat-body tabular-nums">
             <span className="text-success">+{stats.added}</span>
@@ -57,36 +100,73 @@ export function ToolCard({
             type="button"
             aria-label="Copy code"
             onClick={copy}
-            className={`-mr-1 ml-auto flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-chip px-1.5 text-ui-chat-body
-              font-medium transition-colors duration-fast hover:bg-hover
-              ${copied ? 'text-success' : 'text-ink-2 hover:text-ink'}`}
+            className={cn(
+              '-mr-1 ml-auto flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-chip px-1.5 text-ui-subhead font-medium transition-colors duration-fast hover:bg-hover',
+              copied ? 'text-success' : 'text-ink-2 hover:text-ink',
+            )}
           >
             {copied ? (
-              <Check aria-hidden className="size-4" />
+              <Check aria-hidden className="size-3.5" />
             ) : (
-              <Copy aria-hidden className="size-4" />
+              <Copy aria-hidden className="size-3.5" />
             )}
             {copied ? 'Copied' : 'Copy'}
           </button>
         )}
       </div>
-      <div className={bodyClassName}>{children}</div>
+      {input && (
+        <div className="px-3.5 pb-2.5">
+          {inputExpanded ? (
+            <div
+              ref={markVerticalFade}
+              data-tool-input-scroll
+              className="max-h-40 overflow-y-auto data-fade-top:mask-t-from-88% data-fade-bottom:mask-b-from-88%"
+            >
+              <button
+                type="button"
+                aria-expanded
+                data-tool-input-toggle
+                onClick={() => setInputExpanded(false)}
+                className="block w-full cursor-pointer text-left font-mono text-ui-chat-body whitespace-pre-wrap break-words text-ink"
+              >
+                {input}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={false}
+              data-tool-input-toggle
+              onClick={() => setInputExpanded(true)}
+              className="line-clamp-2 w-full cursor-pointer text-left font-mono text-ui-chat-body whitespace-pre-wrap break-words text-ink"
+            >
+              {input}
+            </button>
+          )}
+        </div>
+      )}
+      {hasBody && (
+        <div
+          ref={markVerticalFade}
+          data-tool-card-body
+          className={cn(
+            input && 'border-t border-line',
+            bodyClassName ?? 'max-h-44 overflow-y-auto',
+            'data-fade-top:mask-t-from-88% data-fade-bottom:mask-b-from-88%',
+          )}
+        >
+          {children}
+        </div>
+      )}
+      {footer && <div className="border-t border-line px-3.5 py-2">{footer}</div>}
     </div>
   );
 }
 
-export const PlainLines = memo(function PlainLines({ lines }: { lines: string[] }) {
+export const ToolOutput = memo(function ToolOutput({ text }: { text: string }) {
   return (
-    <div className="py-3 font-mono text-ui-chat-body text-ink-2">
-      <div className="relative">
-        <span className="pointer-events-none absolute inset-y-0 left-5 w-px bg-line" />
-        {lines.map((line, i) => (
-          <div key={i} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start">
-            <span className="select-none text-center text-ui-chat-body text-ink-2">{i + 1}</span>
-            <code className="pr-3 pl-1 break-words whitespace-pre-wrap">{line}</code>
-          </div>
-        ))}
-      </div>
-    </div>
+    <pre className="px-3.5 py-2.5 font-mono text-ui-chat-body whitespace-pre-wrap break-words text-ink-2">
+      {text}
+    </pre>
   );
 });

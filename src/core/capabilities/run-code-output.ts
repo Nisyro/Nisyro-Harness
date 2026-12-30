@@ -4,6 +4,121 @@ import { saveToolOutput } from '../agent/sandbox/command-output';
 
 const displayBytes = 32 * 1024;
 const returnBytes = 64 * 1024;
+const callInputWriteBytes = 32 * 1024;
+const callInputEditFieldBytes = 16 * 1024;
+const callInputGenericFieldBytes = 4 * 1024;
+
+const lightweightInputKeys = new Set([
+  'path',
+  'command',
+  'name',
+  'pattern',
+  'query',
+  'url',
+  'section',
+  'ref',
+  'taskId',
+  'sessionId',
+  'description',
+  'sheet',
+  'range',
+  'pages',
+  'page',
+  'slide',
+  'outline',
+  'domain',
+  'apex',
+  'subdomain',
+  'siteId',
+  'jobId',
+  'id',
+]);
+
+function pickLightweight(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (!lightweightInputKeys.has(key)) continue;
+    if (typeof item === 'string') result[key] = headTail(item, 1024);
+    else if (
+      typeof item === 'number' ||
+      typeof item === 'boolean' ||
+      (Array.isArray(item) && item.every((entry) => typeof entry === 'number'))
+    )
+      result[key] = item;
+  }
+  return result;
+}
+
+function compactValue(value: unknown, stringBudget: number, depth: number): unknown {
+  if (typeof value === 'string') return headTail(value, stringBudget);
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= 3) return '[omitted]';
+  if (Array.isArray(value))
+    return value.slice(0, 20).map((item) => compactValue(item, stringBudget, depth + 1));
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    result[key] = compactValue(item, stringBudget, depth + 1);
+  }
+  return result;
+}
+
+export function compactProgramInput(
+  name: string,
+  args: Record<string, unknown>,
+  budget: number,
+): Record<string, unknown> {
+  const safeBudget = Math.max(0, budget);
+  if (name === 'write') {
+    const out: Record<string, unknown> = {};
+    if (typeof args.path === 'string') out.path = args.path;
+    const pathBytes = Buffer.byteLength(JSON.stringify(out));
+    const allowed = Math.min(callInputWriteBytes, Math.max(0, safeBudget - pathBytes));
+    if (typeof args.content === 'string' && allowed >= 256)
+      out.content = headTail(args.content, allowed);
+    return out;
+  }
+  if (name === 'edit') {
+    const out: Record<string, unknown> = {};
+    if (typeof args.path === 'string') out.path = args.path;
+    const pathBytes = Buffer.byteLength(JSON.stringify(out));
+    const remaining = Math.max(0, safeBudget - pathBytes);
+    if (Array.isArray(args.edits) && args.edits.length > 0) {
+      const share = Math.min(
+        callInputEditFieldBytes,
+        Math.floor(remaining / Math.max(1, args.edits.length * 2)),
+      );
+      if (share >= 256) {
+        out.edits = args.edits.map((item) => {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+          const edit = item as Record<string, unknown>;
+          return {
+            ...(typeof edit.oldText === 'string' && { oldText: headTail(edit.oldText, share) }),
+            ...(typeof edit.newText === 'string' && { newText: headTail(edit.newText, share) }),
+          };
+        });
+      }
+      return out;
+    }
+    const allowed = Math.min(callInputEditFieldBytes, Math.floor(remaining / 2));
+    if (allowed >= 256) {
+      if (typeof args.oldText === 'string') out.oldText = headTail(args.oldText, allowed);
+      if (typeof args.newText === 'string') out.newText = headTail(args.newText, allowed);
+    }
+    return out;
+  }
+  const stringBudget = Math.min(callInputGenericFieldBytes, Math.max(256, safeBudget));
+  const compacted = compactValue(args, stringBudget, 0) as Record<string, unknown>;
+  if (Buffer.byteLength(JSON.stringify(compacted)) <= Math.max(1024, safeBudget)) return compacted;
+  if (name === 'nisyro') {
+    const out: Record<string, unknown> = {};
+    if (typeof args.command === 'string') out.command = args.command;
+    const sub = pickLightweight(args.input);
+    if (Object.keys(sub).length > 0) out.input = sub;
+    return out;
+  }
+  return pickLightweight(args);
+}
 
 function headTail(text: string, budget: number) {
   const bytes = Buffer.from(text);

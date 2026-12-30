@@ -1730,3 +1730,154 @@ it('相邻的同文件编辑合并为一条并累计增删行数，失败或被�
     '已在 5 秒内运行echo second',
   ]);
 });
+
+it('超长 run_code 子调用参数使用 callInputs 还原写入文件，历史记录可恢复路径并区分省略与空文件', async () => {
+  const client = new QueryClient();
+  const render = (parts: ChatParts) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ReplyTrace durationMs={0} live={false} parts={parts} />
+        </QueryClientProvider>,
+      ),
+    );
+  const toggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+
+  await render([
+    {
+      type: 'tools',
+      results: [
+        {
+          id: 'big-ptc',
+          name: 'run_code',
+          input: { code: 'write' },
+          finishedAt: 2_000,
+          output: {
+            text: '',
+            details: {
+              calls: [
+                { id: 'big-ptc/1', name: 'write', argumentsBytes: 12_000, status: 'ok' },
+                { id: 'big-ptc/2', name: 'write', argumentsBytes: 12_000, status: 'ok' },
+                { id: 'big-ptc/3', name: 'write', argumentsBytes: 12_000, status: 'ok' },
+                {
+                  id: 'big-ptc/4',
+                  name: 'write',
+                  arguments: { path: 'empty.txt', content: '' },
+                  status: 'ok',
+                },
+              ],
+              previews: {
+                'big-ptc/1': 'dir/big.py',
+                'big-ptc/2': 'Successfully wrote 12000 bytes to dir/legacy.py',
+              },
+              callInputs: {
+                'big-ptc/1': { path: 'dir/big.py', content: 'print("hello from big")' },
+              },
+            },
+          },
+        },
+      ],
+    },
+  ]);
+
+  const rows = toggles();
+  expect(rows.map((button) => button.textContent)).toEqual([
+    '写入big.py',
+    '写入legacy.py',
+    '写入',
+    '写入empty.txt',
+  ]);
+  expect(rows[2]!.textContent).not.toContain('.');
+
+  await act(async () => rows[0]!.click());
+  const bigCard = rows[0]!.parentElement!;
+  await vi.waitFor(() => {
+    const shadowText = [...host.querySelectorAll('*')]
+      .map((node) => node.shadowRoot?.textContent ?? '')
+      .join('');
+    expect(`${host.textContent}${shadowText}`).toContain('print("hello from big")');
+  });
+  expect(bigCard.querySelector('span[title="dir/big.py"]')?.textContent).toBe('big.py');
+
+  await act(async () => rows[1]!.click());
+  const legacyCard = rows[1]!.parentElement!;
+  expect(legacyCard.querySelector('span[title="dir/legacy.py"]')?.textContent).toBe('legacy.py');
+  expect(legacyCard.textContent).toContain('参数过长，已省略');
+  expect(legacyCard.textContent).not.toContain('（空文件）');
+
+  await act(async () => rows[3]!.click());
+  const emptyCard = rows[3]!.parentElement!;
+  expect(emptyCard.textContent).toContain('（空文件）');
+});
+
+it('通用工具与命令使用统一卡片：顶部类型、可展开两行输入、可滚动渐隐输出且无行号栏', async () => {
+  const client = new QueryClient();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <ReplyTrace
+          durationMs={0}
+          live={false}
+          parts={[
+            {
+              type: 'tools',
+              results: [
+                {
+                  id: 'n1',
+                  name: 'nisyro',
+                  input: {
+                    command: 'office_render',
+                    input: { path: 'docs/report.docx', pages: [1, 2, 3, 4] },
+                  },
+                  finishedAt: 1_000,
+                  output: {
+                    text: JSON.stringify({ format: 'docx', totalPages: 17 }),
+                  },
+                },
+                {
+                  id: 'c1',
+                  name: 'command',
+                  input: { command: 'node -e "console.log(1)"' },
+                  startedAt: 1_000,
+                  finishedAt: 2_000,
+                  output: {
+                    text: JSON.stringify({ exitCode: 0, output: 'line-a\nline-b' }),
+                  },
+                },
+              ],
+            },
+          ]}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  const rows = [...host.querySelectorAll<HTMLButtonElement>('button[data-trace-toggle]')];
+  await act(async () => rows[0]!.click());
+  const nisyroWrap = rows[0]!.parentElement!;
+  expect(nisyroWrap.textContent).toContain('Nisyro · office_render');
+  const nisyroInput = nisyroWrap.querySelector<HTMLButtonElement>(
+    'button[data-tool-input-toggle]',
+  )!;
+  expect(nisyroInput.className).toContain('line-clamp-2');
+  expect(nisyroInput.getAttribute('aria-expanded')).toBe('false');
+  expect(nisyroInput.textContent).toContain('docs/report.docx');
+  await act(async () => nisyroInput.click());
+  expect(
+    nisyroWrap
+      .querySelector<HTMLButtonElement>('button[data-tool-input-toggle]')!
+      .getAttribute('aria-expanded'),
+  ).toBe('true');
+  const nisyroBody = nisyroWrap.querySelector<HTMLDivElement>('[data-tool-card-body]')!;
+  expect(nisyroBody.textContent).toContain('"totalPages": 17');
+  expect(nisyroBody.querySelector('pre')).not.toBeNull();
+
+  await act(async () => rows[1]!.click());
+  const commandWrap = rows[1]!.parentElement!;
+  expect(commandWrap.textContent).toContain('命令');
+  expect(
+    commandWrap.querySelector<HTMLButtonElement>('button[data-tool-input-toggle]')!.textContent,
+  ).toBe('$ node -e "console.log(1)"');
+  const commandBody = commandWrap.querySelector<HTMLDivElement>('[data-tool-card-body]')!;
+  expect(commandBody.className).toContain('max-h-44');
+  expect(commandBody.textContent).toBe('line-a\nline-b');
+});
