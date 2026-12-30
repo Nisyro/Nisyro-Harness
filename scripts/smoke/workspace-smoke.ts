@@ -353,6 +353,15 @@ app
         );
         return;
       }
+      if (request.url === '/journey' || request.url === '/detail?item=7') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          request.url === '/journey'
+            ? '<a href="/detail?item=7">Details</a><button onclick="this.textContent=123">Stay</button>'
+            : '<main><h1>Loading</h1><button onclick="history.pushState({},String(),String.fromCharCode(35)+123);this.textContent=123">Expand</button><output>Waiting</output></main><script>setTimeout(()=>document.querySelector("h1").textContent="Item seven",250)</script>',
+        );
+        return;
+      }
       if (request.url === '/pages-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<main></main><button id="next">Next page</button><button id="stuck">No change</button><button id="switch">More</button><button id="leave">Leave</button><output></output><script>
@@ -1315,6 +1324,111 @@ app
         text: 'Shipping edited',
       });
       await runBrowser('browser_tab', { ...outlinePage, action: 'close' });
+      {
+        const visit = async () => {
+          const tab = z
+            .object({ tabId: z.uuid() })
+            .parse(await runBrowser('browser_open', { url: new URL('/journey', url).href }));
+          await browserModule.ipc!.call('placement', {
+            id: tab.tabId,
+            lease: randomUUID(),
+            bounds: { x: 0, y: 0, width: 720, height: 500 },
+          });
+          await runBrowser('browser_wait', { ...tab, selector: 'a' });
+          return z
+            .object({ tabId: z.uuid(), revision: z.number() })
+            .parse(await runBrowser('browser_inspect', tab));
+        };
+        const source = await visit();
+        const detail = new URL('/detail?item=7', url).href;
+        const first = {
+          action: 'click',
+          target: { role: 'link', name: 'Details' },
+          destination: { url: detail, selector: 'main h1', text: 'Item seven', timeout: 3000 },
+        };
+        const plan = {
+          ...source,
+          programId: randomUUID(),
+          steps: [
+            first,
+            {
+              action: 'click',
+              target: { selector: 'button' },
+              destination: { url: detail + '#123', selector: 'button', text: '123', timeout: 2000 },
+            },
+            { action: 'read', target: { selector: 'h1' } },
+          ],
+        };
+        const checkpoint = await runBrowser('browser_program', { ...plan, stepBudget: 1 });
+        const state = z
+          .object({
+            ok: z.literal(true),
+            complete: z.literal(false),
+            resumeFrom: z.literal(1),
+            revision: z.number(),
+          })
+          .parse(checkpoint);
+        assert.equal(state.revision, source.revision + 1);
+        await assert.rejects(
+          runBrowser('browser_program', { ...plan, resumeFrom: 1 }),
+          /revision/i,
+        );
+        const finished = await runBrowser('browser_program', {
+          ...plan,
+          resumeFrom: 1,
+          revision: state.revision,
+        });
+        z.object({
+          ok: z.literal(true),
+          complete: z.literal(true),
+          revision: z.literal(source.revision + 2),
+        }).parse(finished);
+        assert.match(JSON.stringify(finished), /Item seven/);
+        await runBrowser('browser_tab', { tabId: source.tabId, action: 'close' });
+        for (const kind of ['wrong-url', 'missing-marker', 'cross-origin', 'unchanged']) {
+          const start = await visit();
+          const unexpected = {
+            ...first,
+            target: kind === 'unchanged' ? { selector: 'button' } : first.target,
+            destination: {
+              ...first.destination,
+              timeout: 700,
+              selector: kind === 'missing-marker' ? '#absent' : 'h1',
+              url:
+                kind === 'wrong-url'
+                  ? detail + '0'
+                  : kind === 'cross-origin'
+                    ? new URL('https://example.org/details').href
+                    : detail,
+            },
+          };
+          const programId = randomUUID();
+          const failure = await runBrowser('browser_program', {
+            ...start,
+            programId,
+            steps: [unexpected, { action: 'click', target: { selector: 'button' } }],
+          });
+          z.object({
+            ok: z.literal(false),
+            stoppedAt: z.literal(0),
+            trace: z.tuple([
+              z.object({ status: z.literal(kind === 'cross-origin' ? 'failed' : 'verify') }),
+            ]),
+          }).parse(failure);
+          const status = await runBrowser('browser_program_status', { programId });
+          assert.match(JSON.stringify(status), kind === 'cross-origin' ? /interrupted/ : /verify/);
+          const listing = z
+            .object({ tabs: z.array(z.object({ tabId: z.string(), url: z.string() })) })
+            .parse(await runBrowser('browser_tabs'));
+          assert.equal(
+            listing.tabs.find((tab) => tab.tabId === start.tabId)?.url,
+            kind === 'cross-origin' || kind === 'unchanged'
+              ? new URL('/journey', url).href
+              : detail,
+          );
+          await runBrowser('browser_tab', { tabId: start.tabId, action: 'close' });
+        }
+      }
       {
         const regionPage = z
           .object({ tabId: z.uuid() })

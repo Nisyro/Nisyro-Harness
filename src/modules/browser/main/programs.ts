@@ -34,11 +34,11 @@ export class ProgramLedger {
     if (this.live) throw new Error('Another browser program is running.');
     const programId = plan.programId ?? randomUUID();
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify([plan.tabId, plan.revision, plan.steps]))
+      .update(JSON.stringify([plan.tabId, plan.steps]))
       .digest('hex');
     const previous = this.entries.get(programId);
     if (previous) {
-      if (previous.fingerprint !== fingerprint)
+      if (previous.fingerprint !== fingerprint || previous.progress.revision !== plan.revision)
         throw new Error(
           'This program ID belongs to another plan, revision or tab. Inspect before proceeding.',
         );
@@ -87,9 +87,10 @@ export class ProgramLedger {
       beforeInput: () => {
         dispatched = true;
       },
-      advance: () => {
+      advance: (revision = entry.progress.revision) => {
         signal.throwIfAborted();
         if (this.live !== entry) throw new Error('Program was discarded.');
+        entry.progress.revision = revision;
         dispatched = false;
         entry.progress.nextStep++;
         if (entry.progress.nextStep === entry.progress.total) end('complete');

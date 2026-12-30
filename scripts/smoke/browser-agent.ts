@@ -65,6 +65,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         action: 'click',
         target: { role: 'button', name: 'Save' },
         when: { role: 'button', name: 'Save', state: 'enabled', count: 1 },
+        destination: { url: new URL('#saved', url).href, selector: 'output', text: 'Agent draft' },
       },
       { action: 'wait', condition: { selector: 'output', text: 'Agent draft' } },
       { action: 'read', target: { selector: 'output' } },
@@ -120,6 +121,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         calls === turns.length &&
         lastResult.includes('Agent draft') &&
         lastResult.includes(id) &&
+        lastResult.includes('previousRevision') &&
+        lastResult.includes('confirmed') &&
         lastResult.includes('Draft field') &&
         lastResult.includes('Save control') &&
         !lastResult.includes('data:image/') &&

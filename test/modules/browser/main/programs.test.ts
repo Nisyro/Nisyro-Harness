@@ -37,3 +37,23 @@ it('rejects automatic replay after an interrupted write and forgets closed tabs'
     'No matching',
   );
 });
+
+it('binds a checkpoint to the verified destination without changing the plan identity', () => {
+  const ledger = new ProgramLedger(() => {});
+  const signal = new AbortController().signal;
+  const run = ledger.start(plan, signal);
+  run.beforeInput();
+  run.advance(3);
+  run.checkpoint();
+  expect(ledger.list()[0]).toMatchObject({ nextStep: 1, revision: 3, status: 'checkpoint' });
+  const resume = { ...plan, resumeFrom: 1 };
+  expect(() => ledger.start(resume, signal)).toThrow(/revision/);
+  expect(() => ledger.start({ ...resume, revision: 4 }, signal)).toThrow(/revision/);
+  expect(() =>
+    ledger.start({ ...resume, revision: 3, steps: [{ action: 'click' }] }, signal),
+  ).toThrow(/another plan/);
+  const continued = ledger.start({ ...resume, revision: 3 }, signal);
+  expect(continued.from).toBe(1);
+  continued.advance();
+  expect(ledger.list()[0]).toMatchObject({ nextStep: 2, revision: 3, status: 'complete' });
+});

@@ -28,7 +28,7 @@ const server = createServer((request, response) => {
   });
   response.end(`<!DOCTYPE html><title>Browser fixture</title><style>body{font:16px system-ui;padding:1rem;color:#242424}input,button{padding:.5rem;margin:.2rem}h2{font-weight:500}</style>
  ${request.url?.endsWith('/agent') ? '<style>label + button{background:#d81716;color:white;border:0}#name{background:#1125df;color:white;border:0}</style>' : ''}<h2>Project notes</h2>
- <label>Topic <input id="name"></label><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button>
+ <label>Topic <input id="name"></label><button onclick="document.querySelector('output').textContent=document.querySelector('input').value;if(location.pathname.endsWith('/agent'))history.pushState({},'','#saved')">Save</button>
  <p><output></output></p><a href="/second" target="_blank">Open details</a>
  <div id="host"></div><script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button>Shadow</button>'</script>
  <iframe srcdoc="<button>Nested</button>" title="Frame"></iframe>
@@ -397,7 +397,7 @@ async function run(window: BrowserWindow) {
   await exerciseAgent(window, scope, url + '/agent');
   await wait(
     async () =>
-      view()?.webContents.getURL() === url + '/agent' &&
+      view()?.webContents.getURL() === url + '/agent#saved' &&
       (await js('!!document.querySelector("[data-slot=prompt-input-toolbar]")')),
     'agent page beside chat',
   );

@@ -354,3 +354,24 @@ Read each successful screenshot step's untrusted.label, page, pixels and optiona
 Use browser_scroll_context with the ref of a list item or cell to inspect scrollable ancestors in order. Call browser_scroll with a containerRef as ref, or set nearest to true with a child ref. A scroll step in browser_program also accepts nearest. A boundary never transfers movement to an outer pane. Explicitly choose an outer container if needed. For horizontal scrolling set dy to zero. Check minX and maxX. Right-to-left lists can start at zero and extend toward negative x. A reverse column can use negative y.
 
 Read resultX and resultY separately. A boundary means no further movement in that direction. A not-scrollable result means the selected element has no usable range on that axis. For blocked movement inspect the layout again. Check moved and actual deltas before repeating. Wait for new rows on lazy lists.
+
+## Follow a known same-site link during a program
+
+For one expected navigation in the current tab, supply destination on the click. Inspect the link first. Use an exact absolute URL on the current origin including the query and fragment, plus a unique visible destination selector. Optional text checks that marker. Only use this for a known workflow. Inspect unfamiliar or cross-origin pages separately. Avoid private URL parameters. A new tab, extra navigation, different URL or missing marker stops the plan. Do not replay the click. Check browser_tabs, browser_program_status and the current page.
+
+```js
+const start = await tools.nisyro({ command: 'browser_inspect', input: { limit: 10 } });
+if (start.isError) return start.error;
+const { tabId, revision } = start.data;
+const steps = [
+  {
+    action: 'click',
+    target: { role: 'link', name: 'Details' },
+    destination: { url: 'https://example.org/details', selector: 'main h1', text: 'Details' },
+  },
+  { action: 'read', target: { selector: 'main' } },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
+The click trace records previousRevision and revision. Resolve fresh targets on each page. Resume with the latest confirmed revision from the checkpoint, the same programId and all original steps. A navigation without destination still stops the program. Use a require step before a mandatory navigation. A false when condition skips the entire click including its destination check. A click with an uncertain outcome cannot be resumed automatically.

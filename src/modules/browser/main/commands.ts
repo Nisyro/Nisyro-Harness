@@ -327,6 +327,15 @@ const scrollPosition = z.object({
   width: z.number(),
   height: z.number(),
 });
+const destination = z.strictObject({
+  url: z
+    .string()
+    .max(8192)
+    .refine((value) => !!webUrl(value), 'Provide an absolute HTTP(S) URL.'),
+  selector,
+  text: text.optional(),
+  timeout: z.int().min(500).max(20000).default(8000),
+});
 const programStep = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('screenshot'),
@@ -379,7 +388,13 @@ const programStep = z.discriminatedUnion('action', [
   z.strictObject({ when, action: z.literal('assert'), target: programTarget, contains: text }),
   z.strictObject({
     when,
-    action: z.enum(['click', 'hover', 'doubleClick']),
+    action: z.literal('click'),
+    target: programTarget,
+    destination: destination.optional(),
+  }),
+  z.strictObject({
+    when,
+    action: z.enum(['hover', 'doubleClick']),
     target: programTarget,
   }),
   z.strictObject({
@@ -499,9 +514,59 @@ async function probePage(tab: Tab, tests: z.output<typeof pageTest>[]) {
     throw new Error('Page changed while checking conditions. Inspect again.');
   return result;
 }
+function expectedLocation(tab: Tab, goal: z.output<typeof destination>) {
+  const source = webUrl(tab.contents.getURL());
+  const url = webUrl(goal.url);
+  if (tab.source || !source || !url || new URL(source).origin !== new URL(url).origin)
+    throw new Error(
+      'Expected navigation requires a same-origin web destination. Inspect the target first.',
+    );
+  if (tab.state.loading) throw new Error('Wait for the current page before following a link.');
+  return url;
+}
+async function confirmDestination(
+  ctx: Context,
+  tab: Tab,
+  previous: number,
+  url: string,
+  goal: z.output<typeof destination>,
+) {
+  const until = Date.now() + goal.timeout;
+  const current = previous + 1;
+  while (Date.now() < until) {
+    guard(ctx, tab, tab.revision);
+    if (tab.revision > current || tab.state.error)
+      throw new Error('Unexpected navigation. Inspect the current tab before proceeding.');
+    if (tab.revision === current && !tab.state.loading) {
+      if (webUrl(tab.contents.getURL()) !== url)
+        throw new Error('Unexpected destination. Inspect the current tab before proceeding.');
+      const timeout = until - Date.now();
+      if (timeout <= 150) break;
+      await waitFor(
+        tab,
+        {
+          selector: goal.selector,
+          text: goal.text,
+          count: 1,
+          state: 'visible',
+          stableMs: 120,
+          timeout,
+        },
+        ctx.signal,
+      );
+      guard(ctx, tab, current);
+      if (tab.state.loading || tab.state.error || webUrl(tab.contents.getURL()) !== url)
+        throw new Error('Destination changed during verification.');
+      return current;
+    }
+    await delay(60, undefined, { signal: ctx.signal });
+  }
+  throw new Error('Navigation was not confirmed. Inspect before repeating a click.');
+}
 async function runProgram(input: z.output<typeof program>, ctx: Context) {
   const tab = checkedTab(ctx, input);
-  const check = () => guard(ctx, tab, input.revision);
+  let revision = input.revision;
+  const check = () => guard(ctx, tab, revision);
   check();
   const run = ctx.owner.programs.start(input, ctx.signal);
   const images: { page: number; dataUrl: string }[] = [];
@@ -607,9 +672,16 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
               throw new Error('Expected text was absent. Inspect the page before continuing.');
           } else result = data;
         } else {
+          const goal = step.action === 'click' ? step.destination : undefined;
+          const url = goal ? expectedLocation(tab, goal) : undefined;
           run.beforeInput();
           started = true;
           await interact(tab, { ...step, ref }, check);
+          if (goal && url) {
+            const previous = revision;
+            revision = await confirmDestination(ctx, tab, previous, url, goal);
+            result = { navigation: 'confirmed', previousRevision: previous, revision };
+          }
         }
       }
       check();
@@ -619,7 +691,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           throw new Error('Result limit exceeded. Split the remaining reads into smaller pages.');
       }
       finish('ok');
-      run.advance();
+      run.advance(revision);
       trace.push({
         index,
         action: step.action,
@@ -797,7 +869,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps on one visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. Stops at first failure or navigation and returns a per-step trace. Never replay completed writes.',
+      'Run up to 25 sequential steps on one visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. Use the new revision for resume. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes.',
       program,
       runProgram,
       120000,
