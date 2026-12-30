@@ -1106,7 +1106,9 @@ export default function pageAction(input, nonce) {
         maxY: Math.max(0, container.scrollHeight - container.clientHeight),
       };
     }
-    const matches = Array.from(query(input.selector)).filter(visible);
+    const matches = Array.from(
+      input.documentOnly ? document.querySelectorAll(input.selector) : query(input.selector),
+    ).filter(visible);
     let size = 0;
     const rows = [];
     for (let i = input.offset; i < Math.min(matches.length, input.offset + input.limit); i++) {

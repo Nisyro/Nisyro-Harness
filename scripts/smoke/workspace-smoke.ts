@@ -307,13 +307,13 @@ app
       if (request.url === '/inner') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
-          `<input aria-label="Nested note"><button onclick="setTimeout(()=>document.querySelector('output').textContent=document.querySelector('input').value,200)">Save nested</button><output></output>`,
+          `<input aria-label="Nested note"><button onclick="setTimeout(()=>document.querySelector('output').textContent=document.querySelector('input').value,200)">Save nested</button><output></output><table id="shared"><caption>Nested receipts</caption><thead><tr><th>Code</th><th>Price</th></tr></thead><tbody><tr><td>Inner A</td><td>17</td></tr><tr><td>Inner B</td><td>32</td></tr></tbody></table><iframe title="Local copy" srcdoc="<table id=shared><tr><td>Wrong document</td></tr></table>"></iframe>`,
         );
         return;
       }
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(
-        `<input aria-label="Frame topic"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Update</button><output></output><input type="password" value="hidden-frame-value"><button onclick="location.href='/new'">Continue</button><iframe style="display:block;margin-left:17px;border:6px solid;transform:skewX(6deg) scale(.92);transform-origin:25% 85%" width="420" height="85" title="Nested editor" src="http://127.0.0.1:${request.socket.localPort}/inner"></iframe>`,
+        `<input aria-label="Frame topic"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Update</button><output></output><input type="password" value="hidden-frame-value"><button onclick="location.href='/new'">Continue</button><iframe style="display:block;margin-left:17px;border:6px solid;transform:skewX(6deg) scale(.92);transform-origin:25% 85%" width="420" height="85" title="Nested editor" src="http://127.0.0.1:${request.socket.localPort}/inner"></iframe><table id="shared"><tr><td>Outer only</td></tr></table>`,
       );
     });
     await new Promise<void>((resolve) => childSite.listen(0, resolve));
@@ -415,7 +415,7 @@ app
       if (request.url === '/frame-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
-          `<title>Frame test</title><section style="margin:40px 16px;rotate:4deg;scale:.88;transform-origin:20% 70%"><iframe style="transform:translate(12px,9px) rotate(-2deg);transform-origin:80% 10%;border:4px solid" width="600" height="200" title="Embedded form" src="http://localhost:${childAddress.port}/frame"></iframe></section><button id="cover" onclick="document.querySelector('aside').hidden=false">Cover</button><aside hidden style="position:fixed;inset:0;background:white"></aside>`,
+          `<title>Frame test</title><section style="margin:40px 16px;rotate:4deg;scale:.88;transform-origin:20% 70%"><iframe style="transform:translate(12px,9px) rotate(-2deg);transform-origin:80% 10%;border:4px solid" width="600" height="200" title="Embedded form" src="http://localhost:${childAddress.port}/frame"></iframe></section><button id="cover" onclick="document.querySelector('aside').hidden=false">Cover</button><table id="shared"><tr><td>Main only</td></tr></table><aside hidden style="position:fixed;inset:0;background:white"></aside>`,
         );
         return;
       }
@@ -999,6 +999,76 @@ app
       assert.deepEqual(nested.ancestors, [child.origin]);
       assert.equal(nested.origin, 'http://127.0.0.1:' + childAddress.port);
       const nestedScope = { ...frameScope, frameId: nested.frameId };
+      const frameData = await runBrowser('browser_frame_read', {
+        ...nestedScope,
+        action: 'datasets',
+        sample: 1,
+      });
+      const group = z
+        .object({
+          origin: z.literal(nested.origin),
+          frameId: z.literal(nested.frameId),
+          untrusted: z.object({
+            datasets: z.tuple([
+              z.object({
+                selector: z.string(),
+                fields: z.record(z.string(), z.unknown()),
+                ref: z.string(),
+                title: z.literal('Nested receipts'),
+                matched: z.literal(2),
+                labels: z.object({ column1: z.literal('Code'), column2: z.literal('Price') }),
+              }),
+            ]),
+          }),
+        })
+        .parse(frameData).untrusted.datasets[0];
+      const frameRowQuery = {
+        ...nestedScope,
+        action: 'rows',
+        selector: group.selector,
+        fields: group.fields,
+        limit: 1,
+      };
+      const frameRows = z.object({
+        untrusted: z.object({
+          rows: z.array(
+            z.object({ fields: z.object({ column1: z.string(), column2: z.string() }) }),
+          ),
+          total: z.literal(2),
+          nextOffset: z.number().nullable(),
+        }),
+      });
+      const firstRows = frameRows.parse(
+        await runBrowser('browser_frame_read', frameRowQuery),
+      ).untrusted;
+      assert.deepEqual(
+        firstRows.rows.map((row) => row.fields),
+        [{ column1: 'Inner A', column2: '17' }],
+      );
+      assert.equal(firstRows.nextOffset, 1);
+      const secondRows = frameRows.parse(
+        await runBrowser('browser_frame_read', { ...frameRowQuery, offset: firstRows.nextOffset }),
+      ).untrusted;
+      assert.equal(secondRows.nextOffset, null);
+      assert.deepEqual(
+        secondRows.rows.map((row) => row.fields),
+        [{ column1: 'Inner B', column2: '32' }],
+      );
+      const outer = await runBrowser('browser_frame_read', { ...frameRowQuery, ...childScope });
+      assert.match(JSON.stringify(outer), /Outer only/);
+      assert.doesNotMatch(JSON.stringify(outer), /Inner A|Wrong document|Main only/);
+      const narrowed = await runBrowser('browser_frame_read', {
+        ...nestedScope,
+        action: 'datasets',
+        within: group.ref,
+        sample: 0,
+      });
+      assert.match(JSON.stringify(narrowed), /Nested receipts/);
+      assert.doesNotMatch(JSON.stringify(narrowed), /Inner A|Inner B/);
+      await assert.rejects(
+        runBrowser('browser_frame_read', { ...childScope, action: 'datasets', within: group.ref }),
+        /Stale/,
+      );
       const nestedControls = z
         .object({
           untrusted: z.object({
@@ -1111,9 +1181,26 @@ app
         runBrowser('browser_frame_act', { ...nestedScope, ref: save.ref, action: 'click' }),
         /Frame changed/,
       );
+      await assert.rejects(runBrowser('browser_frame_read', frameRowQuery), /Frame changed/);
+      await assert.rejects(
+        runBrowser('browser_frame_read', { ...nestedScope, action: 'datasets' }),
+        /Frame changed/,
+      );
       const newInner = (await listChildren()).find((item) => item.title === 'Nested editor');
       assert.ok(newInner && newInner.frameId !== nested.frameId);
       await runBrowser('browser_act', { ...frameScope, action: 'click', selector: '#cover' });
+      await assert.rejects(
+        runBrowser('browser_frame_read', { ...frameRowQuery, frameId: newInner.frameId }),
+        /obscured/,
+      );
+      await assert.rejects(
+        runBrowser('browser_frame_read', {
+          ...frameScope,
+          frameId: newInner.frameId,
+          action: 'datasets',
+        }),
+        /obscured/,
+      );
       await assert.rejects(
         runBrowser('browser_frame_read', {
           ...frameScope,

@@ -1,3 +1,4 @@
+import { datasetQuery, rowQuery } from './row-query';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -41,6 +42,8 @@ const offset = z.int().min(0).max(1000000).default(0);
 const pagination = { offset, limit: z.int().min(1).max(40).default(20) };
 export const frameRead = z.discriminatedUnion('action', [
   z.strictObject({ ...frameScope, action: z.literal('list') }),
+  z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
+  z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
   z.strictObject({
     ...scope,
     action: z.literal('wait'),
@@ -306,10 +309,36 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
         'Frame wait timed out. Check its current document before repeating any action.',
       );
     }
-    if (input.action === 'inspect' || input.action === 'text' || input.action === 'form') {
+    if (
+      input.action === 'datasets' ||
+      input.action === 'rows' ||
+      input.action === 'inspect' ||
+      input.action === 'text' ||
+      input.action === 'form'
+    ) {
       if (!viewport.exposed)
         throw new Error('Frame is offscreen or obscured. Scroll the page and check for overlays.');
-      const untrusted = await evaluate(input);
+      const untrusted = await evaluate(
+        input.action === 'rows' ? { ...input, documentOnly: true } : input,
+      );
+      if (input.action === 'datasets' || input.action === 'rows') {
+        const latest = tree.parse(await send('Page.getFrameTree', {}, child.session)).frameTree;
+        const currentFrames = new Map<string, z.output<typeof descriptor>>();
+        function index(node: unknown) {
+          const branch = tree.parse({ frameTree: node }).frameTree;
+          currentFrames.set(branch.frame.id, branch.frame);
+          for (const nested of branch.childFrames ?? []) index(nested);
+        }
+        index(latest);
+        const current = currentFrames.get(child.frame.id);
+        if (
+          !current ||
+          current.loaderId !== child.frame.loaderId ||
+          current.url !== child.frame.url ||
+          current.securityOrigin !== child.frame.securityOrigin
+        )
+          throw new Error('Frame changed during data extraction. List embedded pages again.');
+      }
       if (!(await bounds()).exposed) throw new Error('Frame visibility changed. Inspect again.');
       return { ...info, untrusted };
     }
