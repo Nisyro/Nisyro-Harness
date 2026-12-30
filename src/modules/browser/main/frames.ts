@@ -43,67 +43,83 @@ const selector = z.string().trim().min(1).max(500);
 const scope = { ...frameScope, frameId };
 const offset = z.int().min(0).max(1000000).default(0);
 const pagination = { offset, limit: z.int().min(1).max(40).default(20) };
+function readActions<T extends z.ZodRawShape>(scope: T) {
+  return [
+    z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
+    z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
+    z.strictObject({ ...scope, action: z.literal('selection'), ref }),
+    z.strictObject({
+      ...scope,
+      action: z.literal('wait'),
+      selector,
+      text: z.string().min(1).max(512).optional(),
+      state: z
+        .enum([
+          'visible',
+          'hidden',
+          'enabled',
+          'disabled',
+          'focused',
+          'checked',
+          'unchecked',
+          'expanded',
+          'collapsed',
+          'invalid',
+          'selected',
+        ])
+        .default('visible'),
+      timeout: z.int().min(100).max(15000).default(5000),
+    }),
+    z.strictObject({
+      ...scope,
+      action: z.literal('inspect'),
+      selector: selector.optional(),
+      role: z.string().max(120).optional(),
+      text: z.string().max(200).optional(),
+      ...pagination,
+    }),
+    z.strictObject({
+      ...scope,
+      action: z.literal('form'),
+      selector: selector.optional(),
+      ...pagination,
+    }),
+    z.strictObject({
+      ...scope,
+      action: z.literal('text'),
+      selector: selector.optional(),
+      offset,
+      limit: z.int().positive().max(10000).default(4000),
+    }),
+  ] as const;
+}
 export const frameRead = z.discriminatedUnion('action', [
   z.strictObject({ ...frameScope, action: z.literal('list') }),
-  z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
-  z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
-  z.strictObject({ ...scope, action: z.literal('selection'), ref }),
-  z.strictObject({
-    ...scope,
-    action: z.literal('wait'),
-    selector,
-    text: z.string().min(1).max(512).optional(),
-    state: z
-      .enum([
-        'visible',
-        'hidden',
-        'enabled',
-        'disabled',
-        'focused',
-        'checked',
-        'unchecked',
-        'expanded',
-        'collapsed',
-        'invalid',
-        'selected',
-      ])
-      .default('visible'),
-    timeout: z.int().min(100).max(15000).default(5000),
-  }),
-  z.strictObject({
-    ...scope,
-    action: z.literal('inspect'),
-    selector: selector.optional(),
-    role: z.string().max(120).optional(),
-    text: z.string().max(200).optional(),
-    ...pagination,
-  }),
-  z.strictObject({
-    ...scope,
-    action: z.literal('form'),
-    selector: selector.optional(),
-    ...pagination,
-  }),
-  z.strictObject({
-    ...scope,
-    action: z.literal('text'),
-    selector: selector.optional(),
-    offset,
-    limit: z.int().positive().max(10000).default(4000),
-  }),
+  ...readActions(scope),
 ]);
-export const frameAct = z.discriminatedUnion('action', [
-  z.strictObject({ ...scope, ref, action: z.enum(['click', 'hover']) }),
-  z.strictObject({ ...scope, ref, action: z.literal('press'), key, shift: z.boolean().optional() }),
-  z.strictObject({ ...scope, ref, ...rangeEdit }),
-  z.strictObject({
-    ...scope,
-    ref,
-    action: z.literal('fill'),
-    text: z.string().max(4000),
-    append: z.boolean().default(false),
-  }),
-]);
+export const embeddedRead = z.discriminatedUnion('action', readActions({}));
+function inputActions<T extends z.ZodRawShape>(scope: T) {
+  return [
+    z.strictObject({ ...scope, ref, action: z.enum(['click', 'hover']) }),
+    z.strictObject({
+      ...scope,
+      ref,
+      action: z.literal('press'),
+      key,
+      shift: z.boolean().optional(),
+    }),
+    z.strictObject({ ...scope, ref, ...rangeEdit }),
+    z.strictObject({
+      ...scope,
+      ref,
+      action: z.literal('fill'),
+      text: z.string().max(4000),
+      append: z.boolean().default(false),
+    }),
+  ] as const;
+}
+export const frameAct = z.discriminatedUnion('action', inputActions(scope));
+export const embeddedInput = z.discriminatedUnion('action', inputActions({}));
 type Scope = { tabId: string; revision: number; frameId: string; signal: AbortSignal };
 type Input =
   | z.output<typeof frameRead>
@@ -121,6 +137,7 @@ export async function visitFrame(
   input: Input,
   check: () => void,
   dispatched?: () => void,
+  requireSameDocument = false,
 ) {
   check();
   if (tab.source) throw new Error('Frame commands require a web tab.');
@@ -359,9 +376,9 @@ export async function visitFrame(
       const deadline = Date.now() + input.timeout;
       do {
         check();
-        if (!(await bounds()).exposed)
-          throw new Error('Frame is offscreen or obscured. Inspect the containing page.');
+        await verifyDocument();
         const result = z.object({ matched: z.boolean() }).parse(await evaluate(input));
+        await verifyDocument();
         if (result.matched) return { ...info, matched: true };
         await delay(75);
       } while (Date.now() < deadline);
@@ -381,7 +398,7 @@ export async function visitFrame(
       const untrusted = await evaluate(
         input.action === 'rows' ? { ...input, documentOnly: true } : input,
       );
-      if (input.action === 'datasets' || input.action === 'rows') await verifyDocument();
+      await verifyDocument();
       if (!(await bounds()).exposed) throw new Error('Frame visibility changed. Inspect again.');
       return { ...info, untrusted };
     }
@@ -428,7 +445,9 @@ export async function visitFrame(
             });
       return { ...result, ...info };
     }
-    return await perform(input);
+    const response = await perform(input);
+    if (requireSameDocument) await verifyDocument();
+    return response;
     async function perform(
       act: z.output<typeof frameAct>,
       confirm?: () => Promise<void>,

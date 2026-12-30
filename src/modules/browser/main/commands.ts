@@ -15,7 +15,7 @@ import { pagination, paginate } from './pagination';
 import { exportPagePdf } from './pdf-export';
 import { captureDocument } from './document-capture';
 import { collection, collectRows } from './collection';
-import { frameRead, frameAct, visitFrame, frameId } from './frames';
+import { frameRead, frameAct, visitFrame, frameId, embeddedRead, embeddedInput } from './frames';
 import { comparison, comparisonCells, compareSources, type ComparisonSource } from './comparison';
 import { requestFilter, requestWait } from './network';
 import { chooseUpload } from './upload';
@@ -341,6 +341,8 @@ const destination = z.strictObject({
   timeout: z.int().min(500).max(20000).default(8000),
 });
 const programStep = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('frameRead'), frameId, request: embeddedRead }),
+  z.strictObject({ action: z.literal('frameAct'), frameId, request: embeddedInput }),
   z
     .strictObject({ when, action: z.literal('outcome'), ...outcomeOptions, expect: z.string() })
     .refine(validTiming, 'Timeout must exceed stableMs.')
@@ -826,7 +828,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     try {
       check();
       let result: unknown;
-      if (step.when) {
+      if ('when' in step && step.when) {
         const [test] = await probePage(tab, [step.when]);
         check();
         if (!test?.matched) {
@@ -842,7 +844,27 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
           continue;
         }
       }
-      if (step.action === 'returnToOpener') {
+      if (step.action === 'frameRead' || step.action === 'frameAct') {
+        const binding = { tabId: tab.id, revision, frameId: step.frameId };
+        if (step.action === 'frameRead') {
+          result = await visitFrame(tab, { ...binding, ...step.request }, check);
+        } else {
+          const action = 'frame.' + step.request.action;
+          const attempt = beginWrite(tab, action, { programId: run.programId, index });
+          write = attempt;
+          result = await visitFrame(
+            tab,
+            { ...binding, ...step.request },
+            check,
+            () => {
+              run.beforeInput(action);
+              attempt.dispatched();
+              started = true;
+            },
+            true,
+          );
+        }
+      } else if (step.action === 'returnToOpener') {
         const previousTabId = tab.id;
         const previousRevision = revision;
         tab = await restoreOpener(ctx, tab, run.opener(), step, () => {
@@ -1188,7 +1210,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
+      'Run up to 25 sequential steps starting on the visible active tab. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Use frameRead or frameAct with a verified frameId and request matching browser_frame_read or browser_frame_act without tabId, revision or frameId. Reinspect after frame navigation. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
       program,
       runProgram,
       120000,

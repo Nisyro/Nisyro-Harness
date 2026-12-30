@@ -231,3 +231,19 @@ it('requires distinct bounded outcomes and an explicit matching program expectat
   expect(proof([{ ...two, label: 'success' }])).toBe(false);
   expect(proof([two, two])).toBe(false);
 });
+
+it('binds embedded program actions to the current tab and an explicit frame', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 1 };
+  const frameId = 'a'.repeat(32);
+  const parse = (action: string, request: object, id = frameId) =>
+    tools.browser_program.schema.safeParse({ ...scope, steps: [{ action, frameId: id, request }] })
+      .success;
+  expect(parse('frameRead', { action: 'form' })).toBe(true);
+  expect(parse('frameRead', { action: 'list' })).toBe(false);
+  expect(parse('frameRead', { action: 'form', ...scope })).toBe(false);
+  expect(parse('frameRead', { action: 'click', ref: 'target' })).toBe(false);
+  expect(parse('frameAct', { action: 'click', ref: 'target' })).toBe(true);
+  expect(parse('frameAct', { action: 'press', key: 'Enter' })).toBe(false);
+  expect(parse('frameAct', { action: 'click', ref: 'target', frameId })).toBe(false);
+  expect(parse('frameRead', { action: 'form' }, 'invalid')).toBe(false);
+});

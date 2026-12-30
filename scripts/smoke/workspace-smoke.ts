@@ -2113,6 +2113,38 @@ app
       const updateButton = controls.find((item) => item.name === 'Update');
       const nextButton = controls.find((item) => item.name === 'Continue');
       assert.ok(embeddedField && updateButton && nextButton);
+      const frameStep = (action: 'frameAct' | 'frameRead', request: object) => ({
+        action,
+        frameId: child.frameId,
+        request,
+      });
+      const framePlan = {
+        ...frameScope,
+        programId: randomUUID(),
+        steps: [
+          frameStep('frameAct', { action: 'fill', ref: embeddedField.ref, text: 'Embedded draft' }),
+          frameStep('frameRead', { action: 'selection', ref: embeddedField.ref }),
+          frameStep('frameAct', { action: 'click', ref: updateButton.ref }),
+          frameStep('frameRead', { action: 'wait', selector: 'output', text: 'Embedded draft' }),
+          frameStep('frameRead', { action: 'text', selector: 'output' }),
+        ],
+      };
+      const partialFrame = await runBrowser('browser_program', { ...framePlan, stepBudget: 2 });
+      assert.match(JSON.stringify(partialFrame), /Embedded draft/);
+      const finishedFrame = await runBrowser('browser_program', { ...framePlan, resumeFrom: 2 });
+      assert.match(JSON.stringify(finishedFrame), /"complete":true/);
+      assert.match(JSON.stringify(finishedFrame), /Embedded draft/);
+      assert.doesNotMatch(JSON.stringify(finishedFrame), /hidden-frame-value/);
+      const frameHistory = await runBrowser('browser_program_status', {
+        programId: framePlan.programId,
+      });
+      z.object({
+        writes: z.tuple([
+          z.object({ action: z.literal('frame.fill'), index: z.literal(0) }),
+          z.object({ action: z.literal('frame.click'), index: z.literal(2) }),
+        ]),
+      }).parse(frameHistory);
+      assert.doesNotMatch(JSON.stringify(frameHistory), /Embedded draft|hidden-frame-value/);
       await runBrowser('browser_frame_act', {
         ...childScope,
         action: 'fill',
@@ -2157,6 +2189,18 @@ app
         if (replacement && replacement.frameId !== child.frameId) break;
       }
       assert.ok(replacement && replacement.frameId !== child.frameId);
+      const staleStep = await runBrowser('browser_program', {
+        ...frameScope,
+        steps: [
+          frameStep('frameAct', { action: 'click', ref: updateButton.ref }),
+          frameStep('frameRead', { action: 'form' }),
+        ],
+      });
+      z.object({
+        ok: z.literal(false),
+        resumeFrom: z.literal(0),
+        error: z.string().regex(/Frame changed/),
+      }).parse(staleStep);
       await assert.rejects(
         runBrowser('browser_frame_act', { ...childScope, action: 'click', ref: updateButton.ref }),
         /Frame changed/,
