@@ -1472,7 +1472,7 @@ export const browserDomain = {
     ),
     browser_selection: command(
       'read',
-      'Read the complete value, focus state, selection start, end and direction from one ordinary input or textarea. Pass a unique selector or ref. Offsets use UTF-16 code units. Use the returned ref and exact untrusted.value as expected for replaceText. Sensitive fields and values over 12000 units are unavailable.',
+      'Read the complete value, focus state, selection start, end and direction from one ordinary input, textarea or contenteditable host. Editors return line breaks, formatting spans and null offsets when the selection is elsewhere. Pass a unique selector or ref. Offsets use UTF-16 code units. Use the returned ref and exact untrusted.value as expected for replaceText. Sensitive fields and values over 12000 units are unavailable.',
       z
         .strictObject({ ...versioned, ...target })
         .refine(

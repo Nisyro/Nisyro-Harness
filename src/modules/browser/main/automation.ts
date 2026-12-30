@@ -352,15 +352,19 @@ export async function interact(
       return;
     }
     if (input.action === 'fill' || input.action === 'paste') {
-      const { ref } = z.object({ ref: z.string() }).parse(
-        await page(tab, {
-          action: 'focus',
-          ref: input.ref,
-          selector: input.selector,
-          append: input.append,
-        }),
-      );
-      await page(tab, { action: 'verifyFocus', ref });
+      const { ref, richValue } = z
+        .object({ ref: z.string(), richValue: z.string().optional() })
+        .parse(
+          await page(tab, {
+            action: 'focus',
+            ref: input.ref,
+            selector: input.selector,
+            append: input.append,
+          }),
+        );
+      if (richValue !== undefined) await waitForPaint(tab.contents);
+      check();
+      await page(tab, { action: 'verifyFocus', ref, richValue, append: input.append });
       await send('insertText', { text: input.text });
       return;
     }

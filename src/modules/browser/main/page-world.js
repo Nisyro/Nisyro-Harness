@@ -1445,8 +1445,25 @@ export default function pageAction(input, nonce) {
   if (input.action === 'verifyFocus') {
     const el = target();
     ensureOrdinaryField(el);
-    if (el.getRootNode().activeElement !== el || !visible(el) || el.readOnly)
+    if (
+      focusedElement() !== el ||
+      !visible(el) ||
+      el.readOnly ||
+      el.matches('[aria-readonly=true]')
+    )
       throw Error('Focus changed. Inspect before entering text.');
+    if (input.richValue !== undefined || el.isContentEditable) {
+      if (!el.isContentEditable) throw Error('Editor changed. No text entered.');
+      const editor = editableRange(el);
+      editor.verify();
+      if (
+        editor.info.readOnly ||
+        input.richValue !== editor.info.value ||
+        editor.info.start !== (input.append ? input.richValue.length : 0) ||
+        editor.info.end !== input.richValue.length
+      )
+        throw Error('Editor selection changed. No text entered.');
+    }
     return true;
   }
   function focusedElement() {
@@ -1468,8 +1485,152 @@ export default function pageAction(input, nonce) {
     }
     throw Error('No accessible keyboard focus. Inspect the page again.');
   }
+  function editableRange(host) {
+    const doc = host.ownerDocument;
+    const selection = doc.getSelection();
+    if (
+      !selection ||
+      !visible(host) ||
+      host.parentElement?.isContentEditable ||
+      host.getRootNode() !== doc ||
+      host.closest('[aria-disabled=true]')
+    )
+      throw Error('Choose one visible editing host in the document.');
+    const leaves = [];
+    const positions = new Map();
+    const spans = [];
+    let value = '';
+    let count = 0;
+    const append = (node, text, marks) => {
+      if (value.length + text.length > 12000)
+        throw Error('Field exceeds the selection limit. Inspect a smaller field.');
+      const start = value.length;
+      value += text;
+      leaves.push({ node, start, end: value.length });
+      if (text.length && marks.length) spans.push({ start, end: value.length, marks });
+    };
+    function walk(node, depth, marks) {
+      if (++count > 1200 || depth > 32)
+        throw Error('Editor layout is too complex. Ask the user to take over.');
+      if (node.nodeType === 3) {
+        positions.set(node, value.length);
+        append(node, node.data, marks);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node !== host) {
+        if (
+          !node.isContentEditable ||
+          node.hasAttribute('contenteditable') ||
+          node.matches(
+            'input,textarea,select,button,iframe,object,embed,script,style,template,svg,video,audio,img,canvas,[hidden],[inert],[aria-hidden=true],[aria-readonly=true],[aria-disabled=true]',
+          ) ||
+          sensitive(node) ||
+          node.shadowRoot ||
+          !visible(node)
+        )
+          throw Error(
+            'Editor contains protected, hidden or unsupported content. Ask the user to take over.',
+          );
+        if (node.localName === 'br') {
+          positions.set(node, [value.length]);
+          if (node.parentNode.childNodes.length > 1) append(node, '\n', []);
+          return;
+        }
+        if (node.matches('strong,b,i,em,u,s,strike,code,a,sub,sup,mark'))
+          marks = [...new Set([...marks, node.localName])];
+      }
+      const boundaries = [];
+      positions.set(node, boundaries);
+      let previousBlock = false;
+      let previousContent = false;
+      for (const child of node.childNodes) {
+        const block =
+          child.nodeType === 1 && child.matches('p,div,li,h1,h2,h3,h4,h5,h6,pre,blockquote,ul,ol');
+        const content = child.nodeType === 1 || (child.nodeType === 3 && child.data.length);
+        if (content && previousContent && (previousBlock || block)) {
+          if (value.length >= 12000) throw Error('Field exceeds the selection limit.');
+          value += '\n';
+        }
+        boundaries.push(value.length);
+        walk(child, depth + 1, marks);
+        if (content) {
+          previousBlock = block;
+          previousContent = true;
+        }
+      }
+      boundaries.push(value.length);
+      if (
+        !node.childNodes.length ||
+        (node.childNodes.length === 1 && node.firstChild?.localName === 'br')
+      )
+        leaves.push({ node, start: value.length, end: value.length });
+    }
+    walk(host, 0, []);
+    function offset(node, index) {
+      const point = positions.get(node);
+      if (typeof point === 'number') return point + index;
+      return point?.[index] ?? null;
+    }
+    const anchor = offset(selection.anchorNode, selection.anchorOffset);
+    const focus = offset(selection.focusNode, selection.focusOffset);
+    const inside = anchor !== null && focus !== null;
+    const info = {
+      ref: reference(host),
+      value,
+      start: inside ? Math.min(anchor, focus) : null,
+      end: inside ? Math.max(anchor, focus) : null,
+      direction: !inside || anchor === focus ? 'none' : anchor < focus ? 'forward' : 'backward',
+      focused: doc.activeElement === host,
+      readOnly: !!host.closest('[aria-readonly=true]'),
+      kind: 'contenteditable',
+      spans: spans.slice(0, 80),
+      spansTruncated: spans.length > 80,
+    };
+    function endpoint(index, backward) {
+      const candidates = leaves.filter((part) => part.start <= index && index <= part.end);
+      const part = backward ? candidates[0] : candidates.at(-1);
+      if (!part) throw Error('Editor boundary is unavailable. Inspect the field again.');
+      if (part.node.localName === 'br')
+        return [
+          part.node.parentNode,
+          Array.from(part.node.parentNode.childNodes).indexOf(part.node) +
+            (index === part.end ? 1 : 0),
+        ];
+      return [part.node, index - part.start];
+    }
+    return {
+      info,
+      select(start, end) {
+        const a = endpoint(start, false);
+        const b = start === end ? a : endpoint(end, true);
+        selection.setBaseAndExtent(a[0], a[1], b[0], b[1]);
+        state.editRange = {
+          host,
+          anchor: selection.anchorNode,
+          focus: selection.focusNode,
+          anchorOffset: selection.anchorOffset,
+          focusOffset: selection.focusOffset,
+        };
+      },
+      verify() {
+        const old = state.editRange;
+        state.editRange = undefined;
+        if (
+          !old ||
+          old.host !== host ||
+          old.anchor !== selection.anchorNode ||
+          old.focus !== selection.focusNode ||
+          old.anchorOffset !== selection.anchorOffset ||
+          old.focusOffset !== selection.focusOffset
+        )
+          throw Error('Editor selection changed. No text entered.');
+      },
+    };
+  }
   function selectionInfo(node) {
     ensureOrdinaryField(node);
+    if (node.isContentEditable) return editableRange(node).info;
     if (
       !node.matches('input,textarea') ||
       !visible(node) ||
@@ -1509,6 +1670,7 @@ export default function pageAction(input, nonce) {
   if (input.action === 'verifyRange') {
     const node = target();
     const current = verifyRange(node);
+    if (node.isContentEditable) editableRange(node).verify();
     if (focusedElement() !== node || current.start !== input.start || current.end !== input.end)
       throw Error('Focus or selection changed. No text entered.');
     return true;
@@ -1577,7 +1739,8 @@ export default function pageAction(input, nonce) {
     if (focusedElement() !== el) throw Error('Keyboard focus changed. No key sent.');
     if (input.action === 'selectRange') {
       verifyRange(el);
-      el.setSelectionRange(input.start, input.end);
+      if (el.isContentEditable) editableRange(el).select(input.start, input.end);
+      else el.setSelectionRange(input.start, input.end);
     }
     return { ref: reference(el) };
   }
@@ -1635,18 +1798,20 @@ export default function pageAction(input, nonce) {
       el.type === 'file'
     )
       throw Error('Cannot edit this field. Ask the user to take over sensitive fields.');
+    const original = el.isContentEditable ? editableRange(el).info : undefined;
+    if (original?.readOnly) throw Error('This field is read only.');
     el.focus();
-    if (el.getRootNode().activeElement !== el) throw Error('Focus failed');
-    if (!input.append) {
-      if (el.isContentEditable) {
-        const selection = el.ownerDocument.getSelection();
-        selection.selectAllChildren(el);
-      } else el.select();
-    } else if (el.isContentEditable) {
-      const selection = el.ownerDocument.getSelection();
-      selection.selectAllChildren(el);
-      selection.collapseToEnd();
-    } else if (el.selectionEnd !== null) el.setSelectionRange(el.value.length, el.value.length);
+    if (focusedElement() !== el) throw Error('Focus failed');
+    if (original) {
+      const editor = editableRange(el);
+      if (editor.info.readOnly || editor.info.value !== original.value)
+        throw Error('Editor changed on focus. No text entered.');
+      const end = original.value.length;
+      editor.select(input.append ? end : 0, end);
+      return { ref: reference(el), richValue: original.value };
+    }
+    if (!input.append) el.select();
+    else if (el.selectionEnd !== null) el.setSelectionRange(el.value.length, el.value.length);
     return { ref: reference(el) };
   }
   if (input.action === 'select') {

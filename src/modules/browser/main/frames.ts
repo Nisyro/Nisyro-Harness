@@ -441,8 +441,25 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
       const before = await bounds(point);
       if (!before.exposed) throw new Error('The target is obscured by the containing page.');
       if (act.action === 'fill') {
-        await evaluate({ action: 'focus', ref: act.ref, append: act.append });
-        await evaluate({ action: 'verifyFocus', ref: act.ref });
+        const { richValue } = z
+          .object({ richValue: z.string().optional() })
+          .parse(await evaluate({ action: 'focus', ref: act.ref, append: act.append }));
+        if (richValue !== undefined) {
+          const painted = await send(
+            'Runtime.evaluate',
+            {
+              contextId,
+              expression:
+                'new Promise(resolve=>{const id=setTimeout(()=>resolve(false),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(id);resolve(true)}))})',
+              awaitPromise: true,
+              returnByValue: true,
+            },
+            childSession,
+          );
+          if (remote.parse(painted).result.value !== true)
+            throw new Error('Frame did not finish rendering. Inspect again.');
+        }
+        await evaluate({ action: 'verifyFocus', ref: act.ref, richValue, append: act.append });
         const after = await bounds(point);
         if (!after.exposed || !after.focused)
           throw new Error('Frame focus changed. No text entered.');

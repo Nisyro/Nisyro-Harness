@@ -332,9 +332,11 @@ app
       if (request.url === '/keyboard-target') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(
-          `<!doctype html><input id="other" value="Untouched"><textarea id="draft" aria-label="Draft">A&#x1f680; note</textarea><input id="secret" type="password" value="private-fixture"><input id="locked" readonly value="constant"><input id="redirect"><input id="race" value="old"><output>ready</output><script>
+          `<!doctype html><input id="other" value="Untouched"><textarea id="draft" aria-label="Draft">A&#x1f680; note</textarea><input id="secret" type="password" value="private-fixture"><input id="locked" readonly value="constant"><input id="redirect"><input id="race" value="old"><output>ready</output><div id="rich" contenteditable="true" role="textbox" aria-label="Article"><p>Hello <strong>bold</strong> and <a href="/example">link</a></p><p>Next<br>line</p></div><div id="protected" contenteditable="true">Plain <span contenteditable="false">do not edit</span></div><div id="volatile" contenteditable="true"><em>original</em></div><div id="empty" contenteditable="true"><br></div><script>
+        document.querySelector('#rich').addEventListener('input',event=>document.querySelector('output').textContent=event.inputType);
         function watchFocus(){
           const active=document.activeElement;
+          if(active?.id==='volatile'&&document.getSelection().toString()==='original')active.firstChild.replaceWith(active.firstChild.cloneNode(true));
           if(active?.id==='redirect')document.querySelector('#other').focus();
           if(active?.id==='race'&&active.value==='old')active.value='user edit';
           requestAnimationFrame(watchFocus);
@@ -505,6 +507,119 @@ app
             .parse(await runBrowser('browser_selection', { ...opened, selector }));
         const initial = await readSelection('#draft');
         const scope = { tabId: initial.tabId, revision: initial.revision };
+        const richSelection = async (selector: string) =>
+          z
+            .object({
+              untrusted: z.object({
+                ref: z.string(),
+                kind: z.literal('contenteditable'),
+                value: z.string(),
+                start: z.number().nullable(),
+                end: z.number().nullable(),
+                spans: z.array(
+                  z.object({ start: z.number(), end: z.number(), marks: z.array(z.string()) }),
+                ),
+              }),
+            })
+            .parse(await runBrowser('browser_selection', { ...scope, selector })).untrusted;
+        const article = await richSelection('#rich');
+        assert.equal(article.value, 'Hello bold and link\nNext\nline');
+        assert.deepEqual(article.spans, [
+          { start: 6, end: 10, marks: ['strong'] },
+          { start: 15, end: 19, marks: ['a'] },
+        ]);
+        const update = {
+          ...scope,
+          action: 'replaceText',
+          ref: article.ref,
+          expected: article.value,
+          start: 6,
+          end: 10,
+          text: 'bright',
+        };
+        await runBrowser('browser_act', update);
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'insertText' });
+        const changedArticle = await richSelection('#rich');
+        assert.equal(changedArticle.value, 'Hello bright and link\nNext\nline');
+        assert.equal(changedArticle.start, 12);
+        assert.equal(changedArticle.end, 12);
+        assert.deepEqual(changedArticle.spans, [
+          { start: 6, end: 12, marks: ['strong'] },
+          { start: 17, end: 21, marks: ['a'] },
+        ]);
+        await assert.rejects(runBrowser('browser_act', update), /value changed/);
+        const finalWord = changedArticle.value.lastIndexOf('line');
+        const richPlan = await runBrowser('browser_program', {
+          ...scope,
+          steps: [
+            {
+              action: 'replaceText',
+              target: { selector: '#rich' },
+              expected: changedArticle.value,
+              start: finalWord,
+              end: finalWord + 4,
+              text: 'paragraph',
+            },
+          ],
+        });
+        assert.match(JSON.stringify(richPlan), /"complete":true/);
+        assert.equal(
+          (await richSelection('#rich')).value,
+          'Hello bright and link\nNext\nparagraph',
+        );
+        await assert.rejects(richSelection('#protected'), /protected/);
+        const unstable = await richSelection('#volatile');
+        await assert.rejects(
+          runBrowser('browser_act', {
+            ...update,
+            ref: unstable.ref,
+            expected: unstable.value,
+            start: 0,
+            end: 8,
+          }),
+          /selection changed/i,
+        );
+        assert.equal((await richSelection('#volatile')).value, 'original');
+        const empty = await richSelection('#empty');
+        assert.equal(empty.value, '');
+        await runBrowser('browser_act', {
+          ...update,
+          ref: empty.ref,
+          expected: '',
+          start: 0,
+          end: 0,
+          text: 'First',
+        });
+        assert.equal((await richSelection('#empty')).value, 'First');
+        await runBrowser('browser_act', {
+          ...scope,
+          action: 'paste',
+          ref: empty.ref,
+          append: true,
+          text: ' draft',
+        });
+        assert.equal((await richSelection('#empty')).value, 'First draft');
+        await runBrowser('browser_act', {
+          ...scope,
+          action: 'fill',
+          ref: empty.ref,
+          text: 'Fresh',
+        });
+        assert.equal((await richSelection('#empty')).value, 'Fresh');
+        await assert.rejects(
+          runBrowser('browser_act', { ...scope, action: 'fill', ref: unstable.ref, text: 'wrong' }),
+          /selection changed/i,
+        );
+        assert.equal((await richSelection('#volatile')).value, 'original');
+        await assert.rejects(
+          runBrowser('browser_act', {
+            ...scope,
+            action: 'fill',
+            selector: '#protected',
+            text: 'wrong',
+          }),
+          /protected/,
+        );
         const original = 'A' + String.fromCodePoint(0x1f680) + ' note';
         assert.equal(initial.untrusted.value, original);
         await assert.rejects(readSelection('#secret'), /sensitive/);
@@ -528,7 +643,7 @@ app
         );
         assert.equal((await readSelection('#other')).untrusted.focused, true);
         assert.equal((await readSelection('#other')).untrusted.value, 'Untouched');
-        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'ready' });
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'insertText' });
         const edit = {
           ...scope,
           action: 'replaceText',
