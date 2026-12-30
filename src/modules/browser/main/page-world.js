@@ -1045,7 +1045,9 @@ export default function pageAction(input, nonce) {
     if (input.action === 'collect') {
       let container = document.scrollingElement;
       if (input.container) {
-        const all = Array.from(query(input.container));
+        const all = Array.from(
+          input.documentOnly ? document.querySelectorAll(input.container) : query(input.container),
+        );
         if (all.length !== 1 || !visible(all[0]) || all[0].ownerDocument !== document)
           throw Error('Choose one visible list container in this document.');
         container = all[0];
@@ -1067,7 +1069,9 @@ export default function pageAction(input, nonce) {
       let overflow = false;
       const queryRows = input.container
         ? container.querySelectorAll(input.selector)
-        : query(input.selector);
+        : input.documentOnly
+          ? document.querySelectorAll(input.selector)
+          : query(input.selector);
       for (const row of queryRows) {
         if (row.ownerDocument !== document || !visible(row)) continue;
         const box = position(row);
@@ -1311,6 +1315,17 @@ export default function pageAction(input, nonce) {
     )
       throw Error('Control changed while taking focus. Inspect again.');
     ensureOrdinaryField(el);
+    if (input.next) {
+      const candidates = Array.from(document.querySelectorAll(input.next.selector)).filter(visible);
+      if (
+        candidates.length !== 1 ||
+        candidates[0] !== el ||
+        describe(el).name !== input.next.name ||
+        el.closest('[inert],[aria-disabled=true]') ||
+        (el.form && el.type !== 'button')
+      )
+        throw Error('Pagination control changed before activation. Inspect again.');
+    }
     el.click();
     return { activated: true };
   }

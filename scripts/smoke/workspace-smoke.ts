@@ -307,7 +307,16 @@ app
       if (request.url === '/inner') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
-          `<input aria-label="Nested note"><button onclick="setTimeout(()=>document.querySelector('output').textContent=document.querySelector('input').value,200)">Save nested</button><output></output><table id="shared"><caption>Nested receipts</caption><thead><tr><th>Code</th><th>Price</th></tr></thead><tbody><tr><td>Inner A</td><td>17</td></tr><tr><td>Inner B</td><td>32</td></tr></tbody></table><iframe title="Local copy" srcdoc="<table id=shared><tr><td>Wrong document</td></tr></table>"></iframe>`,
+          `<input aria-label="Nested note"><button onclick="setTimeout(()=>document.querySelector('output').textContent=document.querySelector('input').value,200)">Save nested</button><output></output><table id="shared"><caption>Nested receipts</caption><thead><tr><th>Code</th><th>Price</th></tr></thead><tbody><tr><td>Inner A</td><td>17</td></tr><tr><td>Inner B</td><td>32</td></tr></tbody></table><iframe title="Local copy" srcdoc="<section id=items><div class=entry>Wrong record</div></section><table id=shared><tr><td>Wrong document</td></tr></table>"></iframe>
+          <section id="items" style="height:64px;overflow:auto"><div style="height:224px;position:relative"></div></section>
+          <div id="results"></div><button id="nextPage">Next receipts</button><span id="hits"></span><button id="otherPage" onclick="location.href='/new'">Other receipts</button>
+          <script>
+          const pane=document.querySelector('#items');
+          const refresh=()=>{const i=Math.floor(pane.scrollTop/16);pane.firstChild.innerHTML='<div style="position:absolute;top:'+i*16+'px">'+Array.from({length:Math.min(5,14-i)},(_,n)=>'<div class="entry" style="height:16px">Row '+(n+i)+'</div>').join('')+'</div>'};refresh();pane.onscroll=refresh;
+          const next=document.querySelector('#nextPage');let page=0;
+          const draw=()=>{document.querySelector('#results').innerHTML=[[1,2,3],[3,4],[5,6]][page].map(i=>'<div class="record">Record '+i+'</div>').join('');next.disabled=page===2};draw();
+          next.onclick=()=>{next.disabled=true;document.querySelector('#hits').textContent='Turns '+(++page);setTimeout(draw,180)};
+          </script>`,
         );
         return;
       }
@@ -1069,6 +1078,54 @@ app
         runBrowser('browser_frame_read', { ...childScope, action: 'datasets', within: group.ref }),
         /Stale/,
       );
+      const frameList = {
+        ...nestedScope,
+        selector: '.entry',
+        container: '#items',
+        fields: { code: {} },
+        key: 'code',
+        settleMs: 160,
+      };
+      const framePages = {
+        ...nestedScope,
+        selector: '.record',
+        fields: { code: {} },
+        key: 'code',
+        settleMs: 150,
+        next: { selector: '#nextPage', name: 'Next receipts' },
+      };
+      const verifyRecords = z.object({
+        frameId: z.literal(nested.frameId),
+        origin: z.literal(nested.origin),
+        reason: z.string(),
+        count: z.number(),
+        untrusted: z.object({ rows: z.array(z.object({ code: z.string() })) }),
+      });
+      const listResult = verifyRecords.parse(await runBrowser('browser_collect', frameList));
+      assert.equal(listResult.reason, 'end-observed', JSON.stringify(listResult));
+      assert.deepEqual(
+        listResult.untrusted.rows.map((row) => row.code),
+        Array.from({ length: 14 }, (_, i) => 'Row ' + i),
+      );
+      const changedLabel = await runBrowser('browser_paginate', {
+        ...framePages,
+        next: { ...framePages.next, name: 'Incorrect' },
+      });
+      z.object({ clicks: z.literal(0), reason: z.literal('next-changed') }).parse(changedLabel);
+      const received = await runBrowser('browser_paginate', framePages);
+      const pageResult = verifyRecords.parse(received);
+      assert.equal(pageResult.reason, 'next-disabled', JSON.stringify(received));
+      assert.deepEqual(
+        pageResult.untrusted.rows.map((row) => row.code),
+        Array.from({ length: 6 }, (_, i) => 'Record ' + (i + 1)),
+      );
+      z.object({ clicks: z.literal(2), duplicates: z.literal(1) }).parse(received);
+      await runBrowser('browser_frame_read', {
+        ...nestedScope,
+        action: 'wait',
+        selector: '#hits',
+        text: 'Turns 2',
+      });
       const nestedControls = z
         .object({
           untrusted: z.object({
@@ -1117,6 +1174,20 @@ app
         }),
         /Frame wait timed out/,
       );
+      const departed = await runBrowser('browser_paginate', {
+        ...framePages,
+        next: { selector: '#otherPage', name: 'Other receipts' },
+      });
+      z.object({
+        reason: z.literal('navigation'),
+        clicks: z.literal(1),
+        count: z.literal(2),
+      }).parse(departed);
+      assert.deepEqual(verifyRecords.parse(departed).untrusted.rows, [
+        { code: 'Record 5' },
+        { code: 'Record 6' },
+      ]);
+      await assert.rejects(runBrowser('browser_paginate', framePages), /Frame changed/);
       const controls = z
         .object({
           untrusted: z.object({
@@ -1181,6 +1252,8 @@ app
         runBrowser('browser_frame_act', { ...nestedScope, ref: save.ref, action: 'click' }),
         /Frame changed/,
       );
+      await assert.rejects(runBrowser('browser_collect', frameList), /Frame changed/);
+      await assert.rejects(runBrowser('browser_paginate', framePages), /Frame changed/);
       await assert.rejects(runBrowser('browser_frame_read', frameRowQuery), /Frame changed/);
       await assert.rejects(
         runBrowser('browser_frame_read', { ...nestedScope, action: 'datasets' }),
@@ -1189,6 +1262,14 @@ app
       const newInner = (await listChildren()).find((item) => item.title === 'Nested editor');
       assert.ok(newInner && newInner.frameId !== nested.frameId);
       await runBrowser('browser_act', { ...frameScope, action: 'click', selector: '#cover' });
+      await assert.rejects(
+        runBrowser('browser_collect', { ...frameList, frameId: newInner.frameId }),
+        /obscured/,
+      );
+      await assert.rejects(
+        runBrowser('browser_paginate', { ...framePages, frameId: newInner.frameId }),
+        /obscured/,
+      );
       await assert.rejects(
         runBrowser('browser_frame_read', { ...frameRowQuery, frameId: newInner.frameId }),
         /obscured/,

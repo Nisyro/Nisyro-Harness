@@ -1,3 +1,5 @@
+import { collection, collectRows } from './collection';
+import { pagination as pagePlan, paginate } from './pagination';
 import { datasetQuery, rowQuery } from './row-query';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
@@ -34,7 +36,7 @@ const placement = location.extend({
   title: z.string(),
 });
 const frameScope = { tabId: z.uuid(), revision: z.int().nonnegative() };
-const frameId = z.string().regex(/^[0-9a-f]{32}$/);
+export const frameId = z.string().regex(/^[0-9a-f]{32}$/);
 const ref = z.string().min(1).max(80);
 const selector = z.string().trim().min(1).max(500);
 const scope = { ...frameScope, frameId };
@@ -98,7 +100,16 @@ export const frameAct = z.discriminatedUnion('action', [
     append: z.boolean().default(false),
   }),
 ]);
-type Input = z.output<typeof frameRead> | z.output<typeof frameAct>;
+type Scope = { tabId: string; revision: number; frameId: string; signal: AbortSignal };
+type Input =
+  | z.output<typeof frameRead>
+  | z.output<typeof frameAct>
+  | (Scope & { action: 'collect'; plan: z.output<typeof collection> })
+  | (Scope & {
+      action: 'paginate';
+      plan: z.output<typeof pagePlan>;
+      recordClick: () => (status: 'ok' | 'verify') => void;
+    });
 type Child = { frame: z.output<typeof descriptor>; session?: string };
 const worldName = 'nisyro-frame-inspection';
 export async function visitFrame(tab: Tab, input: Input, check: () => void) {
@@ -283,18 +294,52 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
     const bounds = await route(path);
     const viewport = await bounds();
     const contextId = await world(child);
+    const childSession = child.session;
     const evaluate = async (request: object) => {
       const result = remote.parse(
         await send(
           'Runtime.evaluate',
           { contextId, expression: pageCode(request), returnByValue: true },
-          child.session,
+          childSession,
         ),
       );
       if (result.exceptionDetails) throw new Error('The embedded page changed. Inspect it again.');
       return pageResult(result.result.value);
     };
     const info = { frameId: input.frameId, origin: child.frame.securityOrigin };
+    let changed = false;
+    const verifyDocument = async () => {
+      check();
+      const sessions = new Map<string | undefined, Map<string, z.output<typeof descriptor>>>();
+      for (const item of path) {
+        let currentFrames = sessions.get(item.session);
+        if (!currentFrames) {
+          currentFrames = new Map();
+          const pending: unknown[] = [
+            tree.parse(await send('Page.getFrameTree', {}, item.session)).frameTree,
+          ];
+          while (pending.length) {
+            const branch = tree.parse({ frameTree: pending.pop() }).frameTree;
+            currentFrames.set(branch.frame.id, branch.frame);
+            pending.push(...(branch.childFrames ?? []));
+          }
+          sessions.set(item.session, currentFrames);
+        }
+        const current = currentFrames.get(item.frame.id);
+        if (
+          !current ||
+          current.loaderId !== item.frame.loaderId ||
+          current.url !== item.frame.url ||
+          current.securityOrigin !== item.frame.securityOrigin
+        ) {
+          changed = true;
+          throw new Error('Frame changed during data extraction. List embedded pages again.');
+        }
+      }
+      if (!(await bounds()).exposed)
+        throw new Error('Frame is offscreen or obscured. Inspect the containing page.');
+      check();
+    };
     if (input.action === 'wait') {
       const deadline = Date.now() + input.timeout;
       do {
@@ -321,81 +366,119 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
       const untrusted = await evaluate(
         input.action === 'rows' ? { ...input, documentOnly: true } : input,
       );
-      if (input.action === 'datasets' || input.action === 'rows') {
-        const latest = tree.parse(await send('Page.getFrameTree', {}, child.session)).frameTree;
-        const currentFrames = new Map<string, z.output<typeof descriptor>>();
-        function index(node: unknown) {
-          const branch = tree.parse({ frameTree: node }).frameTree;
-          currentFrames.set(branch.frame.id, branch.frame);
-          for (const nested of branch.childFrames ?? []) index(nested);
-        }
-        index(latest);
-        const current = currentFrames.get(child.frame.id);
-        if (
-          !current ||
-          current.loaderId !== child.frame.loaderId ||
-          current.url !== child.frame.url ||
-          current.securityOrigin !== child.frame.securityOrigin
-        )
-          throw new Error('Frame changed during data extraction. List embedded pages again.');
-      }
+      if (input.action === 'datasets' || input.action === 'rows') await verifyDocument();
       if (!(await bounds()).exposed) throw new Error('Frame visibility changed. Inspect again.');
       return { ...info, untrusted };
     }
-    const first = await bounds(undefined, true);
-    if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
-    const point = location.parse(await evaluate({ action: 'locate', ref: input.ref }));
-    const settled = await send(
-      'Runtime.evaluate',
-      {
-        contextId,
-        expression:
-          'new Promise(resolve=>{const id=setTimeout(()=>resolve(false),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(id);resolve(true)}))})',
-        awaitPromise: true,
-        returnByValue: true,
-      },
-      child.session,
-    );
-    if (remote.parse(settled).result.value !== true)
-      throw new Error('Frame did not finish rendering. Inspect again.');
-    const stable = location.parse(await evaluate({ action: 'locate', ref: input.ref }));
-    if (stable.x !== point.x || stable.y !== point.y)
-      throw new Error('Target moved before input. Inspect again.');
-    const before = await bounds(point);
-    if (!before.exposed) throw new Error('The target is obscured by the containing page.');
-    if (input.action === 'fill') {
-      await evaluate({ action: 'focus', ref: input.ref, append: input.append });
-      await evaluate({ action: 'verifyFocus', ref: input.ref });
-      const after = await bounds(point);
-      if (!after.exposed || !after.focused)
-        throw new Error('Frame focus changed. No text entered.');
-      await send('Input.insertText', { text: input.text });
-    } else {
-      const mouse = (type: string) =>
-        send('Input.dispatchMouseEvent', {
-          x: before.x,
-          y: before.y,
-          type,
-          button: type === 'mouseMoved' ? 'none' : 'left',
-          clickCount: type === 'mouseMoved' ? 0 : 1,
-        });
-      await mouse('mouseMoved');
-      if (input.action === 'click') {
-        const next = location.parse(await evaluate({ action: 'locate', ref: input.ref }));
-        const after = await bounds(next);
-        if (!after.exposed || after.x !== before.x || after.y !== before.y)
-          throw new Error('Target moved during hover. Inspect again.');
-        const activation = z
-          .object({ activated: z.boolean() })
-          .parse(
-            await evaluate({ action: 'activateControl', ref: input.ref, x: next.x, y: next.y }),
-          );
-        if (activation.activated) return { ...info, dispatched: true, method: 'control' };
-        await mouse('mousePressed');
-        await mouse('mouseReleased');
-      }
+    if (input.action === 'collect' || input.action === 'paginate') {
+      const read = async (request: object) => {
+        await verifyDocument();
+        const result = await evaluate({ ...request, documentOnly: true });
+        await verifyDocument();
+        return result;
+      };
+      const result =
+        input.action === 'collect'
+          ? await collectRows(input.plan, read, input.signal)
+          : await paginate(input.plan, {
+              signal: input.signal,
+              check,
+              read,
+              navigated: () => {
+                check();
+                return changed;
+              },
+              click: async (ref, confirm) => {
+                await verifyDocument();
+                const finish = input.recordClick();
+                try {
+                  await perform(
+                    {
+                      action: 'click',
+                      ref,
+                      tabId: input.tabId,
+                      revision: input.revision,
+                      frameId: input.frameId,
+                    },
+                    confirm,
+                    input.plan.next,
+                  );
+                  await verifyDocument();
+                  finish('ok');
+                } catch (error) {
+                  finish('verify');
+                  throw error;
+                }
+              },
+            });
+      return { ...result, ...info };
     }
-    return { ...info, dispatched: true };
+    return await perform(input);
+    async function perform(
+      act: z.output<typeof frameAct>,
+      confirm?: () => Promise<void>,
+      nextControl?: { name: string; selector: string },
+    ) {
+      const first = await bounds(undefined, !confirm);
+      if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
+      const point = location.parse(await evaluate({ action: 'locate', ref: act.ref }));
+      const settled = await send(
+        'Runtime.evaluate',
+        {
+          contextId,
+          expression:
+            'new Promise(resolve=>{const id=setTimeout(()=>resolve(false),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(id);resolve(true)}))})',
+          awaitPromise: true,
+          returnByValue: true,
+        },
+        childSession,
+      );
+      if (remote.parse(settled).result.value !== true)
+        throw new Error('Frame did not finish rendering. Inspect again.');
+      const stable = location.parse(await evaluate({ action: 'locate', ref: act.ref }));
+      if (stable.x !== point.x || stable.y !== point.y)
+        throw new Error('Target moved before act. Inspect again.');
+      const before = await bounds(point);
+      if (!before.exposed) throw new Error('The target is obscured by the containing page.');
+      if (act.action === 'fill') {
+        await evaluate({ action: 'focus', ref: act.ref, append: act.append });
+        await evaluate({ action: 'verifyFocus', ref: act.ref });
+        const after = await bounds(point);
+        if (!after.exposed || !after.focused)
+          throw new Error('Frame focus changed. No text entered.');
+        await send('Input.insertText', { text: act.text });
+      } else {
+        const mouse = (type: string) =>
+          send('Input.dispatchMouseEvent', {
+            x: before.x,
+            y: before.y,
+            type,
+            button: type === 'mouseMoved' ? 'none' : 'left',
+            clickCount: type === 'mouseMoved' ? 0 : 1,
+          });
+        await mouse('mouseMoved');
+        if (act.action === 'click') {
+          const next = location.parse(await evaluate({ action: 'locate', ref: act.ref }));
+          const after = await bounds(next);
+          if (!after.exposed || after.x !== before.x || after.y !== before.y)
+            throw new Error('Target moved during hover. Inspect again.');
+          if (confirm) await confirm();
+          const activation = z.object({ activated: z.boolean() }).parse(
+            await evaluate({
+              action: 'activateControl',
+              ref: act.ref,
+              next: nextControl,
+              x: next.x,
+              y: next.y,
+            }),
+          );
+          if (activation.activated) return { ...info, dispatched: true, method: 'control' };
+          await mouse('mousePressed');
+          await mouse('mouseReleased');
+        }
+      }
+      return { ...info, dispatched: true };
+    }
   } finally {
     debug.removeListener('message', listen);
     if (!tab.contents.isDestroyed() && debug.isAttached()) debug.detach();

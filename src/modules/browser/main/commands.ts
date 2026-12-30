@@ -3,7 +3,7 @@ import { pagination, paginate } from './pagination';
 import { exportPagePdf } from './pdf-export';
 import { captureDocument } from './document-capture';
 import { collection, collectRows } from './collection';
-import { frameRead, frameAct, visitFrame } from './frames';
+import { frameRead, frameAct, visitFrame, frameId } from './frames';
 import { comparison, comparisonCells, compareSources, type ComparisonSource } from './comparison';
 import { requestFilter, requestWait } from './network';
 import { chooseUpload } from './upload';
@@ -1253,12 +1253,29 @@ export const browserDomain = {
     ),
     browser_paginate: command(
       'restrictedWrite',
-      'Read a same-document paginated table. Provide tabId, revision, row selector, named fields, unique key column and next {selector,name} from an inspected pagination button. Clicks at most maxPages minus one times. Stops on unchanged rows, repeated pages, ambiguous or changed controls or navigation. Returns page offsets and partial rows. Check reason and the expected total before claiming completeness.',
-      pagination,
+      'Read a same-document paginated table. Provide tabId, revision, row selector, named fields, unique key column and next {selector,name} from an inspected pagination button. Clicks at most maxPages minus one times. Stops on unchanged rows, repeated pages, ambiguous or changed controls or navigation. Returns page offsets and partial rows. Check reason and the expected total before claiming completeness. Optional frameId from browser_frame_read confines the operation to one exposed frame. Verify the origin first.',
+      pagination.safeExtend({ frameId: frameId.optional() }),
       async (input, ctx) => {
         const tab = checkedTab(ctx, input);
         const check = () => guard(ctx, tab, input.revision);
         check();
+        if (input.frameId) {
+          const result = await visitFrame(
+            tab,
+            {
+              action: 'paginate',
+              tabId: tab.id,
+              revision: input.revision,
+              frameId: input.frameId,
+              plan: input,
+              signal: ctx.signal,
+              recordClick: () => track(ctx, tab, 'click'),
+            },
+            check,
+          );
+          check();
+          return result;
+        }
         return paginate(input, {
           signal: ctx.signal,
           check,
@@ -1284,12 +1301,35 @@ export const browserDomain = {
     ),
     browser_collect: command(
       'write',
-      'Collect named fields from a scrolling or virtual list, starting at the current position of the active visible tab. Supply tabId, revision, row selector, optional container selector, fields and the name of a unique key column. Moves the scroll position. Deduplicates overlapping results. Returns the stop reason and partial rows. end-observed means a quiet bottom, not guaranteed completeness. Check gaps and conflicts before continuing.',
-      collection,
+      'Collect named fields from a scrolling or virtual list, starting at the current position of the active visible tab. Supply tabId, revision, row selector, optional container selector, fields and the name of a unique key column. Moves the scroll position. Deduplicates overlapping results. Returns the stop reason and partial rows. end-observed means a quiet bottom, not guaranteed completeness. Check gaps and conflicts before continuing. Optional frameId from browser_frame_read confines the operation to one exposed frame. Verify the origin first.',
+      collection.safeExtend({ frameId: frameId.optional() }),
       async (input, ctx) => {
         const tab = checkedTab(ctx, input);
         const check = () => guard(ctx, tab, input.revision);
         check();
+        if (input.frameId) {
+          const finish = track(ctx, tab, 'scroll');
+          try {
+            const result = await visitFrame(
+              tab,
+              {
+                action: 'collect',
+                tabId: tab.id,
+                revision: input.revision,
+                frameId: input.frameId,
+                plan: input,
+                signal: ctx.signal,
+              },
+              check,
+            );
+            check();
+            finish('ok');
+            return result;
+          } catch (error) {
+            finish('verify');
+            throw error;
+          }
+        }
         const finish = track(ctx, tab, 'scroll');
         try {
           const result = await collectRows(
