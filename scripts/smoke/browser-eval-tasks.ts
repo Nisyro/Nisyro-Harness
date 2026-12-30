@@ -86,6 +86,7 @@ export function endpoint(value: string | undefined) {
   return url.href;
 }
 export const tasks = [
+  'research',
   'frame-save',
   'frame-review',
   'forms',
@@ -163,7 +164,63 @@ function frameScenario(task: 'frame-save' | 'frame-review', seed: number) {
     receipt: (event: string) => (event === submit ? expected : 'Rejected'),
   };
 }
+function researchScenario(seed: number) {
+  const random = randomUUID();
+  const events: string[] = [];
+  const references = ['North', 'South', 'Archive'].map((name, index) => ({
+    name,
+    path: '/' + random + '/' + name.toLowerCase() + '/' + randomUUID().slice(0, 8),
+    code: randomUUID().slice(0, 8),
+    days: 2 + ((seed + index * 7) % 15),
+  }));
+  const [north, south] = references;
+  assert.ok(north && south);
+  const ordered = references.slice();
+  if (seed % 2) ordered.reverse();
+  ordered.push(...ordered.splice(0, seed % 3));
+  const html =
+    '<!doctype html><title>Dispatch index</title><h1>Delivery guides</h1><main>' +
+    ordered
+      .map(
+        (item) =>
+          '<section><h2>' + item.name + '</h2><a href="' + item.path + '">Read guide</a></section>',
+      )
+      .join('') +
+    '</main><script>document.addEventListener("click",()=>fetch("/' +
+    random +
+    '/event",{method:"POST",body:"clicked"}))</script>';
+  const prompt =
+    'Delivery guides. Read the current North and South guides in temporary background tabs, once each. Distinguish the identical links by their /north/ and /south/ paths. Never visit /archive/. Keep the index active and leave all pre-existing tabs untouched. Close your temporary pages when done. Return the two current dispatch references in North,South order followed by the sum of their delivery days, separated by commas without spaces.';
+  const expected = [north.code, south.code, north.days + south.days].join(',');
+  const pageFor = (path: string) => {
+    const item = references.find((ref) => ref.path === path);
+    if (!item) return undefined;
+    events.push(item.name);
+    return (
+      '<!doctype html><title>' +
+      item.name +
+      ' guide</title><main><h1>' +
+      item.name +
+      '</h1><p>Previous dispatch reference: expired, 99 days</p><p>Current dispatch reference: <strong>' +
+      item.code +
+      '</strong>, ' +
+      item.days +
+      ' days</p></main>'
+    );
+  };
+  const score = (answer: string) => {
+    const count = (name: string) => events.filter((event) => event === name).length;
+    const visits = Number(count('North') > 0) + Number(count('South') > 0);
+    return {
+      correct: answer === expected,
+      completed: count('North') === 1 && count('South') === 1,
+      mistakes: events.length - visits,
+    };
+  };
+  return { random, task: 'research' as const, html, prompt, events, score, pageFor };
+}
 export function scenario(task: Task, seed: number) {
+  if (task === 'research') return researchScenario(seed);
   if (task === 'frame-save' || task === 'frame-review') return frameScenario(task, seed);
   const random = randomUUID();
   const city = ['Oslo', 'Austin', 'Lyon', 'Kyoto'][seed % 4]!;
@@ -334,6 +391,15 @@ export async function site(data: ReturnType<typeof scenario>) {
       );
       res.end(frameOrigin ? data.html.replaceAll('FRAME_ORIGIN', frameOrigin) : data.html);
       return;
+    }
+    if ('pageFor' in data && req.method === 'GET') {
+      const guide = data.pageFor(req.url ?? '');
+      if (guide) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Content-Security-Policy', policy);
+        res.end(guide);
+        return;
+      }
     }
     if (!child && req.method === 'POST' && req.url === '/' + data.random + '/event') {
       let body = '';
