@@ -63,7 +63,6 @@ const documentHost: DocumentHost = {
     throw new Error('编辑器不使用 loadDocument');
   },
   navigate: () => false,
-  openLink: () => {},
 };
 
 let host: HTMLDivElement;
@@ -245,6 +244,13 @@ it('Markdown 标签页可预览当前文档并返回编辑', async () => {
 });
 
 it('edits and saves HTML source in the document tab and previews the current draft safely', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   const path = '/repo/report.html';
   const text = '<p>Report</p><script>untrusted()</script>';
   read.mockResolvedValue({ title: 'report.html', format: 'html', text, revision: 'r1' });
@@ -262,12 +268,18 @@ it('edits and saves HTML source in the document tab and previews the current dra
       </QueryClientProvider>,
     ),
   );
-  const preview = () => host.querySelector('iframe')?.getAttribute('srcdoc');
+  const preview = (html: string) => {
+    expect(host.querySelector('iframe, script')).toBeNull();
+    expect(nisyro.bridge.invoke).toHaveBeenCalledWith(
+      'browser:mount',
+      expect.objectContaining({ source: { documentId: path, title: 'report.html', text: html } }),
+    );
+  };
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(preview()).toContain('<p>Report</p>');
+    preview(text);
   });
-  expect(preview()).not.toContain('untrusted()');
+  expect(host.innerHTML).not.toContain('untrusted()');
   await act(async () =>
     host.querySelector<HTMLButtonElement>('button[aria-label="源码模式"]')!.click(),
   );
@@ -279,13 +291,13 @@ it('edits and saves HTML source in the document tab and previews the current dra
   });
   expect(save).toHaveBeenCalledWith({ id: path, text: updated, revision: 'r1' });
   await act(async () =>
-    host.querySelector<HTMLButtonElement>('button[aria-label="返回安全预览"]')!.click(),
+    host.querySelector<HTMLButtonElement>('button[aria-label="浏览器预览"]')!.click(),
   );
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(preview()).toContain('<p>Updated</p>');
+    preview(updated);
   });
-  expect(preview()).not.toContain('untrusted()');
+  expect(host.innerHTML).not.toContain('untrusted()');
   expect(read).toHaveBeenCalledOnce();
 });
 

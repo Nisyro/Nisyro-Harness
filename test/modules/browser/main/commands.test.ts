@@ -1,0 +1,119 @@
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { z } from 'zod';
+import { browserDomain } from '../../../../src/modules/browser/main/commands';
+import {
+  browser,
+  clearBrowsers,
+  openLink,
+  releaseBrowser,
+  listBrowsers,
+} from '../../../../src/modules/browser/main/browser';
+import { browserPreferences } from '../../../../src/modules/browser/contract';
+import { preferences } from '../../../../src/modules/browser/main/preferences';
+import { assertSessionPathAccess } from '../../../../src/core/agent/sandbox/scoped-files';
+import { emit } from '../../../../src/core/ports';
+
+vi.mock('../../../../src/core/ports', () => ({ emit: vi.fn() }));
+vi.mock('../../../../src/modules/browser/main/preferences', () => ({
+  preferences: vi.fn(() => ({ agent: true, internal: true })),
+  bookmarks: () => [],
+}));
+vi.mock('../../../../src/modules/workspace', () => ({}));
+vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
+  assertSessionPathAccess: vi.fn(),
+}));
+vi.mock('electron', () => ({}));
+const session = crypto.randomUUID();
+const tools = browserDomain.commands;
+afterEach(async () => {
+  await clearBrowsers();
+  vi.clearAllMocks();
+});
+describe('Browser command domain', () => {
+  it('has serializable help for every command', () => {
+    for (const command of Object.values(tools)) {
+      const schema = z.toJSONSchema(command.schema, { io: 'input' });
+      expect(JSON.stringify(schema).length).toBeGreaterThan(20);
+    }
+  });
+  it('distinguishes observation, navigation and restricted input', () => {
+    expect(tools.browser_tabs.effect).toBe('read');
+    expect(tools.browser_text.effect).toBe('read');
+    expect(tools.browser_open.effect).toBe('write');
+    expect(tools.browser_act.effect).toBe('restrictedWrite');
+  });
+  it('requires an owner, respects pauses and keeps sessions separate', async () => {
+    await expect(tools.browser_tabs.execute({})).rejects.toThrow('chat session');
+    await browser(session).act({ type: 'pause' });
+    await expect(tools.browser_tabs.execute({}, session)).rejects.toThrow('paused');
+    await expect(tools.browser_tabs.execute({}, crypto.randomUUID())).resolves.toEqual({
+      tabs: [],
+      active: null,
+    });
+    await browser(session).act({ type: 'resume' });
+    await expect(tools.browser_tabs.execute({}, session)).resolves.toEqual({
+      tabs: [],
+      active: null,
+    });
+    vi.mocked(preferences).mockReturnValueOnce(browserPreferences.parse({ agent: false }));
+    await expect(tools.browser_tabs.execute({}, session)).rejects.toThrow('paused');
+  });
+  it('honors cancellation and denies foreign tab IDs', async () => {
+    await expect(tools.browser_tabs.execute({}, session, AbortSignal.abort())).rejects.toThrow();
+    await expect(
+      tools.browser_tab.execute({ tabId: crypto.randomUUID(), action: 'close' }, session),
+    ).rejects.toThrow();
+    await expect(tools.browser_open.execute({ url: 'file:///test.html' }, session)).rejects.toThrow(
+      'HTTP',
+    );
+  });
+  it('allows only one operation per session and releases the lock on abort', async () => {
+    const controller = new AbortController();
+    vi.mocked(assertSessionPathAccess).mockImplementationOnce(() => new Promise(() => {}));
+    const first = tools.browser_open.execute(
+      { documentId: '/test.html' },
+      session,
+      controller.signal,
+    );
+    await expect(tools.browser_tabs.execute({}, session)).rejects.toThrow('in progress');
+    controller.abort();
+    await expect(first).rejects.toThrow('stopped');
+    await expect(tools.browser_tabs.execute({}, session)).resolves.toEqual({
+      tabs: [],
+      active: null,
+    });
+  });
+  it('interrupts an in-flight operation on pause and resets the activity indicator', async () => {
+    vi.mocked(assertSessionPathAccess).mockImplementationOnce(() => new Promise(() => {}));
+    const owner = browser(session);
+    const first = tools.browser_open.execute({ documentId: '/test.html' }, session);
+    expect(owner.state().activity).toBe('navigating');
+    const stopped = expect(first).rejects.toThrow('stopped');
+    await owner.act({ type: 'pause' });
+    await stopped;
+    expect(owner.state().activity).toBeUndefined();
+    await owner.act({ type: 'resume' });
+    await expect(tools.browser_tabs.execute({}, session)).resolves.toMatchObject({ tabs: [] });
+  });
+  it('releases only the deleted session and cancels its browser activity', async () => {
+    const owner = browser(session);
+    const other = browser(crypto.randomUUID());
+    const operation = owner.begin('reading');
+    await releaseBrowser(session);
+    expect(operation.signal.aborted).toBe(true);
+    expect(listBrowsers().map((item) => item.scope)).toEqual([other.scope]);
+    expect(browser(session)).not.toBe(owner);
+  });
+  it('only routes validated HTTP links and respects the external preference', () => {
+    expect(openLink('file:///test')).toBe(true);
+    expect(emit).not.toHaveBeenCalled();
+    expect(openLink('https://example.org')).toBe(true);
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ namespace: 'browser' }),
+      'link',
+      'https://example.org/',
+    );
+    vi.mocked(preferences).mockReturnValueOnce(browserPreferences.parse({ internal: false }));
+    expect(openLink('https://example.org')).toBe(false);
+  });
+});

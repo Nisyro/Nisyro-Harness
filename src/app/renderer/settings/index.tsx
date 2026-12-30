@@ -1,3 +1,4 @@
+import { BrowserSettings } from '../../../modules/browser/view';
 import { views } from '../../views';
 import { RemoteSection } from '../../../modules/remotes/view';
 import type { ThemePreference, ZoomPreference } from '../../../modules/settings/contract';
@@ -27,6 +28,7 @@ export function SettingsPage(props: {
       onSectionChange={openSettings}
       section={section}
       shellSections={{
+        browser: <BrowserSettings />,
         shortcuts: <ShortcutsSection />,
         workspace: <WorkspaceSection />,
         archived: <ArchivedSection />,

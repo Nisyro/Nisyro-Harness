@@ -1,3 +1,4 @@
+import { connectBrowserTabs } from './workbench/browser-tabs';
 import { StrictMode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot } from 'react-dom/client';
@@ -41,6 +42,7 @@ window.nisyro?.window.onStateChange((state) =>
 installTitleTooltips();
 installKeyboardFocus();
 await initializeLocale();
+await connectBrowserTabs();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary title={t('shell.application_error')}>

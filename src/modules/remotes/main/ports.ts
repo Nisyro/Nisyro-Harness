@@ -1,4 +1,3 @@
-import { shell } from 'electron';
 import { openPortTunnel, helperSession, type PortTunnel } from '../../../core/remote/helper';
 import { targetKey, type RemoteTarget } from '../../../core/remote/transport';
 import type { RemotePortTunnel, RemotePortsState } from '../contract';
@@ -33,7 +32,6 @@ export async function openRemotePort(target: RemoteTarget, remotePort: number): 
     entry = { key, destination: target.host, remotePort, tunnel };
     tunnels.set(key, entry);
   }
-  await shell.openExternal(`http://127.0.0.1:${entry.tunnel.localPort}`);
   return entry.tunnel.localPort;
 }
 

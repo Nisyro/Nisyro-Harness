@@ -1,0 +1,317 @@
+import { ClipboardItem, clipboard, shell, type Session } from 'electron';
+import { emit } from '../../../core/ports';
+import { t } from '../../../core/protocol/i18n';
+import {
+  browserContract,
+  type BrowserState,
+  type BrowserAction,
+  type Bookmark,
+  type PreviewSource,
+  type BrowserPreferences,
+} from '../contract';
+import { addressUrl, webUrl } from './address';
+import { eraseProfile, localPage, webProfile } from './profile';
+import { bookmarks, preferences, savePreferences, toggleBookmark } from './preferences';
+import { Tab } from './tab';
+import { capture } from './automation';
+
+const sessions = new Map<string, Browser>();
+const documents = new Map<string, Tab>();
+
+export function openLink(url: string) {
+  const target = webUrl(url);
+  if (!target) return true;
+  if (!preferences().internal) return false;
+  emit(browserContract, 'link', target);
+  return true;
+}
+function followLink(url: string) {
+  if (!openLink(url)) void shell.openExternal(url);
+}
+export class Browser {
+  readonly tabs = new Map<string, Tab>();
+  private partition?: Session;
+  active: string | null = null;
+  paused = false;
+  private operation?: {
+    controller: AbortController;
+    activity: NonNullable<BrowserState['activity']>;
+  };
+  begin(activity: NonNullable<BrowserState['activity']>) {
+    if (this.operation)
+      throw new Error('Another browser operation is in progress. Wait for it to finish.');
+    const controller = new AbortController();
+    this.operation = { controller, activity };
+    if (this.tabs.size) this.publish();
+    return {
+      signal: controller.signal,
+      finish: () => {
+        if (this.operation?.controller !== controller) return;
+        this.operation = undefined;
+        if (this.tabs.size) this.publish();
+      },
+    };
+  }
+  interrupt() {
+    this.operation?.controller.abort();
+  }
+  recent: Bookmark[] = [];
+  private closed: string[] = [];
+  constructor(readonly scope: string) {}
+  state(): BrowserState {
+    return {
+      scope: this.scope,
+      tabs: Array.from(this.tabs.values(), (tab) => tab.state),
+      active: this.active,
+      paused: this.paused,
+      activity: this.operation?.activity,
+      recent: this.recent,
+      bookmarks: bookmarks(),
+    };
+  }
+  publish() {
+    if (sessions.get(this.scope) === this) emit(browserContract, 'changed', this.state());
+  }
+  private visit(tab: Tab) {
+    const { url, title, error } = tab.state;
+    if (!url || error || !preferences().history) return;
+    this.recent = [{ url, title }, ...this.recent.filter((item) => item.url !== url)].slice(0, 60);
+  }
+  get(id: string | null = this.active) {
+    const tab = id && this.tabs.get(id);
+    if (!tab) throw new Error(t('browser.missing'));
+    return tab;
+  }
+  create(source?: PreviewSource, aside = false) {
+    if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
+    const tab = new Tab({
+      source,
+      partition: source
+        ? undefined
+        : (this.partition ??= webProfile((id) =>
+            Array.from(this.tabs.values()).find((tab) => tab.contents.id === id),
+          )),
+      update: () => this.publish(),
+      visit: (tab) => this.visit(tab),
+      popup: (url) => {
+        if (this.tabs.size >= 20 || !this.tabs.has(tab.id) || !tab.attached) return;
+        if (source) {
+          followLink(url);
+          return;
+        }
+        const child = this.create();
+        void child.load(url);
+      },
+    });
+    this.tabs.set(tab.id, tab);
+    this.select(tab.id, true, aside);
+    return tab;
+  }
+  select(id: string, reveal = true, aside = false) {
+    this.get(id);
+    this.active = id;
+    this.publish();
+    if (reveal) emit(browserContract, 'present', { scope: this.scope, id, aside });
+  }
+  close(id: string) {
+    const tab = this.get(id);
+    const index = [...this.tabs.keys()].indexOf(id);
+    const { url } = tab.state;
+    if (url && preferences().history) this.closed = [url, ...this.closed].slice(0, 10);
+    this.tabs.delete(id);
+    if (this.active === id) this.active = [...this.tabs.keys()][Math.max(0, index - 1)] ?? null;
+    tab.dispose();
+    this.publish();
+  }
+  forget() {
+    this.recent = [];
+    this.closed = [];
+  }
+  async dispose() {
+    this.interrupt();
+    const partition = this.partition;
+    this.partition = undefined;
+    this.active = null;
+    const tabs = [...this.tabs.values()];
+    this.tabs.clear();
+    for (const tab of tabs) tab.dispose();
+    this.forget();
+    this.publish();
+    if (partition) await eraseProfile(partition);
+  }
+  async act(action: BrowserAction) {
+    switch (action.type) {
+      case 'focus':
+        if (action.id !== this.active) this.select(action.id, false);
+        return;
+      case 'pause':
+        this.paused = true;
+        this.interrupt();
+        break;
+      case 'resume':
+        this.paused = false;
+        break;
+      case 'closeAll':
+        await this.dispose();
+        break;
+      case 'restore': {
+        const url = this.closed.shift();
+        if (url) void this.create().load(url);
+        break;
+      }
+      case 'unbookmark':
+        toggleBookmark(action.url);
+        publishAll();
+        break;
+      case 'preview':
+        void this.create(action.source).load(localPage);
+        break;
+      case 'open': {
+        const url = action.address && addressUrl(action.address, preferences().engine);
+        const tab = this.create();
+        if (url) void tab.load(url);
+        break;
+      }
+      case 'select':
+        this.select(action.id);
+        return;
+      case 'close':
+        this.close(action.id);
+        return;
+      default: {
+        const tab = this.get(action.id);
+        const wc = tab.contents;
+        switch (action.type) {
+          case 'duplicate': {
+            const copy = this.create(tab.source);
+            const url = tab.source ? localPage : tab.state.url;
+            if (url) void copy.load(url);
+            break;
+          }
+          case 'navigate': {
+            const url = addressUrl(action.address, preferences().engine);
+            void (tab.source ? this.create() : tab).load(url);
+            break;
+          }
+          case 'back':
+            if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+            break;
+          case 'forward':
+            if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+            break;
+          case 'reload':
+            if (tab.state.error) void tab.load(tab.source ? localPage : tab.state.url);
+            else wc.reload();
+            break;
+          case 'stop':
+            wc.stop();
+            break;
+          case 'find':
+            tab.find(action.text, action.next, action.forward);
+            break;
+          case 'zoom':
+            tab.setZoom(action.zoom);
+            break;
+          case 'mute':
+            wc.setAudioMuted(!wc.isAudioMuted());
+            break;
+          case 'devtools':
+            wc.openDevTools({ mode: 'detach' });
+            break;
+          case 'external': {
+            const url = webUrl(tab.state.url);
+            if (url) await shell.openExternal(url);
+            break;
+          }
+          case 'showDownload':
+          case 'cancelDownload':
+          case 'dismissDownload':
+            tab.manageDownload(action.type);
+            break;
+          case 'copyImage':
+            await clipboard.write([
+              new ClipboardItem({
+                'image/png': new Blob([new Uint8Array((await capture(tab)).toPNG())], {
+                  type: 'image/png',
+                }),
+              }),
+            ]);
+            break;
+          case 'bookmark':
+            toggleBookmark(tab.state.url, tab.state.title);
+            publishAll();
+            break;
+        }
+      }
+    }
+    this.publish();
+  }
+}
+export function listBrowsers() {
+  return Array.from(sessions.values(), (owner) => owner.state());
+}
+export function browser(scope: string) {
+  let current = sessions.get(scope);
+  if (!current) {
+    current = new Browser(scope);
+    sessions.set(scope, current);
+  }
+  return current;
+}
+function publishAll() {
+  sessions.forEach((session) => session.publish());
+}
+export function updatePreferences(next: BrowserPreferences) {
+  savePreferences(next);
+  if (!next.agent) sessions.forEach((session) => session.interrupt());
+  if (!next.history) sessions.forEach((session) => session.forget());
+  publishAll();
+  emit(browserContract, 'preferences', next);
+  return next;
+}
+export async function releaseBrowser(scope: string) {
+  const session = sessions.get(scope);
+  if (!session) return;
+  session.paused = true;
+  const pending = session.dispose();
+  sessions.delete(scope);
+  await pending;
+}
+export async function clearBrowsers() {
+  await Promise.all([...sessions.keys()].map(releaseBrowser));
+}
+
+export function mountDocument(id: string, source: PreviewSource, top: number) {
+  const tab = new Tab({ id, source, popup: followLink, update: () => {} });
+  documents.set(id, tab);
+  void tab
+    .load(localPage)
+    .then(async () => {
+      if (top && documents.get(id) === tab)
+        await tab.contents.executeJavaScriptInIsolatedWorld(999, [
+          { code: 'window.scrollTo(0,' + top + ')' },
+        ]);
+    })
+    .catch(() => undefined);
+}
+export async function unmountDocument(id: string) {
+  const tab = documents.get(id);
+  if (!tab) return 0;
+  documents.delete(id);
+  tab.detach();
+  try {
+    const value: unknown = await Promise.race([
+      tab.contents.executeJavaScriptInIsolatedWorld(999, [{ code: 'scrollY' }]),
+      new Promise((resolve) => setTimeout(resolve, 500)),
+    ]);
+    return typeof value === 'number' ? value : 0;
+  } catch {
+    return 0;
+  } finally {
+    tab.dispose();
+  }
+}
+export function closeDocuments() {
+  for (const tab of documents.values()) tab.dispose();
+  documents.clear();
+}

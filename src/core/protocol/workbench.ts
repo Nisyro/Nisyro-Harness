@@ -1,7 +1,7 @@
 import { t as i18nT } from './i18n';
 import { z } from 'zod';
 
-const tabKinds = ['chat', 'document', 'review', 'terminal'] as const;
+const tabKinds = ['chat', 'document', 'review', 'terminal', 'browser'] as const;
 export type TabKind = (typeof tabKinds)[number];
 export type TabId = `${TabKind}:${string}`;
 

@@ -14,6 +14,8 @@ import { remotePathIn, remoteTargetOf } from '../../remotes';
 import { workspaceFilePath } from './documents';
 
 const staticTypes: Record<string, string> = {
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
   '.css': 'text/css',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',

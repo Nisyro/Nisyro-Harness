@@ -1,5 +1,5 @@
 import { t as i18nT } from '../../core/protocol/i18n';
-import { clipboard, shell } from 'electron';
+import { clipboard } from 'electron';
 import { defineModule } from '../../app/module';
 import { registerCommandDomain } from '../../core/capabilities/commands';
 import { registerSiteDeployer } from '../../core/capabilities/site-deploy';
@@ -161,7 +161,6 @@ export const deployModule = defineModule({
       const site = getSite(id);
       try {
         const link = await visitorLink(site, AbortSignal.timeout(20_000));
-        await shell.openExternal(link.url);
         return link;
       } catch (error) {
         throw described(error, site.provider);

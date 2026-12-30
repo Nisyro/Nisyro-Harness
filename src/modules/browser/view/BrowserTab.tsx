@@ -1,0 +1,493 @@
+import { useRef, useState, type KeyboardEvent } from 'react';
+import {
+  PlusIcon,
+  XMarkIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
+  ArrowPathIcon,
+  ArrowTopRightOnSquareIcon,
+  EllipsisHorizontalIcon,
+  GlobeAltIcon,
+  StarIcon,
+  CameraIcon,
+  SpeakerWaveIcon,
+  SpeakerXMarkIcon,
+  MagnifyingGlassIcon,
+  CodeBracketIcon,
+  MinusIcon,
+  PauseIcon,
+  PlayIcon,
+  LinkIcon,
+  ArrowUturnLeftIcon,
+  ExclamationCircleIcon,
+  ClockIcon,
+  TrashIcon,
+} from '@heroicons/react/24/outline';
+import { StarIcon as FilledStarIcon } from '@heroicons/react/24/solid';
+import { Button } from '../../../ui/Button';
+import { IconButton } from '../../../ui/IconButton';
+import { Input } from '../../../ui/Input';
+import type { TabId } from '../../../core/protocol/workbench';
+import { Spinner } from '../../../ui/Spinner';
+import { ConfirmDialog } from '../../../ui/Dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+} from '../../../ui/DropdownMenu';
+import { t } from '../../../core/protocol/i18n';
+import {
+  browserShortcut,
+  type BrowserTab,
+  type BrowserState,
+  type Bookmark,
+  type BrowserAction,
+} from '../contract';
+import { mountTab } from './placement';
+import { act as send, useBrowser, shortcut, failure, browserTitle } from './store';
+
+export function BrowserLabel({ tabId, className }: { tabId: TabId; className: string }) {
+  const id = tabId.slice('browser:'.length);
+  const item = useBrowser((s) => s.pages[id]?.tabs.find((tab) => tab.id === id));
+  const title = item?.title || browserTitle(tabId);
+  return (
+    <>
+      {item?.loading && <Spinner />}
+      <span className={className} title={item?.url || title} dir="auto">
+        {title}
+      </span>
+    </>
+  );
+}
+
+export function BrowserTabView({ tabId }: { tabId: TabId }) {
+  const id = tabId.slice('browser:'.length);
+  const state = useBrowser((s) => s.pages[id]);
+  const tab = state?.tabs.find((item) => item.id === id);
+  const [confirm, setConfirm] = useState(false);
+  if (!state || !tab) return <div role="status">{t('browser.missing')}</div>;
+  return (
+    <>
+      <Page tab={tab} state={state} closeAll={() => setConfirm(true)} />
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        destructive
+        title={t('browser.close_all')}
+        description={t('browser.close_hint')}
+        confirmLabel={t('browser.close_all')}
+        onConfirm={() => send({ type: 'closeAll' }, state.scope)}
+      />
+    </>
+  );
+}
+
+function Page({
+  tab,
+  state,
+  closeAll,
+}: {
+  tab: BrowserTab;
+  state: BrowserState;
+  closeAll: () => void;
+}) {
+  const id = tab.id;
+  const agent = useBrowser((s) => s.preferences?.agent);
+  const act = (action: BrowserAction) => send(action, state.scope);
+  const toggle = state.paused ? 'resume' : 'pause';
+  const [draft, setDraft] = useState<string | null>(null);
+  const [find, setFind] = useState<string | null>(null);
+  const [library, setLibrary] = useState(false);
+  const address = useRef<HTMLInputElement>(null);
+  const saved = state.bookmarks.some((item) => item.url === tab.url);
+  const empty = !tab.local && !tab.url;
+  const findText = (text: string, next = false, forward = true) =>
+    act({ type: 'find', id, text, next, forward });
+  const zoom = (value: number) =>
+    act({ type: 'zoom', id, zoom: Math.max(0.25, Math.min(3, value)) });
+  const startFind = () => {
+    setLibrary(false);
+    setFind('');
+  };
+  function handle(key: string) {
+    switch (key) {
+      case 'arrowleft':
+        act({ type: 'back', id });
+        break;
+      case 'arrowright':
+        act({ type: 'forward', id });
+        break;
+      case 'restore':
+        act({ type: 'restore' });
+        break;
+      case 'd':
+        if (tab.url) act({ type: 'bookmark', id });
+        break;
+      case 'l':
+        address.current?.focus();
+        address.current?.select();
+        break;
+      case 'f':
+        startFind();
+        break;
+      case 't':
+        act({ type: 'open' });
+        break;
+      case 'w':
+        act({ type: 'close', id });
+        break;
+      case 'r':
+        act({ type: 'reload', id });
+        break;
+      case '+':
+      case '=':
+        zoom(tab.zoom + 0.1);
+        break;
+      case '-':
+        zoom(tab.zoom - 0.1);
+        break;
+      case '0':
+        zoom(1);
+        break;
+      default:
+        return false;
+    }
+    return true;
+  }
+  const keyDown = (event: KeyboardEvent) => {
+    const shortcut = browserShortcut(
+      event.key,
+      event.ctrlKey || event.metaKey,
+      event.altKey,
+      event.shiftKey,
+    );
+    if (shortcut && handle(shortcut)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  const bookmark = saved ? 'browser.unsave' : 'browser.save';
+  const sound = tab.muted ? 'browser.unmute' : 'browser.mute';
+  const loading = tab.loading ? 'browser.stop' : 'browser.reload';
+  const open = (url: string) => {
+    setLibrary(false);
+    act({ type: 'navigate', id, address: url });
+  };
+  return (
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      onKeyDown={keyDown}
+      ref={(node) =>
+        node
+          ? shortcut((input) => {
+              if (input.id === id) handle(input.key);
+            })
+          : undefined
+      }
+    >
+      <div className="flex min-w-0 items-center gap-0.5 p-1">
+        <IconButton
+          disabled={!tab.back}
+          title={t('browser.back')}
+          aria-label={t('browser.back')}
+          onClick={() => act({ type: 'back', id })}
+        >
+          <ChevronLeftIcon />
+        </IconButton>
+        <IconButton
+          disabled={!tab.forward}
+          title={t('browser.forward')}
+          aria-label={t('browser.forward')}
+          onClick={() => act({ type: 'forward', id })}
+        >
+          <ChevronRightIcon />
+        </IconButton>
+        <IconButton
+          disabled={empty}
+          title={t(loading)}
+          aria-label={t(loading)}
+          onClick={() => act({ type: tab.loading ? 'stop' : 'reload', id })}
+        >
+          {tab.loading ? <XMarkIcon /> : <ArrowPathIcon />}
+        </IconButton>
+        <form
+          className="flex min-w-0 flex-1 items-center rounded-control bg-field px-1 focus-within:shadow-focus"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const text = address.current?.value.trim();
+            if (!text) return;
+            open(text);
+            setDraft(null);
+            address.current?.blur();
+          }}
+        >
+          <Input
+            ref={address}
+            autoFocus={empty}
+            variant="ghost"
+            aria-label={t('browser.address')}
+            placeholder={t('browser.address')}
+            spellCheck={false}
+            autoComplete="off"
+            dir="ltr"
+            value={draft ?? (tab.local ? tab.title : tab.url)}
+            onFocus={(event) => event.currentTarget.select()}
+            maxLength={8192}
+            onBlur={() => setDraft(null)}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setDraft(null);
+                event.currentTarget.blur();
+              }
+            }}
+          />
+          {tab.url && (
+            <IconButton
+              size="xs"
+              aria-label={t(bookmark)}
+              title={t(bookmark)}
+              onClick={() => act({ type: 'bookmark', id })}
+            >
+              {saved ? <FilledStarIcon /> : <StarIcon />}
+            </IconButton>
+          )}
+        </form>
+        {agent && state.activity && !state.paused && (
+          <span
+            role="status"
+            className="flex min-w-0 items-center gap-1 text-ui-caption text-accent"
+          >
+            <Spinner />
+            <span className="truncate">{t('browser.' + state.activity)}</span>
+          </span>
+        )}
+        {agent && (
+          <IconButton
+            aria-label={t('browser.' + toggle)}
+            title={t('browser.' + toggle)}
+            aria-pressed={state.paused}
+            className={state.paused ? 'bg-selected text-accent' : undefined}
+            onClick={() => act({ type: toggle })}
+          >
+            {state.paused ? <PlayIcon /> : <PauseIcon />}
+          </IconButton>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton title={t('browser.more')} aria-label={t('browser.more')}>
+              <EllipsisHorizontalIcon />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <div className="flex items-center justify-between gap-2 px-2 py-1">
+              <IconButton aria-label={t('browser.less')} onClick={() => zoom(tab.zoom - 0.1)}>
+                <MinusIcon />
+              </IconButton>
+              <Button variant="ghost" size="sm" onClick={() => zoom(1)}>
+                {Math.round(tab.zoom * 100)}%
+              </Button>
+              <IconButton aria-label={t('browser.more_zoom')} onClick={() => zoom(tab.zoom + 0.1)}>
+                <PlusIcon />
+              </IconButton>
+            </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={empty} onSelect={startFind}>
+              <MagnifyingGlassIcon />
+              {t('browser.find')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setLibrary(!library)}>
+              <ClockIcon />
+              {t('browser.library')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!tab.url}
+              onSelect={() => void navigator.clipboard.writeText(tab.url).catch(failure)}
+            >
+              <LinkIcon />
+              {t('browser.copy')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={empty} onSelect={() => act({ type: 'copyImage', id })}>
+              <CameraIcon />
+              {t('browser.capture')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!tab.url} onSelect={() => act({ type: 'external', id })}>
+              <ArrowTopRightOnSquareIcon />
+              {t('browser.external')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => act({ type: 'mute', id })}>
+              {tab.muted ? <SpeakerWaveIcon /> : <SpeakerXMarkIcon />}
+              {t(sound)}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={empty} onSelect={() => act({ type: 'devtools', id })}>
+              <CodeBracketIcon />
+              {t('browser.devtools')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => act({ type: 'restore' })}>
+              <ArrowUturnLeftIcon />
+              {t('browser.restore')}
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={closeAll}>
+              <TrashIcon />
+              {t('browser.close_all')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {tab.download && (
+        <div className="flex min-w-0 items-center gap-2 px-2 pb-1 text-ui-caption text-ink-2">
+          <span role="status">{t('browser.' + tab.download.status)}</span>
+          <span className="min-w-0 flex-1 truncate">{tab.download.name}</span>
+          {tab.download.status === 'progress' ? (
+            <>
+              <progress
+                className="w-20"
+                value={tab.download.total > 0 ? tab.download.received : undefined}
+                max={tab.download.total || 1}
+              />
+              <Button size="sm" variant="ghost" onClick={() => act({ type: 'cancelDownload', id })}>
+                {t('browser.cancel_download')}
+              </Button>
+            </>
+          ) : (
+            <>
+              {tab.download.status === 'completed' && (
+                <Button size="sm" variant="ghost" onClick={() => act({ type: 'showDownload', id })}>
+                  {t('browser.show_download')}
+                </Button>
+              )}
+              <IconButton
+                aria-label={t('browser.dismiss_download')}
+                onClick={() => act({ type: 'dismissDownload', id })}
+              >
+                <XMarkIcon />
+              </IconButton>
+            </>
+          )}
+        </div>
+      )}
+      {find !== null && (
+        <div className="flex items-center gap-1 px-2 pb-1">
+          <Input
+            autoFocus
+            aria-label={t('browser.find')}
+            placeholder={t('browser.find')}
+            value={find}
+            maxLength={512}
+            onChange={(event) => {
+              setFind(event.target.value);
+              findText(event.target.value);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') findText(find, true, !event.shiftKey);
+              if (event.key === 'Escape') {
+                findText('');
+                setFind(null);
+              }
+            }}
+          />
+          <span className="text-ui-caption text-ink-2">{tab.matches}</span>
+          <IconButton
+            aria-label={t('browser.previous')}
+            onClick={() => findText(find, true, false)}
+          >
+            <ChevronUpIcon />
+          </IconButton>
+          <IconButton aria-label={t('browser.next')} onClick={() => findText(find, true)}>
+            <ChevronDownIcon />
+          </IconButton>
+          <IconButton
+            aria-label={t('browser.end_find')}
+            onClick={() => {
+              setFind(null);
+              findText('');
+            }}
+          >
+            <XMarkIcon />
+          </IconButton>
+        </div>
+      )}
+      {library || empty ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          {library && !empty && (
+            <Button variant="ghost" className="self-end" onClick={() => setLibrary(false)}>
+              {t('browser.return')}
+            </Button>
+          )}
+          {!state.bookmarks.length && !state.recent.length ? (
+            <div className="grid flex-1 place-content-center justify-items-center gap-3 text-ink-2">
+              <GlobeAltIcon className="size-10" />
+              <span className="text-ui-body">
+                {t(empty ? 'browser.address' : 'browser.no_history')}
+              </span>
+            </div>
+          ) : (
+            <>
+              <Links scope={state.scope} items={state.bookmarks} saved open={open} />
+              <Links scope={state.scope} items={state.recent} open={open} />
+            </>
+          )}
+        </div>
+      ) : tab.error ? (
+        <div className="grid flex-1 place-content-center justify-items-center gap-3 p-4">
+          <ExclamationCircleIcon className="size-8 text-ink-2" />
+          <h3 className="text-ui-body">{t('browser.failed')}</h3>
+          <p className="break-all text-ui-callout text-ink-2">{tab.error}</p>
+          <Button onClick={() => act({ type: 'reload', id })}>{t('browser.retry')}</Button>
+        </div>
+      ) : (
+        <div key={id} ref={mountTab} data-browser-tab={id} className="min-h-0 flex-1 bg-surface" />
+      )}
+    </div>
+  );
+}
+
+function Links({
+  scope,
+  items,
+  saved,
+  open,
+}: {
+  scope: string;
+  items: Bookmark[];
+  saved?: boolean;
+  open: (url: string) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <section className="mx-auto mb-4 w-full max-w-xl">
+      <h3 className="px-2 py-1 text-ui-subhead font-medium">
+        {t(saved ? 'browser.bookmarks' : 'browser.recent')}
+      </h3>
+      {items.map((item) => (
+        <div className="flex items-center rounded-control hover:bg-hover" key={item.url}>
+          <button
+            className="flex min-w-0 flex-1 flex-col p-2 text-left"
+            type="button"
+            onClick={() => open(item.url)}
+            title={item.url}
+          >
+            <span className="w-full truncate text-ui-body" dir="auto">
+              {item.title}
+            </span>
+            <span className="w-full truncate text-ui-caption text-ink-2">{item.url}</span>
+          </button>
+          {saved && (
+            <IconButton
+              title={t('browser.unsave')}
+              aria-label={t('browser.unsave')}
+              onClick={() => send({ type: 'unbookmark', url: item.url }, scope)}
+            >
+              <XMarkIcon />
+            </IconButton>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}

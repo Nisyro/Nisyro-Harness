@@ -1,0 +1,130 @@
+import { z } from 'zod';
+import { defineContract } from '../../core/protocol/contract';
+
+export const browserPreferences = z.object({
+  internal: z.boolean().default(true),
+  agent: z.boolean().default(true),
+  scripts: z.boolean().default(true),
+  engine: z.enum(['bing', 'google', 'duckduckgo', 'baidu']).default('bing'),
+  zoom: z.number().min(0.5).max(2).default(1),
+  downloads: z.boolean().default(true),
+  history: z.boolean().default(true),
+});
+export type BrowserPreferences = z.output<typeof browserPreferences>;
+export type Bookmark = { title: string; url: string };
+export interface BrowserTab extends Bookmark {
+  id: string;
+  local: boolean;
+  loading: boolean;
+  error: string | null;
+  back: boolean;
+  forward: boolean;
+  zoom: number;
+  muted: boolean;
+  matches: string;
+  download?: {
+    name: string;
+    received: number;
+    total: number;
+    status: 'progress' | 'completed' | 'interrupted' | 'cancelled';
+  };
+}
+export interface BrowserState {
+  scope: string;
+  tabs: BrowserTab[];
+  active: string | null;
+  paused: boolean;
+  activity?: 'reading' | 'navigating' | 'acting';
+  recent: Bookmark[];
+  bookmarks: Bookmark[];
+}
+export const scopeSchema = z.string().min(1).max(256);
+const id = z.uuid();
+const address = z.string().trim().min(1).max(8192);
+const preview = z.object({
+  documentId: z.string().min(1).max(8192),
+  title: z.string().max(1024),
+  text: z.string().max(20_000_000),
+});
+export const browserAction = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('open'), address: address.optional() }),
+  z.object({ type: z.literal('preview'), source: preview }),
+  z.object({ type: z.literal('navigate'), id, address }),
+  z.object({
+    type: z.literal('find'),
+    id,
+    text: z.string().max(512),
+    next: z.boolean(),
+    forward: z.boolean(),
+  }),
+  z.object({ type: z.literal('zoom'), id, zoom: z.number().min(0.25).max(3) }),
+  z.object({
+    type: z.enum([
+      'duplicate',
+      'select',
+      'focus',
+      'close',
+      'back',
+      'forward',
+      'reload',
+      'stop',
+      'external',
+      'mute',
+      'bookmark',
+      'devtools',
+      'copyImage',
+      'cancelDownload',
+      'dismissDownload',
+      'showDownload',
+    ]),
+    id,
+  }),
+  z.object({ type: z.enum(['pause', 'resume', 'closeAll', 'restore']) }),
+  z.object({ type: z.literal('unbookmark'), url: address }),
+]);
+export type BrowserAction = z.output<typeof browserAction>;
+export function browserShortcut(key: string, command: boolean, alt: boolean, shift: boolean) {
+  const value = key.toLowerCase();
+  if (value === 'f5') return 'r';
+  if (alt && !command && ['arrowleft', 'arrowright'].includes(value)) return value;
+  if (!command || alt || !['l', 'd', 'f', 'r', 'w', 't', '+', '=', '-', '0'].includes(value))
+    return null;
+  return value === 't' && shift ? 'restore' : value;
+}
+const coordinate = z.number().finite().min(-65536).max(65536);
+export const boundsSchema = z.object({
+  x: coordinate,
+  y: coordinate,
+  width: coordinate,
+  height: coordinate,
+});
+export type Bounds = z.output<typeof boundsSchema>;
+export type PreviewSource = z.output<typeof preview>;
+export const browserContract = defineContract(
+  'browser',
+  {
+    list: { input: z.void(), output: z.custom<BrowserState[]>() },
+    state: { input: scopeSchema, output: z.custom<BrowserState>() },
+    action: { input: z.object({ scope: scopeSchema, action: browserAction }), output: z.void() },
+    placement: {
+      input: z.object({ id, lease: id, bounds: boundsSchema.nullable() }),
+      output: z.void(),
+    },
+    mount: {
+      input: z.object({ id, source: preview, top: z.number().nonnegative() }),
+      output: z.void(),
+    },
+    unmount: { input: id, output: z.number() },
+    preferences: { input: z.void(), output: browserPreferences },
+    update: { input: browserPreferences, output: browserPreferences },
+    clear: { input: z.void(), output: z.void() },
+  },
+  {
+    present: z.object({ scope: scopeSchema, id, aside: z.boolean() }),
+    focused: id,
+    changed: z.custom<BrowserState>(),
+    link: z.string(),
+    shortcut: z.object({ id, key: z.string() }),
+    preferences: browserPreferences,
+  },
+);

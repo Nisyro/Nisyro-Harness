@@ -12,7 +12,6 @@ import {
   readWorkspaceEntry,
   readWorkspaceOffice,
   saveWorkspaceOffice,
-  readHtmlAsset,
   saveNoteImage,
   saveWorkspaceNote,
   openResourceFile,
@@ -58,7 +57,6 @@ export const documentModule = defineModule({
     readOffice: ({ id, format }) => readWorkspaceOffice(id, format),
     saveOffice: ({ id, format, revision, bytes }) =>
       saveWorkspaceOffice(id, format, revision, bytes),
-    readHtmlAsset: ({ documentId, path }) => readHtmlAsset(documentId, path),
     saveNote: ({ id, text, revision, undoRedo }) => saveWorkspaceNote(id, text, revision, undoRedo),
     saveNoteImage: ({ id, name, bytes }) => saveNoteImage(id, name, bytes),
     openResourceFile,

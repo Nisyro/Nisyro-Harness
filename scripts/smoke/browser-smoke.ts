@@ -1,0 +1,356 @@
+import { app, nativeImage, WebContentsView, type BrowserWindow } from 'electron';
+import { createServer } from 'node:http';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { exerciseAgent } from './browser-agent';
+import { page, interact, screenshot } from '../../src/modules/browser';
+
+const root = resolve('.');
+const profile = mkdtempSync(join(tmpdir(), 'nisyro-browser-'));
+for (const key of ['userData', 'home', 'documents']) app.setPath(key, profile);
+(app as typeof app & { setAppPath: (path: string) => void }).setAppPath(root);
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+process.argv.push('--terminal-smoke-test');
+const server = createServer((request, response) => {
+  if (request.url === '/file') {
+    response.writeHead(200, { 'Content-Disposition': 'attachment; filename="fixture.txt"' });
+    response.end('Browser file');
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'X-Frame-Options': 'DENY',
+  });
+  response.end(`<!DOCTYPE html><title>Browser fixture</title><style>body{font:16px system-ui;padding:1rem;color:#242424}input,button{padding:.5rem;margin:.2rem}h2{font-weight:500}</style>
+ <h2>Project notes</h2>
+ <label>Topic <input id="name"></label><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button>
+ <p><output></output></p><a href="/second" target="_blank">Open details</a>
+ <div id="host"></div><script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button>Shadow</button>'</script>
+ <iframe srcdoc="<button>Nested</button>" title="Frame"></iframe>
+ <p>${request.url}</p><input type="password" value="redacted">`);
+});
+app.once('browser-window-created', (_event, window) => {
+  window.webContents.setBackgroundThrottling(false);
+  window.webContents.once('did-finish-load', () => {
+    void run(window)
+      .then(() => {
+        console.log('Browser smoke passed');
+        app.exit(0);
+      })
+      .catch((error: unknown) => {
+        console.error(error);
+        app.exit(1);
+      });
+  });
+});
+createRequire(__filename)(join(root, 'out/main/index.cjs'));
+
+async function run(window: BrowserWindow) {
+  const js = (code: string) => window.webContents.executeJavaScript(code);
+  const wait = async (predicate: () => unknown, label: string) => {
+    const end = Date.now() + 6000;
+    do {
+      if (await predicate()) return;
+      await delay(60);
+    } while (Date.now() < end);
+    console.error(await js('document.body.innerText.slice(-900)'));
+    throw new Error('Timed out waiting for ' + label);
+  };
+  const capture = async (name: string) => {
+    if (!process.env.NISYRO_SMOKE_CAPTURE) return;
+    await delay(250);
+    const { width, height } = window.getContentBounds();
+    const pixels = (await window.webContents.capturePage()).resize({ width, height }).toBitmap();
+    for (const child of window.contentView.children) {
+      if (!(child instanceof WebContentsView) || child.webContents === window.webContents) continue;
+      const bounds = child.getBounds();
+      const content = (await child.webContents.capturePage())
+        .resize({ width: bounds.width, height: bounds.height })
+        .toBitmap();
+      for (let line = 0; line < bounds.height; line++) {
+        const offset = 4 * ((line + bounds.y) * width + bounds.x);
+        const row = 4 * bounds.width;
+        content.copy(pixels, offset, line * row, (line + 1) * row);
+      }
+    }
+    writeFileSync(
+      join(root, '.tools', name + '.png'),
+      nativeImage
+        .createFromBitmap(pixels, { width, height })
+        .resize({ width: Math.min(width, 1200) })
+        .toPNG(),
+    );
+  };
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const url = 'http://127.0.0.1:' + address.port + '/first';
+  window.show();
+  await wait(() => js('!!document.querySelector("[data-browser-open]")'), 'shell');
+  await wait(() => js('!!document.querySelector("[data-slot=prompt-input-toolbar]")'), 'chat');
+  const scope = await js('document.querySelector("[data-tab^=\\"chat:\\"]").dataset.tab.slice(5)');
+  const call = (name: string, input?: unknown) =>
+    js('window.nisyro.bridge.invoke("browser:' + name + '",' + JSON.stringify(input) + ')');
+  const state = () => call('state', scope);
+  const action = (action: object) => call('action', { scope, action });
+  const view = () =>
+    window.contentView.children.find(
+      (child): child is WebContentsView =>
+        child instanceof WebContentsView && child.webContents !== window.webContents,
+    );
+  await js('window.open(' + JSON.stringify(url) + ',"_blank","noopener")');
+  await wait(
+    async () => view() && view()?.webContents.getTitle() === 'Browser fixture',
+    'embedded page',
+  );
+  const embedded = view();
+  assert.ok(embedded);
+  const wc = embedded.webContents;
+  assert.equal(
+    await wc.executeJavaScript('typeof window.nisyro + ":" + typeof require'),
+    'undefined:undefined',
+  );
+  assert.notEqual(wc.session, window.webContents.session);
+  await wait(() => wc.executeJavaScript('document.readyState==="complete"'), 'page ready');
+  await wait(async () => {
+    const frame = await wc
+      .capturePage(undefined, { stayAwake: true, stayHidden: true })
+      .catch(() => null);
+    if (!frame || frame.isEmpty()) return false;
+    if (process.env.NISYRO_SMOKE_CAPTURE)
+      writeFileSync(join(root, '.tools/fixture.png'), frame.toPNG());
+    return true;
+  }, 'first browser frame');
+  const tab = { contents: wc, revision: 1 };
+  const inspected = z
+    .object({ elements: z.array(z.object({ name: z.string(), ref: z.string() })) })
+    .parse(await page(tab, { action: 'inspect', offset: 0, limit: 30 }));
+  const get = (name: string) => {
+    const item = inspected.elements.find((item) => item.name === name);
+    assert.ok(item, JSON.stringify(inspected));
+    return item.ref;
+  };
+  assert.ok(get('Nested'));
+  assert.ok(get('Shadow'));
+  await interact(tab, { action: 'fill', ref: get('Topic'), text: 'Embedded preview' }, () => {});
+  await interact(tab, { action: 'click', ref: get('Save') }, () => {});
+  await capture('first');
+  await wc.executeJavaScript("document.querySelector('#host').remove()");
+  await assert.rejects(page(tab, { action: 'locate', ref: get('Shadow') }));
+  await wait(
+    () => wc.executeJavaScript('document.querySelector("output").innerText==="Embedded preview"'),
+    'model input and click',
+  );
+  assert.ok((await screenshot(tab)).images[0]?.dataUrl.startsWith('data:image/jpeg;base64,'));
+  await assert.rejects(
+    interact(tab, { action: 'fill', selector: 'input[type=password]', text: 'invalid' }, () => {}),
+  );
+  wc.focus();
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'L', modifiers: ['control'] });
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'L', modifiers: ['control'] });
+  await wait(
+    () => js('document.activeElement?.value === ' + JSON.stringify(url)),
+    'focus browser address',
+  );
+  const id = (await state()).active;
+  assert.equal((await call('state', 'another-session')).tabs.length, 0);
+  await action({ type: 'navigate', id, address: url + '/next' });
+  await wait(
+    async () => (await state()).tabs[0].back && wc.getURL() === url + '/next',
+    'navigation',
+  );
+  await action({ type: 'back', id });
+  await wait(async () => (await state()).tabs[0].forward && wc.getURL() === url, 'back');
+  await action({ type: 'forward', id });
+  await wait(
+    async () => wc.getURL() === url + '/next' && !(await state()).tabs[0].loading,
+    'forward',
+  );
+  await action({ type: 'back', id });
+  await wait(async () => wc.getURL() === url && !(await state()).tabs[0].loading, 'history');
+  const defaults = await call('preferences');
+  await call('update', { ...defaults, downloads: false });
+  let blocked = false;
+  wc.session.once('will-download', (event) => {
+    blocked = event.defaultPrevented;
+    event.preventDefault();
+  });
+  wc.downloadURL(new URL('/file', url).href);
+  await wait(() => blocked, 'disabled downloads');
+  await call('update', defaults);
+  await action({ type: 'bookmark', id });
+  assert.equal((await state()).bookmarks.length, 1);
+  await action({ type: 'find', id, text: 'notes', next: false, forward: true });
+  await wait(async () => Boolean((await state()).tabs[0].matches), 'find in page');
+  await action({ type: 'find', id, text: '', next: false, forward: true });
+  for (const width of [600, 900, 1100, 1560]) {
+    window.setSize(width, 760);
+    await wait(async () => {
+      const expected = await js(
+        'document.querySelector("[data-browser-tab]")?.getBoundingClientRect().width',
+      );
+      return (
+        expected > 200 &&
+        Math.abs(embedded.getBounds().width - expected * window.webContents.getZoomFactor()) < 2
+      );
+    }, 'tab resize ' + width);
+    await capture('browser-' + width);
+  }
+  await js('document.querySelector("button[aria-label=向右分屏]").click()');
+  await wait(
+    async () =>
+      (await state()).tabs.length === 2 &&
+      window.contentView.children.filter((item) => item instanceof WebContentsView).length >= 2,
+    'split browser tabs',
+  );
+  const splitId = (await state()).active;
+  assert.notEqual(splitId, id);
+  await js(
+    'document.querySelector("[data-tab=\\"browser:' +
+      splitId +
+      '\\"]").dispatchEvent(new MouseEvent("auxclick",{bubbles:true,button:1}))',
+  );
+  await wait(async () => (await state()).tabs.length === 1 && view() === embedded, 'close split');
+  await wc.executeJavaScript('document.querySelector("a").click()');
+  await wait(async () => (await state()).tabs.length === 2, 'new tab');
+  await action({ type: 'select', id });
+  await js('document.querySelector("[data-tab^=\\"chat:\\"]").click()');
+  await wait(() => !view(), 'hide');
+  await js('document.querySelector("[data-tab=\\"browser:' + id + '\\"]").click()');
+  await wait(() => view() === embedded, 'resume same page');
+  const documentId = join(profile, 'example.html');
+  const text =
+    '<title>Local</title><link rel="stylesheet" href="style.css"><p>Local</p><script src="local.js"></script>';
+  writeFileSync(documentId, text);
+  writeFileSync(join(profile, 'style.css'), 'p{color:rgb(12, 34, 56)}');
+  writeFileSync(join(profile, 'local.js'), 'document.querySelector("p").innerText="Interactive"');
+  const source = { documentId, text, title: 'example.html' };
+  await action({ type: 'preview', source });
+  await wait(() => view()?.webContents.getTitle() === 'Local', 'local preview');
+  const local = view()!.webContents;
+  await wait(
+    () => local.executeJavaScript('document.querySelector("p").innerText==="Interactive"'),
+    'relative script',
+  );
+  assert.equal(
+    await local.executeJavaScript('getComputedStyle(document.querySelector("p")).color'),
+    'rgb(12, 34, 56)',
+  );
+  assert.equal(
+    await local.executeJavaScript('fetch(' + JSON.stringify(url) + ').then(()=>true,()=>false)'),
+    false,
+  );
+  const count = (await state()).tabs.length;
+  await local.executeJavaScript('window.open(' + JSON.stringify(url) + ')');
+  await local.executeJavaScript('document.title = "Local"');
+  assert.equal((await state()).tabs.length, count);
+  await action({ type: 'duplicate', id: (await state()).active });
+  await wait(
+    () => view()?.webContents !== local && view()?.webContents.getTitle() === 'Local',
+    'copy local preview',
+  );
+  assert.equal((await state()).tabs.length, count + 1);
+  const copy = view()!.webContents;
+  assert.notEqual(copy.session, local.session);
+  const point = await copy.executeJavaScript(`(() => {
+    const a = document.createElement("a");
+    a.href = ${JSON.stringify(url)};
+    a.textContent = "Visit fixture";
+    document.body.append(a);
+    const rect = a.getBoundingClientRect();
+    return { x:Math.round(rect.x + 5), y:Math.round(rect.y + 5) };
+  })()`);
+  copy.focus();
+  copy.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
+  copy.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
+  await wait(() => view()?.webContents.getURL() === url, 'local HTML link to new browser tab');
+  await action({ type: 'close', id: (await state()).active });
+  await wait(() => view()?.webContents === copy, 'return to local preview');
+  const prefs = await call('preferences');
+  await call('update', { ...prefs, scripts: false });
+  await action({ type: 'preview', source });
+  await wait(
+    () => view()?.webContents !== copy && view()?.webContents.getTitle() === 'Local',
+    'script-free preview',
+  );
+  assert.equal(
+    await view()!.webContents.executeJavaScript('document.querySelector("p").innerText'),
+    'Local',
+  );
+  await call('clear');
+  await wait(() => !view(), 'clear browser profiles');
+  assert.equal((await state()).tabs.length, 0);
+  assert.equal((await state()).bookmarks.length, 1);
+  await js('document.querySelector("button[aria-label=设置]").click()');
+  await wait(
+    () => js('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="浏览器")'),
+    'browser preferences entry',
+  );
+  await js(
+    '[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="浏览器").click()',
+  );
+  await wait(
+    () => js('!!document.querySelector("[data-setting-id=browser-links]")'),
+    'browser preferences',
+  );
+  await capture('browser-preferences');
+  await js('document.querySelector("[data-setting-id=browser-links] button").click()');
+  await wait(
+    async () => (await call('preferences')).internal === false,
+    'toggle default link handling',
+  );
+  await js('document.querySelector("[data-browser-open]").click()');
+  await wait(
+    async () =>
+      (await state()).tabs.length === 1 &&
+      (await js('!!document.querySelector("[data-tab^=browser]")')),
+    'new browser tab from settings',
+  );
+  const blank = (await state()).active;
+  await wait(() => js('!!document.querySelector("form input[placeholder]")'), 'address bar');
+  await capture('browser-start');
+  await js(`(() => {
+    const input = document.querySelector('form input[placeholder]');
+    input.value = ${JSON.stringify(url)};
+    input.form.requestSubmit();
+  })()`);
+  await wait(() => view()?.webContents.getURL() === url, 'address submission');
+  assert.equal((await state()).active, blank);
+  await action({ type: 'close', id: blank });
+  await wait(() => !view(), 'close last page');
+  await action({ type: 'restore' });
+  await wait(() => view()?.webContents.getURL() === url, 'reopen closed page');
+  assert.notEqual((await state()).active, blank);
+  await wait(() => view()?.webContents.getTitle() === 'Browser fixture', 'restored page ready');
+  await js('document.querySelector("[data-tab^=\\"chat:\\"]").click()');
+  await wait(() => !view(), 'activate chat before asking agent');
+  await call('update', { ...prefs, internal: true });
+  await exerciseAgent(window, scope, url + '/agent');
+  await wait(
+    async () =>
+      view()?.webContents.getURL() === url + '/agent' &&
+      (await js('!!document.querySelector("[data-slot=prompt-input-toolbar]")')),
+    'agent page beside chat',
+  );
+  assert.equal((await state()).tabs.length, 2);
+  await capture('browser-agent');
+  const href = JSON.stringify(url + '/agent');
+  await wait(
+    () =>
+      js(
+        `Array.from(document.querySelectorAll("[data-web-link]")).some(node => node.textContent.includes(${href}))`,
+      ),
+    'chat link rendered',
+  );
+  await js(
+    `Array.from(document.querySelectorAll("[data-web-link]")).find(node => node.textContent.includes(${href})).click()`,
+  );
+  await wait(async () => (await state()).tabs.length === 3, 'chat message link');
+  await call('clear');
+  server.close();
+}

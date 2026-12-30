@@ -1,4 +1,5 @@
 import type { ModuleDefinition } from './module';
+import { browserModule } from '../modules/browser';
 import { chatModule } from '../modules/chat';
 import { connectorsModule } from '../modules/connectors';
 import { deployModule } from '../modules/deploy';
@@ -33,4 +34,5 @@ export const modules: ModuleDefinition[] = [
   onboardingModule,
   searchModule,
   notificationsModule,
+  browserModule,
 ];

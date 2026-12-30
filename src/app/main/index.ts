@@ -1,3 +1,4 @@
+import { disconnectBrowser } from '../../modules/browser';
 import { t as i18nT } from '../../core/protocol/i18n';
 import {
   app,
@@ -262,11 +263,13 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
+  window.webContents.on('did-start-loading', disconnectBrowser);
   const updateBackground = () => window.setBackgroundColor(backgroundColor());
   nativeTheme.on('updated', updateBackground);
   attachContextMenu(window.webContents);
   window.on('closed', () => {
     nativeTheme.off('updated', updateBackground);
+    disconnectBrowser();
     mainWindow = undefined;
     closeAllTerminals();
   });

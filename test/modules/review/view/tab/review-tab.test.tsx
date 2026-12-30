@@ -29,7 +29,6 @@ function documentHost(
     loadDocument: async () => {
       throw new Error('应从快照或差异数据加载正文');
     },
-    openLink: () => {},
     navigate: () => false,
   };
 }

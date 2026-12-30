@@ -5,6 +5,7 @@ import {
   ArchiveBoxIcon as Archive,
   FolderIcon,
   GlobeAltIcon,
+  WindowIcon,
   CodeBracketIcon as CodeBracket,
   CommandLineIcon as Keyboard,
   BookOpenIcon,
@@ -35,6 +36,7 @@ export type { SettingsSectionId };
 const sections: Array<{ id: SettingsSectionId; group: string; icon: OutlineIcon }> = [
   { id: 'general', group: 'settings.preference', icon: ComputerDesktopIcon },
   { id: 'features', group: 'settings.preference', icon: BeakerIcon },
+  { id: 'browser', group: 'settings.preference', icon: WindowIcon },
   { id: 'appearance', group: 'settings.preference', icon: Palette },
   { id: 'shortcuts', group: 'settings.preference', icon: Keyboard },
   { id: 'commands', group: 'settings.preference', icon: BookOpenIcon },

@@ -88,6 +88,12 @@ In this example, only the local development section changed. For a second opinio
 - **Review another branch.** `/review feature/login main` reviews commits on `feature/login` relative to `main` without checking it out. Replace the branch names with your own.
 - **Trace a change.** Filter the commit graph to the current branch or show all branches. Open a commit to see its file changes. You can also fetch, pull, push, or publish a branch.
 
+### Browser tabs
+
+Open a web link or choose the globe in the title bar. Pages share the workbench tab strip with chats and files. Drag a tab to the edge to compare pages, or use **Split right**. Open HTML files to run a local preview or edit the source. The preview can use relative scripts, styles, fonts and images under its folder. It cannot fetch remote content.
+
+Ask the agent to inspect a page, follow links, fill a form or check a screenshot. Each chat has separate browser tabs and sign-ins. Page content and screenshots returned by tools can reach the model provider. Use **Pause model access** before signing in or entering sensitive information. Under **Settings → Preference → Browser**, change link handling, search, zoom, scripts, downloads and model access. Closing the app clears site sessions. Bookmarks stay on this device.
+
 ### Conversations and context
 
 **Pick up a long task.** Ask the agent to compare two test runs or find the instruction you gave earlier. It can look up saved output and read relevant passages after compaction. It also reuses matching file ranges and repeated output to keep more room for new work.
@@ -171,7 +177,7 @@ Run the desktop app on Windows or macOS and work on a Linux x64 or arm64 host.
 
 1. Confirm that you can log in with SSH. Pick a host from `~/.ssh/config` in New remote project, or enter the destination and optional port under Settings → Remote connection. Choose default SSH authentication, a private key file, or a password. Remembered passwords are encrypted on this device. Otherwise, enter the password again after restarting Nisyro.
 2. Connect and select the remote project directory. Nisyro installs a helper on the host. SSH reads your credentials. File operations and commands run on the host, while chat history stays on your desktop.
-3. Start a development server on the host. Choose Open beside a listening port to create an SSH tunnel and visit the service in your local browser. Stop forwarding to close the tunnel.
+3. Start a development server on the host. Choose Open beside a listening port to create an SSH tunnel and visit the service in your preferred browser. Stop forwarding to close the tunnel.
 
 ### Skills, web access, and connectors
 

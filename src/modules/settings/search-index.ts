@@ -75,6 +75,16 @@ const settingsSearchItems: Partial<Record<SettingsSectionId, SearchItem[]>> = {
     ],
   ],
 
+  browser: [
+    ['browser-links', 'browser.links', 'HTTP', 'HTTPS'],
+    ['browser-engine', 'browser.engine', 'Bing', 'Google', 'DuckDuckGo', 'Baidu'],
+    ['browser-zoom', 'browser.zoom'],
+    ['browser-scripts', 'browser.scripts', 'HTML', 'JavaScript'],
+    ['browser-agent', 'browser.agent', 'Agent'],
+    ['browser-downloads', 'browser.downloads'],
+    ['browser-history', 'browser.history'],
+    ['browser-clear', 'browser.clear', 'Cookies'],
+  ],
   features: [
     ['execution', 'settings.agent_execution_settings'],
     [
@@ -338,6 +348,7 @@ const sectionKeywords: Partial<Record<SettingsSectionId, string[]>> = {
 
 export const settingsSectionSummaries: Record<SettingsSectionId, string> = {
   general: 'settings.general_settings_overview',
+  browser: 'browser.summary',
   features: 'settings.features_settings_overview',
   appearance: 'settings.theme_color_wallpaper_interface',
   shortcuts: 'settings.view_and_modify_shortcut',

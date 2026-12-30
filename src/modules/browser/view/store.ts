@@ -1,0 +1,89 @@
+import { create } from 'zustand';
+import { createClient, subscribe, errorMessage } from '../../../core/protocol/contract';
+import { t } from '../../../core/protocol/i18n';
+import type { TabId } from '../../../core/protocol/workbench';
+import { showToast } from '../../../ui/Toast';
+import {
+  browserContract,
+  type BrowserState,
+  type BrowserAction,
+  type BrowserPreferences,
+} from '../contract';
+
+const bridge = typeof window === 'undefined' ? undefined : window.nisyro?.bridge;
+export const client = createClient(browserContract, bridge);
+export interface BrowserHost {
+  open: (action: BrowserAction) => void;
+  present: (scope: string, id: string, aside: boolean) => void;
+  focus: (id: string) => void;
+  close: (id: string) => void;
+}
+type State = {
+  pages: Record<string, BrowserState>;
+  preferences?: BrowserPreferences;
+  host?: BrowserHost;
+};
+export const useBrowser = create<State>(() => ({ pages: {} }));
+export function failure(error: unknown) {
+  showToast({ variant: 'error', title: t('browser.failure'), description: errorMessage(error) });
+}
+export function act(action: BrowserAction, scope?: string) {
+  if (!scope) {
+    useBrowser.getState().host?.open(action);
+    return;
+  }
+  void client.action({ scope, action }).catch(failure);
+}
+export function shortcut(listener: (input: { id: string; key: string }) => void) {
+  return subscribe(browserContract, bridge, 'shortcut', listener);
+}
+function changed(state: BrowserState) {
+  const { pages, host } = useBrowser.getState();
+  const next = { ...pages };
+  const removed = Object.keys(pages).filter(
+    (id) => pages[id]?.scope === state.scope && !state.tabs.some((tab) => tab.id === id),
+  );
+  for (const id of removed) delete next[id];
+  for (const tab of state.tabs) next[tab.id] = state;
+  useBrowser.setState({ pages: next });
+  for (const id of removed) host?.close(id);
+}
+export async function connectBrowser(host: BrowserHost) {
+  if (!bridge) return;
+  useBrowser.setState({ host });
+  subscribe(browserContract, bridge, 'link', (address) => host.open({ type: 'open', address }));
+  subscribe(browserContract, bridge, 'present', ({ scope, id, aside }) =>
+    host.present(scope, id, aside),
+  );
+  subscribe(browserContract, bridge, 'focused', (id) => host.focus(id));
+  subscribe(browserContract, bridge, 'changed', changed);
+  subscribe(browserContract, bridge, 'preferences', (preferences) =>
+    useBrowser.setState({ preferences }),
+  );
+  try {
+    const [preferences, list] = await Promise.all([client.preferences(), client.list()]);
+    useBrowser.setState({ preferences });
+    list.forEach(changed);
+  } catch (error) {
+    failure(error);
+  }
+}
+export function opensInBrowser(url: string) {
+  return /^https?:\/\//i.test(url) && useBrowser.getState().preferences?.internal === true;
+}
+export function browserPage(tab: TabId) {
+  return useBrowser.getState().pages[tab.slice('browser:'.length)];
+}
+export function browserTitle(tab: TabId) {
+  const id = tab.slice('browser:'.length);
+  return browserPage(tab)?.tabs.find((item) => item.id === id)?.title || t('browser.new');
+}
+export function closeBrowserTab(tab: TabId) {
+  const state = browserPage(tab);
+  if (state) act({ type: 'close', id: tab.slice('browser:'.length) }, state.scope);
+}
+export function duplicateBrowser(tab: TabId) {
+  const state = browserPage(tab);
+  const item = state?.tabs.find((item) => item.id === tab.slice('browser:'.length));
+  if (state && item) act({ type: 'duplicate', id: item.id }, state.scope);
+}

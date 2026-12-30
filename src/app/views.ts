@@ -8,6 +8,7 @@ import type {
   PageDrawer,
   ViewDefinition,
 } from './module';
+import { browserView } from '../modules/browser/view';
 import { chatNotices } from '../modules/chat/view';
 import { connectorsView } from '../modules/connectors/view';
 import { deployView } from '../modules/deploy/view';
@@ -23,7 +24,12 @@ export const noticeKinds: Record<string, NoticeKind> = Object.assign(
   ...moduleViews.map((view) => view.notices),
 );
 
-export const views: ViewDefinition[] = [...moduleViews, notificationsView(noticeKinds), updateView];
+export const views: ViewDefinition[] = [
+  ...moduleViews,
+  browserView,
+  notificationsView(noticeKinds),
+  updateView,
+];
 
 interface AnyPage {
   component: ComponentType<{ target: NavTarget; navigate: Navigate; drawer: PageDrawer | null }>;

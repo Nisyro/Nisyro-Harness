@@ -1,7 +1,9 @@
+import { browserAction } from '../../../modules/browser/view';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import sidebarLens from './sidebar-lens.svg';
 import {
+  GlobeAltIcon,
   Bars3Icon as Menu,
   BellIcon as Bell,
   ChevronLeftIcon as ChevronLeft,
@@ -437,6 +439,15 @@ export function AppShell({
                 <Search />
               </IconButton>
             )}
+            <IconButton
+              data-browser-open=""
+              className="desktop-no-drag"
+              title={t('browser.new')}
+              aria-label={t('browser.new')}
+              onClick={() => browserAction({ type: 'open' })}
+            >
+              <GlobeAltIcon />
+            </IconButton>
             <WindowControls />
           </div>
         </header>

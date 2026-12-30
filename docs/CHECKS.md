@@ -14,6 +14,7 @@
 | 模块出口、依赖方向和环                                            | [Oxlint](../.oxlintrc.json) 和 `pnpm check:deps`                                                     |
 | 设计 token、数据库表归属、内嵌网页                                | `pnpm lint`                                                                                          |
 | 本地 Markdown 链接、目标锚点、AGENTS.md 源码目录树                | [文档检查](../scripts/check/check-docs.ts) 和 `pnpm check:docs`                                      |
+| 浏览器标签页、页面交互、会话隔离、本地 HTML 与浏览器偏好          | 构建桌面端后执行 `pnpm smoke:browser` 和 `pnpm smoke:workspace`                                      |
 | 外部文档链接                                                      | 手动运行 [External documentation links](../.github/workflows/documentation-links.yml)                |
 | 单测覆盖率与基线变动                                              | `pnpm test:coverage` 和 [CI 基线检查](../scripts/check/verify-baseline-changes.ts)                   |
 | 模型可见的系统提示词、工具 schema 和命令帮助                      | [计划模式会话快照](../test/core/agent/model-visible.test.ts)                                         |

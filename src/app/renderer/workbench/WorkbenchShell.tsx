@@ -27,7 +27,6 @@ import {
   type DocumentHost,
 } from '../../../modules/document/view';
 import {
-  documentClient,
   documentTabId,
   parseDocumentTabId,
   readDocument,
@@ -161,7 +160,6 @@ export const documentHost: DocumentHost = {
     useDocumentDrafts.getState().edit(key, value, undoRedo);
   },
   save: (key) => useDocumentDrafts.getState().save(key),
-  readHtmlAsset: (documentId, path) => documentClient.readHtmlAsset({ documentId, path }),
   loadDocument: async (tabKey: TabId): Promise<LoadedDocument> => {
     const target = parseDocumentTabId(tabKey);
     if (!target) throw new Error(t('shell.invalid_document_tab'));
@@ -175,9 +173,6 @@ export const documentHost: DocumentHost = {
         ? { type: 'workspace', id: entry.id }
         : undefined;
     return { content, officeRef, watchesDisk };
-  },
-  openLink: (url) => {
-    window.open(url, '_blank', 'noopener,noreferrer');
   },
   navigate: (target) => useNavigationStore.getState().navigate(target),
   quoteToChat: appendChatComment,

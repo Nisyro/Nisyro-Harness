@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain, net } from 'electron';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { z } from 'zod';
 import {
   mkdtempSync,
   readFileSync,
@@ -27,6 +29,8 @@ import {
   workspaceModule,
 } from '../../src/modules/workspace';
 import { registerModuleIpc } from '../../src/app/main/ipc';
+import { browserModule } from '../../src/modules/browser';
+import { executeDomainCommand } from '../../src/core/capabilities/command-dispatch';
 import { chatModule } from '../../src/modules/chat';
 import { notificationsModule } from '../../src/modules/notifications';
 import { documentModule } from '../../src/modules/document';
@@ -38,6 +42,7 @@ import { updateModule } from '../../src/modules/update';
 import { registerAgentIpc } from '../../src/app/main/agent-ipc';
 
 const profile = mkdtempSync(join(tmpdir(), 'nisyro-workspace-test-'));
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.setPath('userData', profile);
 registerPreviewScheme();
 const pdf = new TextEncoder().encode('%PDF-1.4\nfixture');
@@ -230,11 +235,42 @@ app
     registerAgentIpc();
     documentModule.register?.();
     workspaceModule.register?.();
+    browserModule.register?.();
+    const session = randomUUID();
+    const runBrowser = (name: string, input: object = {}) =>
+      executeDomainCommand(name, input, undefined, session);
+    await browserModule.ipc!.call('action', {
+      scope: session,
+      action: {
+        type: 'preview',
+        source: {
+          documentId: path,
+          title: 'test.html',
+          text: '<h1>Browser test</h1><table><tr><td>One</td><td>Two</td></tr></table>',
+        },
+      },
+    });
+    await runBrowser('browser_wait', { text: 'Browser test' });
+    assert.match(JSON.stringify(await runBrowser('browser_inspect')), /Browser test/);
+    assert.match(
+      JSON.stringify(await runBrowser('browser_rows', { selector: 'tr' })),
+      /"cells":\["One","Two"\]/,
+    );
+    const pages = await runBrowser('browser_tabs');
+    assert.match(JSON.stringify(pages), /test.html/);
+    assert.doesNotMatch(
+      JSON.stringify(await executeDomainCommand('browser_tabs', {}, undefined, randomUUID())),
+      /test.html/,
+    );
+    await browserModule.ipc!.call('action', { scope: session, action: { type: 'pause' } });
+    await assert.rejects(runBrowser('browser_text'), /paused/);
+    await browserModule.ipc!.call('clear', undefined);
     ipcMain.handle('window:get-state', () => ({ maximized: false }));
     ipcMain.on('window:locale', (event) => {
       event.returnValue = savedLocale();
     });
     registerModuleIpc([
+      browserModule,
       chatModule,
       workspaceModule,
       remotesModule,
@@ -266,6 +302,80 @@ app
     });
     const invoke = (body: string) =>
       win.webContents.executeJavaScript(`(async () => { ${body} })()`);
+    win.show();
+    const site = createServer((request, response) => {
+      response.writeHead(200, {
+        'Content-Type': 'text/html',
+        'Set-Cookie': 'visiting=1; SameSite=Lax',
+      });
+      response.end(`<title>Agent test</title><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
+        <input aria-label="Name"><select><option>one</option><option>two</option></select>
+        <button onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>`);
+    });
+    await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = site.address();
+      assert(address && typeof address === 'object');
+      const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      const opened = z.object({ tabId: z.uuid() }).parse(await runBrowser('browser_open', { url }));
+      await runBrowser('browser_wait', { text: 'first visit' });
+      await assert.rejects(runBrowser('browser_screenshot', opened), /hidden/);
+      await assert.rejects(runBrowser('browser_scroll', opened), /hidden/);
+      await browserModule.ipc!.call('placement', {
+        id: opened.tabId,
+        lease: randomUUID(),
+        bounds: { x: 0, y: 0, width: 720, height: 500 },
+      });
+      assert.match(
+        JSON.stringify(await runBrowser('browser_screenshot')),
+        /data:image\/jpeg;base64/,
+      );
+      const result = z
+        .object({
+          untrusted: z.object({
+            elements: z.array(z.object({ ref: z.string(), name: z.string() })),
+          }),
+        })
+        .parse(await runBrowser('browser_inspect'));
+      const stamp = z
+        .object({ visible: z.literal(true), revision: z.number(), tabId: z.uuid() })
+        .parse(await runBrowser('browser_inspect'));
+      assert.equal(stamp.tabId, opened.tabId);
+      await assert.rejects(
+        runBrowser('browser_act', {
+          action: 'click',
+          selector: 'button',
+          tabId: stamp.tabId,
+          revision: stamp.revision + 1,
+        }),
+        /revision changed/,
+      );
+      const field = result.untrusted.elements.find((item) => item.name === 'Name');
+      assert(field);
+      await runBrowser('browser_act', {
+        action: 'fill',
+        ref: field.ref,
+        text: 'example',
+        tabId: stamp.tabId,
+        revision: stamp.revision,
+      });
+      await runBrowser('browser_act', { action: 'select', selector: 'select', value: 'two' });
+      await runBrowser('browser_act', { action: 'click', selector: 'button' });
+      await runBrowser('browser_wait', { text: 'example-two' });
+      const diagnostics = JSON.stringify(await runBrowser('browser_diagnostics'));
+      assert.match(diagnostics, /GET 200 mainFrame/);
+      assert.doesNotMatch(diagnostics, /private=omit|visiting=1/);
+      await runBrowser('browser_open', { url });
+      await runBrowser('browser_wait', { text: 'returning' });
+      const otherSession = randomUUID();
+      await executeDomainCommand('browser_open', { url }, undefined, otherSession);
+      await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);
+      await assert.rejects(executeDomainCommand('browser_text', opened, undefined, otherSession));
+    } finally {
+      await browserModule.ipc!.call('clear', undefined);
+      site.close();
+      win.hide();
+    }
     const rendererRange = await invoke(`
       const response = await fetch(${JSON.stringify(largePdf.previewUrl)}, { headers: { Range: 'bytes=0-4' } });
       return { status: response.status, range: response.headers.get('content-range'), text: await response.text() };

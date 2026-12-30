@@ -3,11 +3,15 @@ import {
   BrowserWindow,
   clipboard,
   Menu,
+  type ContextMenuParams,
   type MenuItemConstructorOptions,
   type WebContents,
 } from 'electron';
 
-export function attachContextMenu(webContents: WebContents): void {
+export function attachContextMenu(
+  webContents: WebContents,
+  extra?: (params: ContextMenuParams) => MenuItemConstructorOptions[],
+): void {
   webContents.on('context-menu', (_event, params) => {
     const items: MenuItemConstructorOptions[] = [];
     if (params.isEditable) {
@@ -21,7 +25,7 @@ export function attachContextMenu(webContents: WebContents): void {
     if (params.isEditable && params.editFlags.canPaste)
       items.push({ role: 'paste', label: i18nT('workspace.paste') });
     if (params.linkURL) {
-      items.push({ type: 'separator' });
+      if (items.length) items.push({ type: 'separator' });
       items.push({
         label: i18nT('workspace.copy_link_address'),
         click: () =>
@@ -32,6 +36,11 @@ export function attachContextMenu(webContents: WebContents): void {
     }
     if (params.selectionText || params.isEditable)
       items.push({ role: 'selectAll', label: i18nT('workspace.select_all') });
+    const additional = extra?.(params);
+    if (additional?.length) {
+      if (items.length) items.push({ type: 'separator' });
+      items.push(...additional);
+    }
     if (!items.length) return;
     Menu.buildFromTemplate(items).popup({
       window: BrowserWindow.fromWebContents(webContents) ?? undefined,
