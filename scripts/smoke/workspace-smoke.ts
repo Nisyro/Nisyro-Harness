@@ -535,6 +535,13 @@ app
         </script>`);
         return;
       }
+      if (request.url === '/draft-frame') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          `<!doctype html><main><iframe srcdoc="<textarea>Original</textarea>"></iframe><button>Revert</button><output>Idle</output></main><script>document.querySelector('button').onclick=()=>{const field=document.querySelector('iframe').contentDocument.querySelector('textarea');field.value='Private frame draft';field.dispatchEvent(new Event('input',{bubbles:true}));field.value=field.defaultValue;document.querySelector('iframe').hidden=true;document.querySelector('output').textContent='Reverted'}</script>`,
+        );
+        return;
+      }
       if (request.url === '/frame-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
@@ -567,6 +574,67 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const scope = randomUUID();
+        const perform = (name: string, input: object = {}) =>
+          executeDomainCommand(name, input, undefined, scope);
+        const open = async (path: string) => {
+          const binding = z
+            .object({ tabId: z.uuid(), revision: z.number() })
+            .parse(
+              await perform('browser_open', { url: new URL(path, url).href, temporary: true }),
+            );
+          await perform('browser_wait', {
+            tabId: binding.tabId,
+            selector: 'iframe',
+            stableMs: 120,
+          });
+          return binding;
+        };
+        const release = (...sources: object[]) => perform('browser_release_tabs', { sources });
+        const snapshot = async () =>
+          z
+            .object({
+              active: z.uuid(),
+              tabs: z.array(z.object({ tabId: z.uuid(), temporary: z.boolean() })),
+            })
+            .parse(await perform('browser_tabs'));
+        try {
+          const clean = await open('/draft-frame');
+          const edited = await open('/draft-frame');
+          await browserModule.ipc!.call('placement', {
+            id: edited.tabId,
+            lease: randomUUID(),
+            bounds: { x: 0, y: 0, width: 720, height: 500 },
+          });
+          await perform('browser_act', { ...edited, action: 'click', selector: 'button' });
+          await perform('browser_wait', {
+            tabId: edited.tabId,
+            selector: 'output',
+            text: 'Reverted',
+          });
+          await assert.rejects(release(clean, edited), /Edits detected/);
+          assert.deepEqual(await snapshot(), {
+            active: edited.tabId,
+            tabs: [
+              { tabId: clean.tabId, temporary: true },
+              { tabId: edited.tabId, temporary: false },
+            ],
+          });
+          const external = await open('/frame-test');
+          const before = await snapshot();
+          await assert.rejects(release(clean, external), /Could not verify draft state/);
+          assert.deepEqual(await snapshot(), before);
+          assert.doesNotMatch(
+            JSON.stringify(await perform('browser_tabs')),
+            /Private frame draft|hidden-frame-value/,
+          );
+          await release(clean);
+          assert.equal((await snapshot()).tabs.length, 2);
+        } finally {
+          await browserModule.ipc!.call('action', { scope, action: { type: 'closeAll' } });
+        }
+      }
       {
         const start = z
           .object({ tabId: z.uuid() })

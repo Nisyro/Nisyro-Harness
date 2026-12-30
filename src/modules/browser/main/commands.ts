@@ -1475,7 +1475,7 @@ export const browserDomain = {
     ),
     browser_release_tabs: command(
       'write',
-      'Close only temporary research tabs explicitly created with browser_open temporary:true. Supply sources [{tabId,revision}] from browser_tabs. All must be distinct, ready and unchanged with no dialog or pending write. Keep user pages, results and drafts. Detected page edits retain the affected tabs. One ineligible tab prevents cleanup of the entire group.',
+      'Close only temporary research tabs created with browser_open temporary:true or browser_open_links. Unverified embedded documents prevent cleanup. Supply sources [{tabId,revision}] from browser_tabs. All must be distinct, ready and unchanged with no dialog or pending write. Keep user pages, results and drafts. Detected page edits retain the affected tabs. One ineligible tab prevents cleanup of the entire group.',
       releaseTabs,
       async ({ sources }, ctx) => {
         const validate = ({ tabId, revision }: z.output<typeof releaseTabs>['sources'][number]) => {
@@ -1490,8 +1490,13 @@ export const browserDomain = {
           return tab;
         };
         const candidates = sources.map(validate);
+        const frames = (tab: Tab) =>
+          tab.contents.mainFrame.framesInSubtree.map((frame) => frame.frameTreeNodeId);
+        const trees = candidates.map(frames);
         const checks = await Promise.all(
-          candidates.map((tab) => page(tab, { action: 'draftStatus' }).catch(() => null)),
+          candidates.map((tab, index) =>
+            page(tab, { action: 'draftStatus', documents: trees[index]!.length }).catch(() => null),
+          ),
         );
         ctx.check();
         const approved = sources.map((source) => validate(source).id);
@@ -1501,7 +1506,13 @@ export const browserDomain = {
           throw new Error(
             'Edits detected. The affected tabs were retained. No tabs closed. Review browser_tabs.',
           );
-        if (checks.some((status) => status !== 'clean'))
+        if (
+          checks.some(
+            (status, index) =>
+              status !== 'clean' ||
+              frames(candidates[index]!).join(',') !== trees[index]!.join(','),
+          )
+        )
           throw new Error(
             'Could not verify draft state. No tabs closed. Inspect the affected pages.',
           );

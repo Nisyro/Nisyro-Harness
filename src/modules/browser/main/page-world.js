@@ -726,43 +726,78 @@ export default function pageAction(input, nonce) {
   }
   if (input.action === 'probe') return input.tests.map((test) => evaluate(test, true));
   if (input.action === 'wait') return evaluate(input, false);
-  if (input.action === 'watchDraft') {
-    if (!state.draftWatch) {
-      state.draftWatch = true;
-      const mark = () => {
-        state.edited = true;
-      };
-      for (const event of ['input', 'change', 'compositionstart', 'paste', 'cut', 'drop'])
-        document.addEventListener(event, mark, { capture: true, once: true });
-    }
-    return true;
-  }
-  if (input.action === 'draftStatus') {
-    if (!state.draftWatch) return 'unknown';
-    if (state.edited) return 'edited';
+  if (input.action === 'watchDraft' || input.action === 'draftStatus') {
+    const install = input.action === 'watchDraft';
+    if (!install && state.edited) return 'edited';
+    const watched = (state.draftRoots ??= new WeakSet());
+    const mark = () => {
+      state.edited = true;
+    };
+    const scan = (root) => {
+      const queue = [root];
+      let documents = 0;
+      let visited = 0;
+      let incomplete = false;
+      for (const current of queue) {
+        if (current.nodeType === 9) documents++;
+        if (!watched.has(current)) {
+          if (!install) incomplete = true;
+          else {
+            watched.add(current);
+            for (const event of ['input', 'change', 'compositionstart', 'paste', 'cut', 'drop'])
+              current.addEventListener(event, mark, { capture: true, once: true });
+            current.addEventListener(
+              'load',
+              (event) => {
+                const frame = event.target;
+                if (
+                  (frame?.localName === 'iframe' || frame?.localName === 'frame') &&
+                  frame.contentDocument
+                )
+                  scan(frame.contentDocument);
+              },
+              true,
+            );
+          }
+        }
+        for (const node of current.querySelectorAll('*')) {
+          if (++visited > 50000) return null;
+          if (node.shadowRoot) queue.push(node.shadowRoot);
+          if (node.localName === 'iframe' || node.localName === 'frame') {
+            if (node.contentDocument) queue.push(node.contentDocument);
+            else incomplete = true;
+          }
+        }
+      }
+      return { queue, documents, incomplete };
+    };
+    const coverage = scan(document);
+    if (install) return true;
+    if (!coverage) return 'unknown';
     let visited = 0;
-    for (const field of query('input,textarea,select')) {
-      if (++visited > 2000) return 'unknown';
-      if (field.localName === 'select') {
-        const options = Array.from(field.options);
-        if (options.length > 2000) return 'unknown';
-        const implicit =
-          !field.multiple && field.size <= 1 && !options.some((option) => option.defaultSelected)
-            ? options.find((option) => !option.matches(':disabled'))
-            : undefined;
-        if (
-          options.some(
-            (option) => option.selected !== (option.defaultSelected || option === implicit),
+    for (const root of coverage.queue)
+      for (const field of root.querySelectorAll('input,textarea,select')) {
+        if (++visited > 2000) return 'unknown';
+        if (field.localName === 'select') {
+          const options = Array.from(field.options);
+          if (options.length > 2000) return 'unknown';
+          const implicit =
+            !field.multiple && field.size <= 1 && !options.some((option) => option.defaultSelected)
+              ? options.find((option) => !option.matches(':disabled'))
+              : undefined;
+          if (
+            options.some(
+              (option) => option.selected !== (option.defaultSelected || option === implicit),
+            )
           )
-        )
-          return 'edited';
-      } else if (field.type === 'checkbox' || field.type === 'radio') {
-        if (field.checked !== field.defaultChecked) return 'edited';
-      } else if (field.type === 'file') {
-        if (field.files?.length) return 'edited';
-      } else if (field.type !== 'hidden' && field.value !== field.defaultValue) return 'edited';
-    }
-    return 'clean';
+            return 'edited';
+        } else if (field.type === 'checkbox' || field.type === 'radio') {
+          if (field.checked !== field.defaultChecked) return 'edited';
+        } else if (field.type === 'file') {
+          if (field.files?.length) return 'edited';
+        } else if (field.type !== 'hidden' && field.value !== field.defaultValue) return 'edited';
+      }
+    return coverage.incomplete || coverage.documents !== input.documents ? 'unknown' : 'clean';
   }
   if (input.action === 'find') {
     const root = input.ref || input.selector ? target() : document.body;
