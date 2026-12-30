@@ -41,6 +41,7 @@ export const allowed = [
   'browser_scroll',
   'browser_scroll_context',
   'browser_probe',
+  'browser_outcome',
   'browser_changes',
   'browser_program_status',
 ];

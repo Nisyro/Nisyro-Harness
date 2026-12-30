@@ -359,10 +359,12 @@ app
       }
       if (request.url === '/program-proof') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
-        response.end(`<!doctype html><button id="save">Save draft</button><button id="blocked">Blocked</button><button id="next">Next</button><button id="hover">Hover</button><output>Waiting</output><span>0</span><script>
+        response.end(`<!doctype html><button id="save">Save draft</button><button id="invalid">Submit invalid</button><button id="manual">Manual</button><button id="blocked">Blocked</button><button id="next">Next</button><button id="hover">Hover</button><output>Waiting</output><span>0</span><script>
         const out=document.querySelector('output');const hits=document.querySelector('span');
         const count=()=>hits.textContent=String(Number(hits.textContent)+1);
         document.querySelector('#save').onclick=async()=>{count();await fetch('/draft-confirm?private=omit',{method:'POST'});setTimeout(()=>out.textContent='Draft saved',170)};
+        document.querySelector('#invalid').onclick=()=>{count();out.textContent='Draft saved';setTimeout(()=>out.textContent='Invalid address',70)};
+        document.querySelector('#manual').onclick=()=>{count();out.textContent='Review required'};
         document.querySelector('#blocked').onclick=()=>{count();out.textContent='Pending'};
         document.querySelector('#next').onclick=()=>out.textContent='Continued';
         const hover=document.querySelector('#hover');hover.onmouseenter=()=>out.textContent='Preexisting';hover.onclick=count;
@@ -666,11 +668,20 @@ app
             stableMs: 160,
           },
         };
+        const stopOn = [
+          { label: 'invalid', condition: { selector: 'output', text: 'Invalid address' } },
+          { label: 'manual', condition: { selector: 'output', text: 'Review required' } },
+        ];
+        const outcomes = [{ label: 'accepted', condition: save.verify.condition }, ...stopOn];
         const programId = randomUUID();
         const success = await runBrowser('browser_program', {
           ...stamp,
           programId,
-          steps: [save, { action: 'read', target: { selector: 'output' } }],
+          steps: [
+            { ...save, verify: { ...save.verify, stopOn } },
+            { action: 'outcome', outcomes, expect: 'accepted' },
+            { action: 'read', target: { selector: 'output' } },
+          ],
         });
         assert.match(JSON.stringify(success), /"complete":true/);
         assert.match(JSON.stringify(success), /Draft saved/);
@@ -781,6 +792,78 @@ app
           verify: { condition: { selector: 'output', text: 'Continued' } },
         });
         z.object({ verified: z.literal(true) }).parse(next);
+        const outcome = async (items: unknown, timeout = 2000) =>
+          runBrowser('browser_outcome', { ...stamp, outcomes: items, timeout, stableMs: 100 });
+        z.object({ outcome: z.object({ status: z.literal('timeout') }) }).parse(
+          await outcome(outcomes, 300),
+        );
+        const manual = {
+          action: 'click',
+          selector: '#manual',
+          ...stamp,
+          verify: { ...save.verify, stopOn },
+        };
+        const handoff = await runBrowser('browser_act', manual);
+        z.object({
+          verified: z.literal(false),
+          outcome: z.object({ status: z.literal('matched'), label: z.literal('manual') }),
+          uncertainWrite: z.object({ action: z.literal('click') }),
+        }).parse(handoff);
+        const conflict = await outcome([
+          ...outcomes,
+          { label: 'review', condition: { selector: 'output', text: 'Review' } },
+        ]);
+        z.object({
+          outcome: z.object({ status: z.literal('ambiguous'), label: z.never().optional() }),
+        }).parse(conflict);
+        assert.doesNotMatch(JSON.stringify(conflict), /Review required|signature/);
+        await assert.rejects(runBrowser('browser_act', manual), /UNVERIFIED_WRITE_RETRY/);
+        await runBrowser('browser_inspect', stamp);
+        await assert.rejects(runBrowser('browser_act', manual), /already holds/);
+        const gate = await runBrowser('browser_program', {
+          ...stamp,
+          steps: [
+            { action: 'outcome', outcomes, expect: 'accepted' },
+            { action: 'click', target: { selector: '#save' } },
+          ],
+        });
+        z.object({
+          ok: z.literal(false),
+          resumeFrom: z.literal(0),
+          outcome: z.object({ label: z.literal('manual') }),
+        }).parse(gate);
+        await runBrowser('browser_act', { ...stamp, action: 'click', selector: '#next' });
+        const rejectedPlan = {
+          ...stamp,
+          programId: randomUUID(),
+          steps: [
+            {
+              action: 'click',
+              target: { selector: '#invalid' },
+              verify: { condition: save.verify.condition, stableMs: 240, stopOn },
+            },
+            { action: 'click', target: { selector: '#save' } },
+          ],
+        };
+        const rejected = await runBrowser('browser_program', rejectedPlan);
+        z.object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(0),
+          outcome: z.object({ status: z.literal('matched'), label: z.literal('invalid') }),
+          writes: z.tuple([z.object({ status: z.literal('verify') })]),
+        }).parse(rejected);
+        await assert.rejects(
+          runBrowser('browser_program', { ...rejectedPlan, resumeFrom: 0 }),
+          /uncertain|UNVERIFIED_WRITE_RETRY/,
+        );
+        z.object({ outcome: z.object({ label: z.literal('invalid') }) }).parse(
+          await outcome(outcomes),
+        );
+        await runBrowser('browser_wait', { ...opened, selector: 'span', text: '6' });
+        await assert.rejects(
+          runBrowser('browser_outcome', { ...stamp, revision: stamp.revision + 1, outcomes }),
+          /revision changed/,
+        );
         await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
       {

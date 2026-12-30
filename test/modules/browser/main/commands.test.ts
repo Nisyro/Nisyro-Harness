@@ -199,3 +199,35 @@ it('bounds grouped program reads and requires an explicit selection target', () 
   expect(valid({ action: 'probe', tests: Array(21).fill({ selector: 'button' }) })).toBe(false);
   expect(valid({ action: 'probe', tests: [{ selector: 'button' }] })).toBe(true);
 });
+
+it('requires distinct bounded outcomes and an explicit matching program expectation', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 1 };
+  const one = { label: 'ready', condition: { selector: 'output', text: 'Ready' } };
+  const two = { label: 'review', condition: { selector: 'aside' } };
+  const outcomes = [one, two];
+  const valid = (items: unknown) =>
+    tools.browser_outcome.schema.safeParse({ outcomes: items }).success;
+  expect(tools.browser_outcome.effect).toBe('read');
+  expect(valid(outcomes)).toBe(true);
+  expect(valid([one])).toBe(false);
+  expect(valid([one, one])).toBe(false);
+  expect(valid([one, { label: 'other', condition: {} }])).toBe(false);
+  expect(valid(Array.from({ length: 9 }, (_, i) => ({ ...one, label: 'state' + i })))).toBe(false);
+  const gate = (expected: string) =>
+    tools.browser_program.schema.safeParse({
+      ...scope,
+      steps: [{ action: 'outcome', outcomes, expect: expected }],
+    }).success;
+  expect(gate('ready')).toBe(true);
+  expect(gate('missing')).toBe(false);
+  const proof = (stopOn: unknown) =>
+    tools.browser_act.schema.safeParse({
+      ...scope,
+      action: 'click',
+      selector: 'button',
+      verify: { condition: one.condition, stopOn },
+    }).success;
+  expect(proof([two])).toBe(true);
+  expect(proof([{ ...two, label: 'success' }])).toBe(false);
+  expect(proof([two, two])).toBe(false);
+});
