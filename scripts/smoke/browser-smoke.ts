@@ -351,6 +351,10 @@ async function run(window: BrowserWindow) {
     'agent page beside chat',
   );
   assert.equal((await state()).tabs.length, 2);
+  assert.equal(
+    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
+    'Agent draft',
+  );
   await capture('browser-agent');
   const beforeProgress = await state();
   const targetTab = beforeProgress.active;

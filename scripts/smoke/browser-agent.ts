@@ -7,6 +7,31 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
   const model = 'browser-smoke';
   let calls = 0;
   let receivedPage = false;
+  let completed = false;
+  let lastResult = '';
+  const id = crypto.randomUUID();
+  const plan = JSON.stringify({
+    programId: id,
+    steps: [
+      {
+        action: 'fill',
+        target: { role: 'textbox', name: 'Topic' },
+        text: 'Agent draft',
+        append: true,
+      },
+      { action: 'click', target: { role: 'button', name: 'Save' } },
+      { action: 'wait', condition: { selector: 'output', text: 'Agent draft' } },
+      { action: 'read', target: { selector: 'output' } },
+    ],
+  });
+  const call = `const call = async(command,input={})=>{const result=await tools.nisyro({command,input});if(result.isError)throw new Error(JSON.stringify(result.error));return result.data};`;
+  const setup = `${call} const {active,tabs}=await call('browser_tabs');const {revision}=tabs.find(t=>t.tabId===active);const plan={...${plan},tabId:active,revision};`;
+  const turns = [
+    `${call} const help=await call('help',{domain:'browser',view:'summary'});const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');return {opened,form,help}`,
+    setup + `return await call('browser_program',{...plan,stepBudget:1})`,
+    setup +
+      `const {programs:[checkpoint]}=await call('browser_program_status',{programId:plan.programId}); if(checkpoint.status!=='checkpoint'||checkpoint.nextStep!==1) return checkpoint;return await call('browser_program',{...plan,resumeFrom:checkpoint.nextStep})`,
+  ];
   const provider = createServer((request, response) => {
     if (request.url !== '/v1/chat/completions') {
       response.writeHead(404);
@@ -26,7 +51,17 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
         .parse(JSON.parse(body));
       const usesTools = input.tools?.some((tool) => tool.function.name === 'run_code');
       const result = input.messages.findLast((message) => message.role === 'tool');
-      const issue = usesTools && !result && calls === 0;
+      if (result) lastResult = JSON.stringify(result.content);
+      const issue = usesTools && calls < turns.length;
+      const code = turns[calls];
+      if (
+        result &&
+        calls === turns.length &&
+        lastResult.includes('Agent draft') &&
+        lastResult.includes(id) &&
+        lastResult.includes('complete')
+      )
+        completed = true;
       if (usesTools) calls++;
       if (
         result &&
@@ -37,6 +72,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'Topic',
           'browser_program',
           'browser_frames',
+          'browser_program_status',
+          'browser_answer_dialog',
           'browser_history',
           'browser_dialogs',
           'browser_upload',
@@ -61,12 +98,12 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
             tool_calls: [
               {
                 index: 0,
-                id: 'call_browser',
+                id: 'call_browser_' + calls,
                 type: 'function',
                 function: {
                   name: 'run_code',
                   arguments: JSON.stringify({
-                    code: `const call = (command,input={})=>tools.nisyro({command,input}); const help=await call('help',{domain:'browser',view:'summary'});const opened=await call('browser_open',{url:${JSON.stringify(url)},observe:{kind:'inspect',wait:{text:'Project notes'}}});const form=await call('browser_form');return {opened,form,help}`,
+                    code,
                   }),
                 },
               },
@@ -74,7 +111,8 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           },
           null,
         );
-      } else event({ content: receivedPage ? 'Verified page content' : 'Fixture' }, null);
+      } else
+        event({ content: receivedPage && completed ? 'Verified page content' : 'Fixture' }, null);
       event({}, issue ? 'tool_calls' : 'stop');
       response.end('data: [DONE]\n\n');
     });
@@ -95,19 +133,47 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
     );
     const ask = {
       sessionId,
-      text: 'Open and inspect ' + url + ' using the nisyro tool.',
+      text: 'Open and inspect ' + url + ' and save Agent draft as the topic using the nisyro tool.',
       attachments: [],
       comments: [],
       context: [],
     };
-    const chat = await window.webContents.executeJavaScript(
+    const request = window.webContents.executeJavaScript(
       `window.nisyro.bridge.invoke('agent:ask',${JSON.stringify(ask)})`,
     );
+    const approve = async (marker: string) => {
+      const end = Date.now() + 9000;
+      let last = '';
+      while (Date.now() < end) {
+        const approval = await window.webContents.executeJavaScript(`(() => {
+          const section=document.querySelector('section[aria-label="权限审批"]');
+          if(!section) return null;
+          const button=[...section.querySelectorAll('button')].find(b=>b.textContent.includes('允许本次'));
+          if(!button || button.disabled || !section.innerText.includes('browser_program') || !section.innerText.includes(${JSON.stringify(id)}) || !section.innerText.includes(${JSON.stringify(marker)}))return section.innerText;
+          button.click();return true;
+        })()`);
+        if (approval === true) return;
+        if (approval) last = approval;
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      throw new Error(
+        JSON.stringify({
+          last,
+          calls,
+          lastResult: lastResult.slice(0, 450),
+          page: await window.webContents.executeJavaScript('document.body.innerText.slice(-550)'),
+        }),
+      );
+    };
+    await approve('stepBudget');
+    await approve('resumeFrom');
+    const chat = await request;
     const reply = chat.messages.at(-1);
     assert.ok(
       receivedPage,
       JSON.stringify({ calls, content: reply.content, tools: reply.toolResults }).slice(0, 700),
     );
+    assert.ok(completed, lastResult.slice(0, 1000));
     assert.match(reply.content, /Verified page content/);
   } finally {
     provider.close();
