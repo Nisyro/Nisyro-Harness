@@ -1,3 +1,4 @@
+import { rangeEdit, key, sendKey } from './typing';
 import { collection, collectRows } from './collection';
 import { pagination as pagePlan, paginate } from './pagination';
 import { datasetQuery, rowQuery } from './row-query';
@@ -46,6 +47,7 @@ export const frameRead = z.discriminatedUnion('action', [
   z.strictObject({ ...frameScope, action: z.literal('list') }),
   z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
   z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
+  z.strictObject({ ...scope, action: z.literal('selection'), ref }),
   z.strictObject({
     ...scope,
     action: z.literal('wait'),
@@ -92,6 +94,8 @@ export const frameRead = z.discriminatedUnion('action', [
 ]);
 export const frameAct = z.discriminatedUnion('action', [
   z.strictObject({ ...scope, ref, action: z.enum(['click', 'hover']) }),
+  z.strictObject({ ...scope, ref, action: z.literal('press'), key, shift: z.boolean().optional() }),
+  z.strictObject({ ...scope, ref, ...rangeEdit }),
   z.strictObject({
     ...scope,
     ref,
@@ -112,7 +116,12 @@ type Input =
     });
 type Child = { frame: z.output<typeof descriptor>; session?: string };
 const worldName = 'nisyro-frame-inspection';
-export async function visitFrame(tab: Tab, input: Input, check: () => void) {
+export async function visitFrame(
+  tab: Tab,
+  input: Input,
+  check: () => void,
+  dispatched?: () => void,
+) {
   check();
   if (tab.source) throw new Error('Frame commands require a web tab.');
   const debug = tab.contents.debugger;
@@ -340,6 +349,12 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
         throw new Error('Frame is offscreen or obscured. Inspect the containing page.');
       check();
     };
+    if (input.action === 'selection') {
+      await verifyDocument();
+      const untrusted = await evaluate({ action: 'selection', ref: input.ref, documentOnly: true });
+      await verifyDocument();
+      return { ...info, untrusted };
+    }
     if (input.action === 'wait') {
       const deadline = Date.now() + input.timeout;
       do {
@@ -421,49 +436,67 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
     ) {
       const first = await bounds(undefined, !confirm);
       if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
-      const point = location.parse(await evaluate({ action: 'locate', ref: act.ref }));
-      const settled = await send(
-        'Runtime.evaluate',
-        {
-          contextId,
-          expression:
-            'new Promise(resolve=>{const id=setTimeout(()=>resolve(false),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(id);resolve(true)}))})',
-          awaitPromise: true,
-          returnByValue: true,
-        },
-        childSession,
+      const point = location.parse(
+        await evaluate({ action: 'locate', ref: act.ref, documentOnly: true }),
       );
-      if (remote.parse(settled).result.value !== true)
-        throw new Error('Frame did not finish rendering. Inspect again.');
-      const stable = location.parse(await evaluate({ action: 'locate', ref: act.ref }));
+      const rendered = async () => {
+        const settled = await send(
+          'Runtime.evaluate',
+          {
+            contextId,
+            expression:
+              'new Promise(resolve=>{const id=setTimeout(()=>resolve(false),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(id);resolve(true)}))})',
+            awaitPromise: true,
+            returnByValue: true,
+          },
+          childSession,
+        );
+        if (remote.parse(settled).result.value !== true)
+          throw new Error('Frame did not finish rendering. Inspect again.');
+      };
+      await rendered();
+      const stable = location.parse(
+        await evaluate({ action: 'locate', ref: act.ref, documentOnly: true }),
+      );
       if (stable.x !== point.x || stable.y !== point.y)
         throw new Error('Target moved before act. Inspect again.');
       const before = await bounds(point);
       if (!before.exposed) throw new Error('The target is obscured by the containing page.');
-      if (act.action === 'fill') {
-        const { richValue } = z
+      if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
+        await verifyDocument();
+        const target = { ref: act.ref, documentOnly: true, guardPoint: point };
+        const request =
+          act.action === 'replaceText'
+            ? { ...target, expected: act.expected, start: act.start, end: act.end }
+            : target;
+        const focused = z
           .object({ richValue: z.string().optional() })
-          .parse(await evaluate({ action: 'focus', ref: act.ref, append: act.append }));
-        if (richValue !== undefined) {
-          const painted = await send(
-            'Runtime.evaluate',
-            {
-              contextId,
-              expression:
-                'new Promise(resolve=>{const id=setTimeout(()=>resolve(false),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(id);resolve(true)}))})',
-              awaitPromise: true,
-              returnByValue: true,
-            },
-            childSession,
+          .parse(
+            await evaluate(
+              act.action === 'fill'
+                ? { ...target, action: 'focus', append: act.append }
+                : act.action === 'press'
+                  ? { ...target, action: 'keyboardFocus' }
+                  : { ...request, action: 'selectRange' },
+            ),
           );
-          if (remote.parse(painted).result.value !== true)
-            throw new Error('Frame did not finish rendering. Inspect again.');
-        }
-        await evaluate({ action: 'verifyFocus', ref: act.ref, richValue, append: act.append });
+        await rendered();
+        await verifyDocument();
         const after = await bounds(point);
-        if (!after.exposed || !after.focused)
-          throw new Error('Frame focus changed. No text entered.');
-        await send('Input.insertText', { text: act.text });
+        if (!after.exposed || !after.focused || after.x !== before.x || after.y !== before.y)
+          throw new Error('Frame focus or position changed. No input sent.');
+        await evaluate(
+          act.action === 'fill'
+            ? { ...target, action: 'verifyFocus', richValue: focused.richValue, append: act.append }
+            : act.action === 'press'
+              ? { ...target, action: 'keyboard' }
+              : { ...request, action: 'verifyRange' },
+        );
+        check();
+        dispatched?.();
+        if (act.action === 'press')
+          await sendKey(act, (method, args) => send('Input.' + method, args));
+        else await send('Input.insertText', { text: act.text });
       } else {
         const mouse = (type: string) =>
           send('Input.dispatchMouseEvent', {
@@ -475,14 +508,19 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
           });
         await mouse('mouseMoved');
         if (act.action === 'click') {
-          const next = location.parse(await evaluate({ action: 'locate', ref: act.ref }));
+          const next = location.parse(
+            await evaluate({ action: 'locate', ref: act.ref, documentOnly: true }),
+          );
           const after = await bounds(next);
           if (!after.exposed || after.x !== before.x || after.y !== before.y)
             throw new Error('Target moved during hover. Inspect again.');
           if (confirm) await confirm();
+          check();
+          dispatched?.();
           const activation = z.object({ activated: z.boolean() }).parse(
             await evaluate({
               action: 'activateControl',
+              documentOnly: true,
               ref: act.ref,
               next: nextControl,
               x: next.x,

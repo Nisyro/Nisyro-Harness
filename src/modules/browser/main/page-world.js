@@ -223,7 +223,10 @@ export default function pageAction(input, nonce) {
   function target() {
     if (input.ref && input.selector) throw Error('Use just one target: ref or selector.');
     if (input.ref) {
-      return resolveRef(input.ref);
+      const element = resolveRef(input.ref);
+      if (input.documentOnly && element.ownerDocument !== document)
+        throw Error('Target belongs to another document. Inspect that frame first.');
+      return element;
     }
     if (input.selector) {
       const matches = Array.from(query(input.selector));
@@ -1441,6 +1444,18 @@ export default function pageAction(input, nonce) {
         'Expected a visible new-tab link with the exact destination. Inspect the link again.',
       );
     return true;
+  }
+  if (input.guardPoint && ['verifyFocus', 'keyboard', 'verifyRange'].includes(input.action)) {
+    const node = target();
+    if (focusedElement() !== node) throw Error('Frame focus changed. No input sent.');
+    const { x, y } = input.guardPoint;
+    const bounds = position(node);
+    const rectX = (Math.max(0, bounds.left) + Math.min(innerWidth, bounds.right)) / 2;
+    const rectY = (Math.max(0, bounds.top) + Math.min(innerHeight, bounds.bottom)) / 2;
+    const top = hit(x, y);
+    if (!top || !node.contains(top) || x !== rectX || y !== rectY)
+      throw Error('Frame target moved or became obscured. No input sent.');
+    ensureOrdinaryField(top);
   }
   if (input.action === 'verifyFocus') {
     const el = target();

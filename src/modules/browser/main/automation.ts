@@ -1,3 +1,4 @@
+import { sendKey } from './typing';
 import { visualPoint, visualViewport, rememberCapture, mapCapture } from './visual-target';
 import { waitForPaint } from './paint';
 import type { requestWait } from './network';
@@ -293,35 +294,7 @@ export async function interact(
       await waitForPaint(tab.contents);
       check();
       await page(tab, { action: 'keyboard', ref: focus.ref });
-      const key = input.key;
-      const keys: Record<string, number> = {
-        Enter: 13,
-        Tab: 9,
-        Escape: 27,
-        Backspace: 8,
-        Delete: 46,
-        ArrowLeft: 37,
-        ArrowUp: 38,
-        ArrowRight: 39,
-        ArrowDown: 40,
-        Home: 36,
-        End: 35,
-        PageUp: 33,
-        PageDown: 34,
-        Space: 32,
-      };
-      const event = {
-        key: key === 'Space' ? ' ' : key,
-        code: key,
-        modifiers: input.shift ? 8 : 0,
-        windowsVirtualKeyCode: keys[key],
-      };
-      await send('dispatchKeyEvent', {
-        ...event,
-        type: 'keyDown',
-        text: key === 'Enter' ? '\r' : key === 'Space' ? ' ' : undefined,
-      });
-      await send('dispatchKeyEvent', { ...event, type: 'keyUp' });
+      await sendKey({ key: input.key, shift: input.shift }, send);
       return;
     }
     if (input.action === 'replaceText') {

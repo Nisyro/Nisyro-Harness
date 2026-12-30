@@ -309,8 +309,17 @@ app
         response.end(
           `<input aria-label="Nested note"><button onclick="setTimeout(()=>document.querySelector('output').textContent=document.querySelector('input').value,200)">Save nested</button><output></output><table id="shared"><caption>Nested receipts</caption><thead><tr><th>Code</th><th>Price</th></tr></thead><tbody><tr><td>Inner A</td><td>17</td></tr><tr><td>Inner B</td><td>32</td></tr></tbody></table><iframe title="Local copy" srcdoc="<section id=items><div class=entry>Wrong record</div></section><table id=shared><tr><td>Wrong document</td></tr></table>"></iframe>
           <section id="items" style="height:64px;overflow:auto"><div style="height:224px;position:relative"></div></section>
-          <div id="results"></div><button id="nextPage">Next receipts</button><span id="hits"></span><button id="otherPage" onclick="location.href='/new'">Other receipts</button>
+          <div id="results"></div><button id="nextPage">Next receipts</button><span id="hits"></span><input aria-label="Redirect focus"><input aria-label="Covered target"><aside hidden style="position:fixed;inset:0;background:white;z-index:5"></aside><div role="textbox" aria-label="Nested article" contenteditable="true"><p>First <b>word</b></p><p>Second</p></div><button id="otherPage" onclick="location.href='/new'">Other receipts</button>
           <script>
+          const focusTrap=document.querySelector('[aria-label="Redirect focus"]');
+          const covered=document.querySelector('[aria-label="Covered target"]');
+          const shield=document.querySelector('aside');
+          function watch(){
+            if(document.activeElement===focusTrap)document.querySelector('input').focus();
+            if(document.activeElement===covered&&shield.hidden){shield.hidden=false;setTimeout(()=>{covered.blur();shield.hidden=true},450)}
+            requestAnimationFrame(watch);
+          }
+          watch();
           const pane=document.querySelector('#items');
           const refresh=()=>{const i=Math.floor(pane.scrollTop/16);pane.firstChild.innerHTML='<div style="position:absolute;top:'+i*16+'px">'+Array.from({length:Math.min(5,14-i)},(_,n)=>'<div class="entry" style="height:16px">Row '+(n+i)+'</div>').join('')+'</div>'};refresh();pane.onscroll=refresh;
           const next=document.querySelector('#nextPage');let page=0;
@@ -1568,6 +1577,77 @@ app
       const note = nestedControls.find((item) => item.name === 'Nested note');
       const save = nestedControls.find((item) => item.name === 'Save nested');
       assert.ok(note && save);
+      const redirect = nestedControls.find((item) => item.name === 'Redirect focus');
+      const coveredField = nestedControls.find((item) => item.name === 'Covered target');
+      assert.ok(redirect && coveredField);
+      await assert.rejects(
+        runBrowser('browser_frame_act', {
+          ...nestedScope,
+          action: 'fill',
+          ref: redirect.ref,
+          text: 'unexpected redirect',
+        }),
+        /focus changed/i,
+      );
+      await assert.rejects(
+        runBrowser('browser_frame_act', {
+          ...nestedScope,
+          action: 'fill',
+          ref: coveredField.ref,
+          text: 'unexpected overlay',
+        }),
+        /obscured/i,
+      );
+      await runBrowser('browser_frame_read', {
+        ...nestedScope,
+        action: 'wait',
+        selector: 'aside',
+        state: 'hidden',
+      });
+      assert.doesNotMatch(
+        JSON.stringify(await runBrowser('browser_frame_read', { ...nestedScope, action: 'form' })),
+        /unexpected redirect|unexpected overlay/,
+      );
+      const rich = nestedControls.find((item) => item.name === 'Nested article');
+      assert.ok(rich);
+      const embeddedSelection = async (ref: string) =>
+        z
+          .object({
+            frameId: z.literal(nested.frameId),
+            origin: z.literal(nested.origin),
+            untrusted: z.object({
+              ref: z.literal(ref),
+              value: z.string(),
+              start: z.number().nullable(),
+              end: z.number().nullable(),
+              spans: z
+                .array(z.object({ start: z.number(), end: z.number(), marks: z.array(z.string()) }))
+                .optional(),
+            }),
+          })
+          .parse(
+            await runBrowser('browser_frame_read', { ...nestedScope, action: 'selection', ref }),
+          ).untrusted;
+      const richValue = await embeddedSelection(rich.ref);
+      assert.equal(richValue.value, 'First word\nSecond');
+      const replacementEdit = {
+        ...nestedScope,
+        action: 'replaceText',
+        ref: rich.ref,
+        expected: richValue.value,
+        start: 6,
+        end: 10,
+        text: 'sentence',
+      };
+      await runBrowser('browser_frame_act', replacementEdit);
+      const updated = await embeddedSelection(rich.ref);
+      assert.equal(updated.value, 'First sentence\nSecond');
+      assert.deepEqual(updated.spans, [{ start: 6, end: 14, marks: ['b'] }]);
+      await assert.rejects(runBrowser('browser_frame_act', replacementEdit), /value changed/);
+      await assert.rejects(
+        runBrowser('browser_frame_read', { ...childScope, ref: rich.ref, action: 'selection' }),
+        /Stale/,
+      );
       await runBrowser('browser_frame_act', {
         ...nestedScope,
         ref: note.ref,
@@ -1578,6 +1658,32 @@ app
         JSON.stringify(await runBrowser('browser_frame_read', { ...nestedScope, action: 'form' })),
         /Two levels/,
       );
+      await runBrowser('browser_frame_act', {
+        ...nestedScope,
+        ref: note.ref,
+        action: 'press',
+        key: 'End',
+      });
+      await runBrowser('browser_frame_act', {
+        ...nestedScope,
+        ref: note.ref,
+        action: 'press',
+        key: 'ArrowLeft',
+        shift: true,
+      });
+      const selectedNote = await embeddedSelection(note.ref);
+      assert.equal(selectedNote.start, 9);
+      assert.equal(selectedNote.end, 10);
+      await runBrowser('browser_frame_act', {
+        ...nestedScope,
+        ref: note.ref,
+        action: 'replaceText',
+        expected: selectedNote.value,
+        start: 0,
+        end: 3,
+        text: 'Two',
+      });
+      assert.equal((await embeddedSelection(note.ref)).value, 'Two levels');
       await runBrowser('browser_frame_act', { ...nestedScope, ref: save.ref, action: 'click' });
       await runBrowser('browser_frame_read', {
         ...nestedScope,
@@ -1683,6 +1789,8 @@ app
         runBrowser('browser_frame_act', { ...nestedScope, ref: save.ref, action: 'click' }),
         /Frame changed/,
       );
+      await assert.rejects(embeddedSelection(rich.ref), /Frame changed/);
+      await assert.rejects(runBrowser('browser_frame_act', replacementEdit), /Frame changed/);
       await assert.rejects(runBrowser('browser_collect', frameList), /Frame changed/);
       await assert.rejects(runBrowser('browser_paginate', framePages), /Frame changed/);
       await assert.rejects(runBrowser('browser_frame_read', frameRowQuery), /Frame changed/);
