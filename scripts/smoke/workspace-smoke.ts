@@ -1520,6 +1520,14 @@ app
       });
       assert.match(JSON.stringify(blockedProgram), /verify/);
       z.object({
+        recovery: z.object({
+          state: z.literal('verify'),
+          resumeFrom: z.never().optional(),
+          steps: z.tuple([z.object({ action: z.literal('click'), status: z.literal('verify') })]),
+        }),
+      }).parse(blockedProgram);
+      assert.doesNotMatch(JSON.stringify(blockedProgram), /unexpected edit/);
+      z.object({
         writes: z.tuple([
           z.object({
             index: z.literal(0),
@@ -2139,6 +2147,17 @@ app
       };
       const partialFrame = await runBrowser('browser_program', { ...framePlan, stepBudget: 2 });
       assert.match(JSON.stringify(partialFrame), /Embedded draft/);
+      const partialHistory = await runBrowser('browser_program_status', {
+        programId: framePlan.programId,
+      });
+      z.object({
+        recovery: z.object({
+          reason: z.literal('step-budget'),
+          resumeFrom: z.literal(2),
+          steps: z.array(z.unknown()).length(2),
+        }),
+      }).parse(partialHistory);
+      assert.doesNotMatch(JSON.stringify(partialHistory), /Embedded draft|hidden-frame-value/);
       const finishedFrame = await runBrowser('browser_program', { ...framePlan, resumeFrom: 2 });
       assert.match(JSON.stringify(finishedFrame), /"complete":true/);
       assert.match(JSON.stringify(finishedFrame), /Embedded draft/);
@@ -2154,6 +2173,18 @@ app
       }).parse(frameHistory);
       assert.doesNotMatch(JSON.stringify(frameHistory), /Embedded draft|hidden-frame-value/);
       assert.match(JSON.stringify(frameHistory), /"verified":true/);
+      const frameRecovery = z
+        .object({
+          recovery: z.object({
+            state: z.literal('complete'),
+            steps: z.array(z.object({ action: z.string(), status: z.literal('ok') })),
+          }),
+        })
+        .parse(frameHistory).recovery;
+      assert.deepEqual(
+        frameRecovery.steps.map((step) => step.action),
+        ['frame.fill', 'frame.selection', 'frame.click', 'frame.outcome', 'frame.text'],
+      );
       const checkFrame = await runBrowser('browser_frame_read', {
         ...childScope,
         action: 'probe',

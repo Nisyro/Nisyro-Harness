@@ -798,7 +798,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
   for (const [index, step] of input.steps.entries()) {
     if (index < run.from) continue;
     if (reviewDestination || index >= run.from + input.stepBudget) {
-      run.checkpoint();
+      run.checkpoint(reviewDestination ? 'cross-origin' : 'step-budget');
       return {
         ok: true,
         complete: false,
@@ -816,6 +816,11 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         ...(reviewDestination ? attachments() : await observe()),
       };
     }
+    run.beginStep(
+      step.action === 'frameAct' || step.action === 'frameRead'
+        ? 'frame.' + step.request.action
+        : step.action,
+    );
     const start = Date.now();
     let started = false;
     let verified = false;
@@ -833,7 +838,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         check();
         if (!test?.matched) {
           finish('skipped');
-          run.advance();
+          run.advance(revision, tab.id, false, false, true);
           trace.push({
             index,
             action: step.action,
@@ -1152,7 +1157,7 @@ export const browserDomain = {
     ),
     browser_program_status: command(
       'read',
-      'Read recent program IDs, status and the zero-based nextStep in this chat. Supply the same plan and resumeFrom only for checkpoint or interrupted. With programId, writes lists input attempts in dispatch order across checkpoints with original tabId, revision and step index. Sent means dispatched, not confirmed by the website. Never replay an uncertain write.',
+      'Read recent program IDs, status and the zero-based nextStep in this chat. Supply the same plan and resumeFrom only for checkpoint or interrupted. With programId, recovery lists step statuses, original bindings, destinations and checkpoint reason. Resume only at recovery.resumeFrom after inspecting the bound tab, especially for cross-origin checkpoints. Never replay expired or unknown programs. The writes array lists input attempts in dispatch order across checkpoints with original tabId, revision and step index. Sent means dispatched, not confirmed by the website. Never replay an uncertain write.',
       z.strictObject({
         ...current,
         programId: z.uuid().optional(),
@@ -1160,7 +1165,12 @@ export const browserDomain = {
       }),
       ({ tabId, programId, limit }, ctx) => ({
         programs: ctx.owner.programs.list(tabId, programId).slice(0, limit),
-        ...(programId ? { writes: ctx.owner.programs.writes(programId, tabId) } : {}),
+        ...(programId
+          ? {
+              writes: ctx.owner.programs.writes(programId, tabId),
+              recovery: ctx.owner.programs.recovery(programId, tabId),
+            }
+          : {}),
       }),
     ),
     browser_history: command(

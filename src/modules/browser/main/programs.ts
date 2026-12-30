@@ -15,7 +15,16 @@ type Dispatch = Binding & {
   action: string;
   status: 'pending' | 'sent' | 'verify';
 };
+type StepSummary = Binding & {
+  index: number;
+  action: string;
+  status: 'running' | 'ok' | 'skipped' | 'interrupted' | 'verify';
+  destination?: Binding;
+};
+type CheckpointReason = 'step-budget' | 'cross-origin';
 type Entry = {
+  steps: StepSummary[];
+  checkpointReason?: CheckpointReason;
   fingerprint: string;
   progress: ProgramProgress;
   openers: Binding[];
@@ -25,6 +34,33 @@ type Entry = {
 export class ProgramLedger {
   private entries = new Map<string, Entry>();
   private live?: Entry;
+  private retired = new Set<string>();
+  private retire(id: string) {
+    this.entries.delete(id);
+    this.retired.add(id);
+    if (this.retired.size > 1000) {
+      const first = this.retired.values().next().value;
+      if (first) this.retired.delete(first);
+    }
+  }
+  recovery(programId: string, tabId?: string) {
+    const entry = this.entries.get(programId);
+    if (!entry || (tabId && entry.progress.tabId !== tabId))
+      return { state: this.retired.has(programId) ? 'expired' : 'unknown' };
+    const { status, nextStep, revision, tabId: current } = entry.progress;
+    const resumable = status === 'checkpoint' || status === 'interrupted';
+    return {
+      state: status,
+      tabId: current,
+      revision,
+      ...(resumable ? { resumeFrom: nextStep } : {}),
+      ...(entry.checkpointReason ? { reason: entry.checkpointReason } : {}),
+      steps: entry.steps.map((step) => ({
+        ...step,
+        ...(step.destination ? { destination: { ...step.destination } } : {}),
+      })),
+    };
+  }
   constructor(private publish: () => void) {}
   get current() {
     return this.live ? { ...this.live.progress } : undefined;
@@ -42,14 +78,21 @@ export class ProgramLedger {
     return entry.writes.map((item) => ({ ...item }));
   }
   clear(tabId?: string) {
-    for (const [id, item] of this.entries)
-      if (!tabId || item.progress.tabId === tabId) this.entries.delete(id);
+    if (!tabId) {
+      this.entries.clear();
+      this.retired.clear();
+    } else
+      for (const [id, item] of this.entries) if (item.progress.tabId === tabId) this.retire(id);
     if (this.live && (!tabId || this.live.progress.tabId === tabId)) this.live = undefined;
   }
   start(plan: Plan, signal: AbortSignal) {
     signal.throwIfAborted();
     if (this.live) throw new Error('Another browser program is running.');
     const programId = plan.programId ?? randomUUID();
+    if (this.retired.has(programId))
+      throw new Error(
+        'No matching checkpoint. Program history expired. Do not replay it. Inspect the affected tabs before creating another plan.',
+      );
     const fingerprint = createHash('sha256').update(JSON.stringify(plan.steps)).digest('hex');
     const previous = this.entries.get(programId);
     if (previous) {
@@ -73,6 +116,7 @@ export class ProgramLedger {
       throw new Error('No matching checkpoint in this chat. Inspect the tab before continuing.');
     const entry: Entry = {
       fingerprint,
+      steps: previous?.steps.slice(0, previous.progress.nextStep) ?? [],
       openers: previous?.openers.slice() ?? [],
       writes: previous?.writes.slice() ?? [],
       progress: {
@@ -88,15 +132,17 @@ export class ProgramLedger {
     this.entries.set(programId, entry);
     if (this.entries.size > 100) {
       const oldest = this.entries.keys().next().value;
-      if (oldest) this.entries.delete(oldest);
+      if (oldest) this.retire(oldest);
     }
     this.live = entry;
     let dispatched = false;
     let currentWrite: Dispatch | undefined;
+    let currentStep: StepSummary | undefined;
     const end = (status: ProgramProgress['status']) => {
       if (this.live !== entry) return;
       signal.removeEventListener('abort', stop);
       if (currentWrite) currentWrite.status = 'verify';
+      if (currentStep) currentStep.status = dispatched ? 'verify' : 'interrupted';
       entry.progress.status = status;
       this.live = undefined;
       this.publish();
@@ -107,6 +153,13 @@ export class ProgramLedger {
     return {
       programId,
       from: entry.progress.nextStep,
+      beginStep: (action: string) => {
+        signal.throwIfAborted();
+        if (this.live !== entry || currentStep) throw new Error('Program step is not available.');
+        const { tabId, revision, nextStep } = entry.progress;
+        currentStep = { index: nextStep, tabId, revision, action, status: 'running' };
+        entry.steps.push(currentStep);
+      },
       opener: () => {
         const last = entry.openers.at(-1);
         if (!last) throw new Error('No verified opener in this program. Check browser_tabs.');
@@ -128,6 +181,7 @@ export class ProgramLedger {
         tabId = entry.progress.tabId,
         returning = false,
         verified = false,
+        skipped = false,
       ) => {
         signal.throwIfAborted();
         if (this.live !== entry) throw new Error('Program was discarded.');
@@ -138,6 +192,12 @@ export class ProgramLedger {
           entry.openers.pop();
         } else if (tabId !== entry.progress.tabId) {
           entry.openers.push({ tabId: entry.progress.tabId, revision: entry.progress.revision });
+        }
+        if (currentStep) {
+          currentStep.status = skipped ? 'skipped' : 'ok';
+          if (tabId !== currentStep.tabId || revision !== currentStep.revision)
+            currentStep.destination = { tabId, revision };
+          currentStep = undefined;
         }
         entry.progress.tabId = tabId;
         entry.progress.revision = revision;
@@ -151,7 +211,11 @@ export class ProgramLedger {
         if (entry.progress.nextStep === entry.progress.total) end('complete');
         else this.publish();
       },
-      checkpoint: () => end('checkpoint'),
+      checkpoint: (reason: CheckpointReason = 'step-budget') => {
+        if (this.live !== entry) return;
+        entry.checkpointReason = reason;
+        end('checkpoint');
+      },
       stop,
     };
   }
