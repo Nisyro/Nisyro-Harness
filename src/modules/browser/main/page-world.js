@@ -1449,13 +1449,74 @@ export default function pageAction(input, nonce) {
       throw Error('Focus changed. Inspect before entering text.');
     return true;
   }
-  if (input.action === 'keyboard') {
+  function focusedElement() {
     let active = document.activeElement;
-    for (let level = 0; level < 20 && active; level++) {
+    for (let depth = 0; depth < 20 && active; depth++) {
       ensureOrdinaryField(active);
-      active = active.shadowRoot?.activeElement ?? active.contentDocument?.activeElement;
+      const nested = active.shadowRoot?.activeElement ?? active.contentDocument?.activeElement;
+      if (!nested) {
+        if (
+          active.localName === 'iframe' ||
+          !connected(active) ||
+          !visible(active) ||
+          active.matches(':disabled,[aria-disabled=true]')
+        )
+          break;
+        return active;
+      }
+      active = nested;
     }
+    throw Error('No accessible keyboard focus. Inspect the page again.');
+  }
+  function selectionInfo(node) {
+    ensureOrdinaryField(node);
+    if (
+      !node.matches('input,textarea') ||
+      !visible(node) ||
+      node.matches(':disabled,[aria-disabled=true]') ||
+      node.selectionStart === null ||
+      node.selectionEnd === null
+    )
+      throw Error('Expected a visible text input or textarea with selection support.');
+    if (node.value.length > 12000)
+      throw Error('Field exceeds the selection limit. Inspect a smaller field.');
+    return {
+      ref: reference(node),
+      value: node.value,
+      start: node.selectionStart,
+      end: node.selectionEnd,
+      direction: node.selectionDirection,
+      focused: node.getRootNode().activeElement === node,
+      readOnly: node.readOnly,
+    };
+  }
+  function verifyRange(node) {
+    const current = selectionInfo(node);
+    if (current.readOnly || node.matches('[aria-readonly=true]'))
+      throw Error('This field is read only.');
+    if (current.value !== input.expected)
+      throw Error('Field value changed. Read browser_selection again.');
+    const boundary = (offset) =>
+      Number.isInteger(offset) &&
+      offset >= 0 &&
+      offset <= current.value.length &&
+      !(offset > 0 && current.value.codePointAt(offset - 1) > 65535);
+    if (!boundary(input.start) || !boundary(input.end) || input.start > input.end)
+      throw Error('Invalid UTF-16 range. Check browser_selection.');
+    return current;
+  }
+  if (input.action === 'selection') return selectionInfo(target());
+  if (input.action === 'verifyRange') {
+    const node = target();
+    const current = verifyRange(node);
+    if (focusedElement() !== node || current.start !== input.start || current.end !== input.end)
+      throw Error('Focus or selection changed. No text entered.');
     return true;
+  }
+  if (input.action === 'keyboard') {
+    const active = focusedElement();
+    if (input.ref && target() !== active) throw Error('Keyboard focus changed. No key sent.');
+    return { ref: reference(active) };
   }
   if (input.action === 'visualViewport') {
     if (!state.visual) {
@@ -1510,6 +1571,16 @@ export default function pageAction(input, nonce) {
   if (!el.contains(hit(x, y))) throw Error('Target is obscured. Inspect again.');
   ensureOrdinaryField(el);
   ensureOrdinaryField(hit(x, y));
+  if (input.action === 'keyboardFocus' || input.action === 'selectRange') {
+    if (input.action === 'selectRange') verifyRange(el);
+    el.focus({ preventScroll: true });
+    if (focusedElement() !== el) throw Error('Keyboard focus changed. No key sent.');
+    if (input.action === 'selectRange') {
+      verifyRange(el);
+      el.setSelectionRange(input.start, input.end);
+    }
+    return { ref: reference(el) };
+  }
   if (input.action === 'activateControl') {
     if (x !== input.x || y !== input.y)
       throw Error('Target moved before activation. Inspect again.');

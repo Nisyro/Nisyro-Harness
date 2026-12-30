@@ -329,6 +329,21 @@ app
     const childAddress = childSite.address();
     assert.ok(childAddress && typeof childAddress === 'object');
     const site = createServer((request, response) => {
+      if (request.url === '/keyboard-target') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end(
+          `<!doctype html><input id="other" value="Untouched"><textarea id="draft" aria-label="Draft">A&#x1f680; note</textarea><input id="secret" type="password" value="private-fixture"><input id="locked" readonly value="constant"><input id="redirect"><input id="race" value="old"><output>ready</output><script>
+        function watchFocus(){
+          const active=document.activeElement;
+          if(active?.id==='redirect')document.querySelector('#other').focus();
+          if(active?.id==='race'&&active.value==='old')active.value='user edit';
+          requestAnimationFrame(watchFocus);
+        }
+        watchFocus();
+        document.addEventListener('keydown',e=>document.querySelector('output').textContent=e.target.id+' '+e.key)</script>`,
+        );
+        return;
+      }
       if (request.url === '/visual-target') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
@@ -464,6 +479,127 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/keyboard-target', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: '#draft' });
+        const readSelection = async (selector: string) =>
+          z
+            .object({
+              tabId: z.uuid(),
+              revision: z.number(),
+              untrusted: z.object({
+                ref: z.string(),
+                value: z.string(),
+                start: z.number(),
+                end: z.number(),
+                focused: z.boolean(),
+              }),
+            })
+            .parse(await runBrowser('browser_selection', { ...opened, selector }));
+        const initial = await readSelection('#draft');
+        const scope = { tabId: initial.tabId, revision: initial.revision };
+        const original = 'A' + String.fromCodePoint(0x1f680) + ' note';
+        assert.equal(initial.untrusted.value, original);
+        await assert.rejects(readSelection('#secret'), /sensitive/);
+        await assert.rejects(
+          runBrowser('browser_act', {
+            ...scope,
+            action: 'press',
+            selector: '#secret',
+            key: 'Enter',
+          }),
+          /sensitive/,
+        );
+        await assert.rejects(
+          runBrowser('browser_act', {
+            ...scope,
+            action: 'press',
+            selector: '#redirect',
+            key: 'Backspace',
+          }),
+          /focus changed/i,
+        );
+        assert.equal((await readSelection('#other')).untrusted.focused, true);
+        assert.equal((await readSelection('#other')).untrusted.value, 'Untouched');
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'ready' });
+        const edit = {
+          ...scope,
+          action: 'replaceText',
+          ref: initial.untrusted.ref,
+          start: 4,
+          end: 8,
+          expected: original,
+          text: 'draft',
+        };
+        await assert.rejects(runBrowser('browser_act', { ...edit, start: 2 }), /UTF-16/);
+        const locked = await readSelection('#locked');
+        await assert.rejects(
+          runBrowser('browser_act', { ...edit, ref: locked.untrusted.ref, expected: 'constant' }),
+          /read only/,
+        );
+        const race = await readSelection('#race');
+        await assert.rejects(
+          runBrowser('browser_act', {
+            ...edit,
+            ref: race.untrusted.ref,
+            expected: 'old',
+            start: 0,
+            end: 3,
+          }),
+          /value changed/,
+        );
+        assert.equal((await readSelection('#race')).untrusted.value, 'user edit');
+        await runBrowser('browser_act', edit);
+        const changed = 'A' + String.fromCodePoint(0x1f680) + ' draft';
+        assert.equal((await readSelection('#draft')).untrusted.value, changed);
+        await assert.rejects(runBrowser('browser_act', edit), /value changed/);
+        await runBrowser('browser_act', {
+          ...scope,
+          action: 'press',
+          ref: initial.untrusted.ref,
+          key: 'End',
+        });
+        await runBrowser('browser_act', {
+          ...scope,
+          action: 'press',
+          key: 'ArrowLeft',
+          shift: true,
+        });
+        const selected = (await readSelection('#draft')).untrusted;
+        assert.equal(selected.focused, true);
+        assert.equal(selected.start, changed.length - 1);
+        assert.equal(selected.end, changed.length);
+        const plan = await runBrowser('browser_program', {
+          ...scope,
+          steps: [
+            { action: 'press', target: { selector: '#other' }, key: 'Home' },
+            {
+              action: 'replaceText',
+              target: { role: 'textbox', name: 'Draft' },
+              expected: changed,
+              start: 0,
+              end: 0,
+              text: 'New: ',
+            },
+            { action: 'press', target: { selector: '#draft' }, key: 'Home' },
+          ],
+        });
+        z.object({ complete: z.literal(true), ok: z.literal(true) }).parse(plan);
+        const done = (await readSelection('#draft')).untrusted;
+        assert.equal(done.value, 'New: ' + changed);
+        assert.equal(done.start, 0);
+        assert.equal(done.end, 0);
+        assert.equal((await readSelection('#other')).untrusted.value, 'Untouched');
+        await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'draft Home' });
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
+      }
       {
         const opened = z
           .object({ tabId: z.uuid() })

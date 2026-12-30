@@ -218,7 +218,19 @@ export async function visualTarget(tab: VisibleTab, input: ImagePoint, verify = 
 }
 type Interaction = Target & {
   action:
-    'hover' | 'click' | 'doubleClick' | 'fill' | 'select' | 'press' | 'drag' | 'check' | 'paste';
+    | 'hover'
+    | 'click'
+    | 'doubleClick'
+    | 'fill'
+    | 'select'
+    | 'press'
+    | 'drag'
+    | 'check'
+    | 'paste'
+    | 'replaceText';
+  start?: number;
+  end?: number;
+  expected?: string;
   checked?: boolean;
   shift?: boolean;
   key?: string;
@@ -270,7 +282,17 @@ export async function interact(
   };
   try {
     if (input.action === 'press' && input.key) {
-      await page(tab, { action: 'keyboard' });
+      if (input.ref && input.selector) throw new Error('Specify one keyboard target.');
+      const focus = z.object({ ref: z.string() }).parse(
+        await page(tab, {
+          action: input.ref || input.selector ? 'keyboardFocus' : 'keyboard',
+          ref: input.ref,
+          selector: input.selector,
+        }),
+      );
+      await waitForPaint(tab.contents);
+      check();
+      await page(tab, { action: 'keyboard', ref: focus.ref });
       const key = input.key;
       const keys: Record<string, number> = {
         Enter: 13,
@@ -300,6 +322,28 @@ export async function interact(
         text: key === 'Enter' ? '\r' : key === 'Space' ? ' ' : undefined,
       });
       await send('dispatchKeyEvent', { ...event, type: 'keyUp' });
+      return;
+    }
+    if (input.action === 'replaceText') {
+      const { ref } = z.object({ ref: z.string() }).parse(
+        await page(tab, {
+          action: 'selectRange',
+          ref: input.ref,
+          expected: input.expected,
+          start: input.start,
+          end: input.end,
+        }),
+      );
+      await waitForPaint(tab.contents);
+      check();
+      await page(tab, {
+        action: 'verifyRange',
+        ref,
+        expected: input.expected,
+        start: input.start,
+        end: input.end,
+      });
+      await send('insertText', { text: input.text });
       return;
     }
     if (input.action === 'select') {

@@ -252,7 +252,21 @@ async function observed(tab: Tab, observe: z.output<typeof observation> | undefi
     };
   }
 }
+const rangeEdit = {
+  action: z.literal('replaceText'),
+  start: z.int().nonnegative().max(12000),
+  end: z.int().nonnegative().max(12000),
+  expected: z.string().max(12000),
+  text: z.string().min(1).max(10000),
+};
 const interaction = z.discriminatedUnion('action', [
+  z.strictObject({
+    ...guarded,
+    ...rangeEdit,
+    ref,
+    tabId: z.uuid(),
+    revision: z.int().nonnegative(),
+  }),
   z.strictObject({ action: z.enum(['click', 'doubleClick', 'hover']), ...guarded, ...location }),
   z.strictObject({
     action: z.literal('drag'),
@@ -281,7 +295,13 @@ const interaction = z.discriminatedUnion('action', [
     text: z.string().min(1).max(30000),
     append: z.boolean().default(false),
   }),
-  z.strictObject({ action: z.literal('press'), ...guarded, key, shift: z.boolean().optional() }),
+  z.strictObject({
+    action: z.literal('press'),
+    ...guarded,
+    ...target,
+    key,
+    shift: z.boolean().optional(),
+  }),
 ]);
 const scopeQuery = z.union([
   z.strictObject({ role: text, name: text, exact: z.boolean().default(true) }),
@@ -417,7 +437,14 @@ const programStep = z.discriminatedUnion('action', [
     target: programTarget,
     value: z.string().max(1000),
   }),
-  z.strictObject({ when, action: z.literal('press'), key, shift: z.boolean().optional() }),
+  z.strictObject({
+    when,
+    action: z.literal('press'),
+    target: programTarget.optional(),
+    key,
+    shift: z.boolean().optional(),
+  }),
+  z.strictObject({ when, ...rangeEdit, target: programTarget }),
 ]);
 const program = z
   .strictObject({
@@ -792,7 +819,9 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
       else if (step.action === 'rows') result = await page(tab, step);
       else {
         const ref =
-          'target' in step ? await resolveTarget(tab, step.target, ctx, check) : undefined;
+          'target' in step && step.target
+            ? await resolveTarget(tab, step.target, ctx, check)
+            : undefined;
         check();
         if (step.action === 'read' || step.action === 'assert') {
           const data = z.object({ text: z.string(), nextOffset: z.number().nullable() }).parse(
@@ -1441,6 +1470,24 @@ export const browserDomain = {
       },
       120000,
     ),
+    browser_selection: command(
+      'read',
+      'Read the complete value, focus state, selection start, end and direction from one ordinary input or textarea. Pass a unique selector or ref. Offsets use UTF-16 code units. Use the returned ref and exact untrusted.value as expected for replaceText. Sensitive fields and values over 12000 units are unavailable.',
+      z
+        .strictObject({ ...versioned, ...target })
+        .refine(
+          (input) => Boolean(input.ref) !== Boolean(input.selector),
+          'Choose exactly one ref or selector.',
+        ),
+      async (input, ctx) => {
+        const tab = checkedTab(ctx, input);
+        const revision = tab.revision;
+        guard(ctx, tab, revision);
+        const untrusted = await page(tab, { ...input, action: 'selection' });
+        guard(ctx, tab, revision);
+        return { tabId: tab.id, revision, untrusted };
+      },
+    ),
     browser_visual_target: command(
       'read',
       'Preview the control under a point in a recent viewport or cropped screenshot without moving the pointer. Supply tabId, revision and imagePoint {captureId,unit,x,y}. Use pixel for zero-based image pixels or fraction for ratios from 0 inclusive to 1 exclusive. Verify untrusted role and name before input. Recapture after changes.',
@@ -1568,7 +1615,7 @@ export const browserDomain = {
     ),
     browser_act: command(
       'restrictedWrite',
-      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. Use observe with an optional wait after input to verify the result. Use tabId and revision from inspection to prevent stale actions. Press acts on current focus. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
+      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. Use observe with an optional wait after input to verify the result. Use tabId and revision from inspection to prevent stale actions. Press can target a ref or selector and otherwise uses current focus. For replaceText pass tabId, revision, ref, expected (the full value from browser_selection), UTF-16 start and exclusive end, and nonempty text. Verify the resulting value. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
       interaction,
       async (input, ctx) => {
         const tab = ctx.tab(input.tabId);
