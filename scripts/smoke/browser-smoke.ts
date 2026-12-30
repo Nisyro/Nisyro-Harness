@@ -1,6 +1,6 @@
-import { app, nativeImage, WebContentsView, type BrowserWindow } from 'electron';
+import { app, dialog, nativeImage, WebContentsView, type BrowserWindow } from 'electron';
 import { createServer } from 'node:http';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -139,6 +139,38 @@ async function run(window: BrowserWindow) {
   await wait(() => js('!!document.querySelector("[data-page-accept]")'), 'native alert');
   await js('document.querySelector("[data-page-accept]").click()');
   assert.equal(await alert, true);
+  const saveDialog = dialog.showSaveDialog;
+  const exportPath = join(profile, 'browser-export.pdf');
+  let exportCalls = 0;
+  let cancelled = true;
+  try {
+    Object.assign(dialog, {
+      showSaveDialog: async () => {
+        exportCalls++;
+        return { canceled: cancelled, filePath: exportPath };
+      },
+    });
+    await action({ type: 'exportPdf', id: (await state()).active });
+    assert.equal(exportCalls, 1);
+    assert.equal(existsSync(exportPath), false);
+    cancelled = false;
+    await js(
+      `document.querySelector('button[aria-label="更多浏览器操作"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}))`,
+    );
+    await wait(
+      () => js('!!document.querySelector("[data-browser-export-pdf]")'),
+      'PDF export menu',
+    );
+    await capture('browser-pdf-menu', false);
+    await js('document.querySelector("[data-browser-export-pdf]").click()');
+    await wait(() => existsSync(exportPath), 'PDF export');
+    assert.equal(exportCalls, 2);
+    const exported = readFileSync(exportPath);
+    assert.equal(exported.subarray(0, 5).toString(), '%PDF-');
+    assert.ok(exported.subarray(-200).toString().includes('%%EOF'));
+  } finally {
+    dialog.showSaveDialog = saveDialog;
+  }
   const tab = { contents: wc, revision: 1 };
   const inspected = z
     .object({ elements: z.array(z.object({ name: z.string(), ref: z.string() })) })
@@ -267,6 +299,16 @@ async function run(window: BrowserWindow) {
     await local.executeJavaScript('fetch(' + JSON.stringify(url) + ').then(()=>true,()=>false)'),
     false,
   );
+  const localPdf = join(profile, 'local-export.pdf');
+  try {
+    Object.assign(dialog, {
+      showSaveDialog: async () => ({ canceled: false, filePath: localPdf }),
+    });
+    await action({ type: 'exportPdf', id: (await state()).active });
+    assert.equal(readFileSync(localPdf).subarray(0, 5).toString(), '%PDF-');
+  } finally {
+    dialog.showSaveDialog = saveDialog;
+  }
   const count = (await state()).tabs.length;
   await local.executeJavaScript('window.open(' + JSON.stringify(url) + ')');
   await local.executeJavaScript('document.title = "Local"');

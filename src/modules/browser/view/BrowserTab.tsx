@@ -13,6 +13,7 @@ import {
   GlobeAltIcon,
   StarIcon,
   CameraIcon,
+  DocumentArrowDownIcon,
   SpeakerWaveIcon,
   SpeakerXMarkIcon,
   MagnifyingGlassIcon,
@@ -336,6 +337,14 @@ function Page({
             >
               <LinkIcon />
               {t('browser.copy')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              data-browser-export-pdf=""
+              disabled={empty || tab.loading || Boolean(tab.error || tab.dialog)}
+              onSelect={() => act({ type: 'exportPdf', id })}
+            >
+              <DocumentArrowDownIcon />
+              {t('browser.export_pdf')}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={empty} onSelect={() => act({ type: 'copyImage', id })}>
               <CameraIcon />

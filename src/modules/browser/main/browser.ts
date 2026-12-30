@@ -1,3 +1,4 @@
+import { exportPagePdf } from './pdf-export';
 import { ClipboardItem, clipboard, shell, type Session } from 'electron';
 import { emit } from '../../../core/ports';
 import { t } from '../../../core/protocol/i18n';
@@ -275,6 +276,11 @@ export class Browser {
           case 'cancelDownload':
           case 'dismissDownload':
             tab.manageDownload(action.type);
+            break;
+          case 'exportPdf':
+            await exportPagePdf(tab, () => {
+              if (this.tabs.get(tab.id) !== tab) throw new Error(t('browser.missing'));
+            });
             break;
           case 'copyImage':
             await clipboard.write([

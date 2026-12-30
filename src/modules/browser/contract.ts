@@ -101,6 +101,7 @@ export const browserAction = z.discriminatedUnion('type', [
       'mute',
       'bookmark',
       'devtools',
+      'exportPdf',
       'copyImage',
       'cancelDownload',
       'dismissDownload',

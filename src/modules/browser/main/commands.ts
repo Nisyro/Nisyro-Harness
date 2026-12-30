@@ -1,3 +1,4 @@
+import { exportPagePdf } from './pdf-export';
 import { captureDocument } from './document-capture';
 import { collection, collectRows } from './collection';
 import { frameRead, frameAct, visitFrame } from './frames';
@@ -1026,6 +1027,29 @@ export const browserDomain = {
         if (tab.revision !== revision) throw new Error('Page changed. Inspect again.');
         return { tabId: tab.id, revision, untrusted };
       },
+    ),
+    browser_export_pdf: command(
+      'restrictedWrite',
+      'Ask the user where to save the current visible page as a PDF using its print layout. Only use when asked to export. Supply tabId and revision. The path stays private. Respect cancellation and do not retry.',
+      z.strictObject({ tabId: z.uuid(), revision: z.int().nonnegative() }),
+      async (input, ctx) => {
+        const tab = checkedTab(ctx, input);
+        const check = () => guard(ctx, tab, input.revision);
+        check();
+        const finish = track(ctx, tab, 'exportPdf');
+        try {
+          const saved = await exportPagePdf(tab, check);
+          finish(saved.cancelled ? 'skipped' : 'ok');
+          return saved;
+        } catch {
+          finish('failed');
+          ctx.check();
+          throw new Error(
+            'PDF export failed. Check the active page and ask the user to verify the destination.',
+          );
+        }
+      },
+      120000,
     ),
     browser_screenshot: command(
       'read',

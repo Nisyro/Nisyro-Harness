@@ -1327,6 +1327,64 @@ app
         }).parse(absent);
         await runBrowser('browser_tab', { ...regionPage, action: 'close' });
       }
+      {
+        const { mkdtemp, readFile, rm, readdir } = await import('node:fs/promises');
+        const { tmpdir } = await import('node:os');
+        const exportRoot = await mkdtemp(join(tmpdir(), 'nisyro-export-test-'));
+        const save = dialog.showSaveDialog;
+        const pageId = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/full-capture', url).href }));
+        try {
+          await browserModule.ipc!.call('placement', {
+            id: pageId.tabId,
+            lease: randomUUID(),
+            bounds: { x: 0, y: 0, width: 720, height: 500 },
+          });
+          await runBrowser('browser_wait', { ...pageId, selector: 'footer' });
+          const current = z
+            .object({ tabId: z.uuid(), revision: z.number() })
+            .parse(await runBrowser('browser_inspect', pageId));
+          let calls = 0;
+          let canceled = true;
+          let destination = join(exportRoot, 'chosen-name.pdf');
+          Object.assign(dialog, {
+            showSaveDialog: async () => {
+              calls++;
+              return { canceled, filePath: destination };
+            },
+          });
+          await assert.rejects(
+            runBrowser('browser_export_pdf', { ...current, revision: current.revision + 1 }),
+            /revision changed/,
+          );
+          assert.equal(calls, 0);
+          assert.deepEqual(await runBrowser('browser_export_pdf', current), {
+            saved: false,
+            cancelled: true,
+          });
+          assert.deepEqual(await readdir(exportRoot), []);
+          canceled = false;
+          const saved = await runBrowser('browser_export_pdf', current);
+          const bytes = await readFile(destination);
+          assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+          assert.deepEqual(saved, { saved: true, cancelled: false, bytes: bytes.length });
+          destination = join(exportRoot, 'nonexistent-folder', 'private-path.pdf');
+          await assert.rejects(runBrowser('browser_export_pdf', current), (error: unknown) => {
+            assert.match(String(error), /PDF export failed/);
+            assert.doesNotMatch(
+              String(error),
+              /private-path|nonexistent-folder|nisyro-export-test/,
+            );
+            return true;
+          });
+          assert.deepEqual(await readdir(exportRoot), ['chosen-name.pdf']);
+        } finally {
+          dialog.showSaveDialog = save;
+          await runBrowser('browser_tab', { ...pageId, action: 'close' });
+          await rm(exportRoot, { recursive: true, force: true });
+        }
+      }
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);

@@ -23,6 +23,7 @@ const labels: Record<string, string> = {
   press: 'browser.activity_press',
   select: 'browser.activity_select',
   upload: 'browser.activity_upload',
+  exportPdf: 'browser.export_pdf',
   wait: 'browser.activity_wait',
   read: 'browser.activity_read',
   inspect: 'browser.activity_inspect',

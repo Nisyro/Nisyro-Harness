@@ -122,6 +122,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'browser_probe',
           'browser_compare',
           'browser_outline',
+          'browser_export_pdf',
           'browser_collect',
           'browser_answer_dialog',
           'browser_history',

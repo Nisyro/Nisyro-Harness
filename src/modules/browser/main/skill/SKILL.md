@@ -293,3 +293,7 @@ return await tools.nisyro({
   },
 });
 ```
+
+## Export a page to PDF
+
+When the user requests a PDF of the current page, check the active visible tab and revision, then call browser_export_pdf. The user chooses the destination in the desktop save dialog. Never pass a path or infer where the file was saved. A cancelled result ends the request. A saved result confirms local export. Websites may apply print styles. Check that the intended content has loaded before exporting. Virtual or collapsed rows may be absent from the print layout.
