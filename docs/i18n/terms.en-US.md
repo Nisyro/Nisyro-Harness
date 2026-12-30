@@ -50,7 +50,7 @@ If a third party asserts claims against the Developer, files a complaint, or tak
 
 ## 5. Credentials and device security
 
-Credentials for model services, connectors, MCP servers, MinerU and website publishing are stored on your device using the encryption capability provided by the operating system. The search service configuration (including the API Key and custom request headers) is stored in the local SQLite database without this layer of encryption. The application uses credentials to access the services you configure, and does not attach configured credentials to the body of conversations sent to the model service. You should not enter credentials in conversations or put them in materials the Agent can read.
+Credentials for model services, connectors, MCP servers and website publishing are stored on your device using the encryption capability provided by the operating system. The search service configuration (including the API Key and custom request headers) is stored in the local SQLite database without this layer of encryption. The application uses credentials to access the services you configure, and does not attach configured credentials to the body of conversations sent to the model service. You should not enter credentials in conversations or put them in materials the Agent can read.
 
 The Software does not apply for or reset any account for you, and does not assume responsibility for managing your accounts. You must confirm that your use of an account complies with the rules and scope of authorization set by each service provider.
 

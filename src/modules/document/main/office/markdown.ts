@@ -110,6 +110,27 @@ export async function exportWordMarkdown(
   let paragraphs = 0;
   let tables = 0;
 
+  async function renderTableCellBlocks(blocks: Block[]): Promise<string> {
+    const parts: string[] = [];
+    for (const inner of blocks) {
+      if (inner.t === 'p') {
+        const text = await renderParagraphRuns(inner, input.includeTrackedChanges);
+        if (text.trim()) parts.push(text.trim());
+      } else if (inner.t === 'tbl') {
+        const nestedRows: string[] = [];
+        for (const row of inner.rows) {
+          const cells: string[] = [];
+          for (const cell of row.cells) {
+            cells.push(await renderTableCellBlocks(cell.blocks));
+          }
+          nestedRows.push(cells.join(' | '));
+        }
+        if (nestedRows.length) parts.push(nestedRows.join('; '));
+      }
+    }
+    return parts.join(' ').trim();
+  }
+
   async function renderBlocks(blocks: Block[], out: string[]) {
     for (const block of blocks) {
       if (block.t === 'tbl') {
@@ -118,13 +139,7 @@ export async function exportWordMarkdown(
         for (const row of block.rows) {
           const cells: string[] = [];
           for (const cell of row.cells) {
-            const parts: string[] = [];
-            for (const inner of cell.blocks) {
-              if (inner.t === 'p') {
-                parts.push(await renderParagraphRuns(inner, input.includeTrackedChanges));
-              }
-            }
-            cells.push(parts.join(' ').trim());
+            cells.push(await renderTableCellBlocks(cell.blocks));
           }
           rows.push(cells);
         }
@@ -415,6 +430,7 @@ export async function exportBookMarkdown(
       if (progress.done) info = progress;
     });
     await book.settled();
+    const sheetModel = book.sheetsData.get(sheet.index);
     const root = await book.pkg.xml(sheet.path, false);
     const data = root?.c.find((el) => el.n === 'sheetData');
     const maxRow = Math.min(info?.rows ?? 0, 5000);
@@ -468,6 +484,41 @@ export async function exportBookMarkdown(
               else {
                 const formatted = formatValue(num, fmt, book.date1904);
                 if (!formatted.invalid && formatted.text) value = formatted.text;
+              }
+            }
+          } else if (f && raw === undefined && sheetModel) {
+            const modelRow = sheetModel.rows[rowNum - 1];
+            if (modelRow) {
+              for (let at = 0; at < modelRow.length; at += 4) {
+                if (modelRow[at] !== colNum - 1) continue;
+                const evalType = Number(modelRow[at + 1]);
+                const evalVal = modelRow[at + 2];
+                const evalStyle = Number(modelRow[at + 3]);
+                if (evalType === 0 || evalType === 5) {
+                  const num = Number(evalVal);
+                  if (Number.isFinite(num)) {
+                    const numFmt = Number.isInteger(evalStyle)
+                      ? book.styles?.xfs?.[evalStyle]?.numFmt
+                      : undefined;
+                    const fmt = numFmt?.trim() || 'General';
+                    if (fmt === 'General' || fmt === '@') value = formatGeneral(num);
+                    else {
+                      const formatted = formatValue(num, fmt, book.date1904);
+                      value = !formatted.invalid && formatted.text ? formatted.text : String(num);
+                    }
+                  }
+                } else if (evalType === 1 && typeof evalVal === 'number') {
+                  value = book.sst[evalVal] ?? strings[evalVal] ?? '';
+                } else if (evalType === 3) {
+                  value = evalVal ? 'TRUE' : 'FALSE';
+                } else if (
+                  typeof evalVal === 'string' ||
+                  typeof evalVal === 'number' ||
+                  typeof evalVal === 'boolean'
+                ) {
+                  value = String(evalVal);
+                }
+                break;
               }
             }
           }

@@ -3,14 +3,6 @@ import { defineContract } from './contract';
 
 export type SkillOrigin = 'builtin' | 'user' | 'project';
 
-export interface SkillDependency {
-  status: 'missing' | 'installing' | 'ready' | 'error';
-  phase?: string;
-  received?: number;
-  total?: number;
-  error?: string;
-}
-
 export interface SkillView {
   id: string;
   name: string;
@@ -19,7 +11,7 @@ export interface SkillView {
   path: string;
   origin: SkillOrigin;
   group?: { id: string; label: string };
-  dependency?: SkillDependency;
+  localOnly?: boolean;
 }
 
 export type McpConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'error';

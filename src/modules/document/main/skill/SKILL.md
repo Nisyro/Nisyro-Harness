@@ -1,6 +1,6 @@
 ---
 name: document-reading
-description: Extract PDF, Word, PowerPoint, and Excel documents into Markdown and images using Nisyro's built-in local engine (zero upload, no token required), or optional MinerU cloud OCR for complex scans when authorized.
+description: Extract PDF, Word, PowerPoint, and Excel documents into Markdown and images using Nisyro's built-in local engine (offline, zero upload, no token required).
 ---
 
 # Read documents
@@ -15,15 +15,17 @@ Use the matching format skill (`docx`, `pptx`, `xlsx`, or `pdf`) for creating or
 
 ## Full Markdown extraction (`prepare_document`)
 
-`prepare_document` defaults to `engine: "local"` and runs **entirely locally** using Nisyro's built-in engine (no upload, no token required, up to 512 MiB). It converts OOXML documents into structured Markdown with extracted `images/` and extracts PDF text, bookmarks, and form fields while automatically rendering low-text/scanned PDF pages to PNG/JPEG images.
+`prepare_document` runs **entirely locally** using Nisyro's built-in engine (offline, zero upload, no token required, up to 512 MiB). It converts OOXML documents into structured Markdown with extracted `images/` and extracts PDF text, bookmarks, form fields, links, and annotations while automatically rendering low-text/scanned PDF pages to PNG/JPEG images.
 
 1. Call `nisyro` with `{"command":"prepare_document","input":{"ref":{"type":"workspace","id":"<file-path-or-entry-id>"}}}`. Optional parameters:
-   - `engine`: `"local"` (default, offline) or `"mineru"` (cloud OCR; requires user's MinerU token in Settings › Skills and explicit user consent to upload the original file).
    - `pageRange`: e.g. `"1-10"` or `"5-end"` for PDF/PPTX.
    - `password`: password for encrypted PDFs.
    - `renderScannedPages`: `true` by default; renders low-text PDF pages as images.
-   - `maxRenderedPages`: max low-text PDF pages to render (default `20`, max `200`).
+   - `renderAllPages`: `false` by default; set `true` to render every selected PDF page as an image (up to `maxRenderedPages`).
+   - `maxRenderedPages`: max PDF pages to render (default `20`, max `200`).
+   - `imageMaxEdge`: longest rendered PDF image edge in pixels (default `1440`, max `4096`).
    - `includeTrackedChanges`: include DOCX deleted tracked-change runs (default `false`).
+   - `includeImages`: extract embedded OOXML images into `images/` (default `true`).
 2. The result lists `content` (Markdown file), `characters`, `images` (extracted or rendered image paths), `engine`, and optional `warnings`. Read `content` in sections with `read` or `grep`. Inspect `images` directly for pictures, charts, or scanned pages.
 3. Call `nisyro` with `{"command":"release_document","input":{"jobId":"<returned-job-id>"}}` when finished to remove temporary files, even after an empty result or read error.
 

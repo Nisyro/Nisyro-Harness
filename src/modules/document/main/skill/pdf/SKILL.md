@@ -7,23 +7,23 @@ description: Create, read, inspect, merge, split, rotate, crop, watermark, encry
 
 - **Privacy vs share:** Never save previews, rendered PNG/JPGs, cropped zoom images, validation images, intermediate split/chunk PDFs, or temporary scripts in `chat-share` (shared deliverables). Put all previews and scratch files in `chat-sessions` (private working directory). Put only finished deliverables in `chat-share` or the project directory.
 - **Built-in local tools:** Prefer `nisyro` `office_read` (`outline: true` for bookmarks, `page`/`pages`/`pageRange`, `part`: `text`/`fields`/`annotations`/`links`/`layout`/`metadata`, `query`/`regex`/`caseSensitive`/`maxChars`, `password`), `office_check` (`pages`, `hasTextLayer`, `pagesWithTextCount`, `pagesWithoutText`, `pageSizes`, `outlineCount`, `fillableFieldCount`, `fillableFields`, `annotationCount`, `metadata`, `samplePages`, `password`), and `office_render` (up to 16 pages per call, `pageRange`, `region` crop zoom at up to `maxEdge: 4096`, `imageFormat`, `password`, no upload, no preview files written). Max 512 MiB.
-- **Full extraction & optional cloud OCR:** Use `document-reading` (`prepare_document`) which runs locally by default (auto-rendering scanned pages). Set `engine: "mineru"` ONLY when the user explicitly authorizes uploading the file to MinerU.
+- **Full extraction (offline):** Use `document-reading` (`prepare_document`) to extract PDF text, bookmarks, form fields, links, and annotations locally while auto-rendering scanned pages to images (or set `renderAllPages: true` for visual extraction).
 - **Environment & shell:** Run code via `command` matching the active shell (PowerShell 5.1, cmd, or Bash). Third-party packages and CLIs (`pypdf`, `pdfplumber`, `reportlab`, `pypdfium2`, `pdf-lib`, `qpdf`, `pdftotext`, `pdftoppm`, `pdfimages`, `pdftk`, `pytesseract`, `pdf2image`, `magick`) are NOT preinstalled — check availability before use.
 - **Navigation:** Use `read_skill` with `outline: true`, then `section` to jump straight to a workflow below (including [Filling PDF forms](#filling-pdf-forms)).
 
 # PDF Processing Guide
 
-| Task                                                   | Preferred tool                                                                                                               |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Read text / bookmarks / search (local)                 | `nisyro` `office_read`                                                                                                       |
-| Diagnostics (pages, text layer, form fields, metadata) | `nisyro` `office_check`                                                                                                      |
-| Visual inspection / QA / zoom crop                     | `nisyro` `office_render` (up to 16 pages/call, `pageRange`, `region` crop zoom, zero preview files)                          |
-| Merge, split, rotate, watermark, crop, encrypt/decrypt | `pypdf` or `qpdf`                                                                                                            |
-| Structured text & table extraction                     | `pdfplumber`                                                                                                                 |
-| Create new PDFs (canvas, flow, styled tables)          | `reportlab` or `pdf-lib`                                                                                                     |
-| High-speed page rendering / text extraction            | `pypdfium2`                                                                                                                  |
-| Fill AcroForm or non-fillable PDF forms                | `pypdf` / `pdf-lib` / `reportlab` overlay (see [Filling PDF forms](#filling-pdf-forms))                                      |
-| OCR scanned PDFs                                       | `nisyro office_render` (vision) · `document-reading` (MinerU, consent required) · `pytesseract` + `pypdfium2` (if installed) |
+| Task                                                   | Preferred tool                                                                                                                           |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Read text / bookmarks / search (local)                 | `nisyro` `office_read`                                                                                                                   |
+| Diagnostics (pages, text layer, form fields, metadata) | `nisyro` `office_check`                                                                                                                  |
+| Visual inspection / QA / zoom crop                     | `nisyro` `office_render` (up to 16 pages/call, `pageRange`, `region` crop zoom, zero preview files)                                      |
+| Merge, split, rotate, watermark, crop, encrypt/decrypt | `pypdf` or `qpdf`                                                                                                                        |
+| Structured text & table extraction                     | `pdfplumber`                                                                                                                             |
+| Create new PDFs (canvas, flow, styled tables)          | `reportlab` or `pdf-lib`                                                                                                                 |
+| High-speed page rendering / text extraction            | `pypdfium2`                                                                                                                              |
+| Fill AcroForm or non-fillable PDF forms                | `pypdf` / `pdf-lib` / `reportlab` overlay (see [Filling PDF forms](#filling-pdf-forms))                                                  |
+| OCR scanned PDFs                                       | `nisyro office_render` (vision) · `document-reading` (`prepare_document` local page images) · `pytesseract` + `pypdfium2` (if installed) |
 
 ## Python libraries
 
@@ -253,7 +253,7 @@ pdftk input.pdf rotate 1east output rotated.pdf
 ## OCR on scanned PDFs
 
 1. For short documents (a few pages), inspect pages directly with `nisyro` `office_render` (up to 4 pages per call).
-2. For large scanned PDFs or complex tables/formulas, use the `document-reading` skill (`prepare_document`) ONLY when the user authorizes uploading the original to MinerU.
+2. For large scanned PDFs, use the `document-reading` skill (`prepare_document`) to auto-render low-text pages locally to PNG/JPEG images (or set `renderAllPages: true`, up to `maxRenderedPages: 200`), then inspect the returned images directly.
 3. Local fallback (only when `pytesseract` + Tesseract + `pypdfium2`/`pdf2image` are installed): render pages into `chat-sessions`, run `pytesseract.image_to_string(img)`, and clean up scratch images.
 
 ## Filling PDF forms

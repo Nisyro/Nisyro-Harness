@@ -103,7 +103,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-it('exposes exactly three read-only commands even in plan mode without MinerU', async () => {
+it('exposes exactly three read-only commands even in plan mode', async () => {
   state.mode = 'plan';
   const result = await call('help', { domain: 'office', view: 'summary' });
   expect(Object.keys(officeDomain.commands).sort()).toEqual([

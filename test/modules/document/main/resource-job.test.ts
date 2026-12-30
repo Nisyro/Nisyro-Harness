@@ -23,19 +23,6 @@ vi.mock('../../../../src/modules/document/main/local-parse', async () => {
     }),
   };
 });
-vi.mock('../../../../src/modules/document/main/mineru', async () => {
-  const { copyFile, mkdir } = await import('node:fs/promises');
-  return {
-    documentToken: vi.fn(() => 'token'),
-    parseDocument: vi.fn(
-      async (_token: string, input: string, output: string, _signal?: AbortSignal) => {
-        await mkdir(output);
-        await copyFile(input, join(output, 'content.md'));
-        return { content: join(output, 'content.md'), characters: 0, images: [] };
-      },
-    ),
-  };
-});
 vi.mock('../../../../src/modules/workspace/main/documents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../src/modules/workspace/main/documents')>()),
   workspaceFilePath: vi.fn(),
@@ -49,11 +36,13 @@ import { documentJobsDirectory } from '../../../../src/core/capabilities/documen
 import { workspaceFilePath } from '../../../../src/modules/workspace/main/documents';
 import { workspaceResourceResolver } from '../../../../src/modules/workspace/main/read-resource';
 import { registerResourceResolver } from '../../../../src/core/capabilities/resources';
-import { documentToken, parseDocument } from '../../../../src/modules/document/main/mineru';
+import { parseDocumentLocally } from '../../../../src/modules/document/main/local-parse';
 
 registerResourceResolver('workspace', workspaceResourceResolver);
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 afterAll(() => rm(profile.root, { recursive: true, force: true }));
 
 it('reads a snapshot and never removes the original workspace document', async () => {
@@ -67,21 +56,13 @@ it('reads a snapshot and never removes the original workspace document', async (
   expect(await readFile(source, 'utf8')).toBe('edited after preparation');
 });
 
-it('rejects cleanup traversal and checks the token only when engine=mineru', async () => {
+it('rejects cleanup traversal', async () => {
   await expect(releaseDocumentResource('../original.pdf')).rejects.toThrow();
-  vi.mocked(documentToken).mockImplementationOnce(() => {
-    throw new Error('missing token');
-  });
-  await expect(
-    prepareDocumentResource({ type: 'workspace', id: 'missing.pdf' }, undefined, {
-      engine: 'mineru',
-    }),
-  ).rejects.toThrow('missing token');
 });
 
-it('forwards cancellation to parsing and removes the unfinished job', async () => {
+it('forwards cancellation to local parsing and removes the unfinished job', async () => {
   const received = Promise.withResolvers<AbortSignal>();
-  vi.mocked(parseDocument).mockImplementationOnce((_token, _input, _output, signal) => {
+  vi.mocked(parseDocumentLocally).mockImplementationOnce((_input, _output, _options, signal) => {
     received.resolve(signal!);
     return new Promise((_resolve, reject) => {
       signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
@@ -94,7 +75,6 @@ it('forwards cancellation to parsing and removes the unfinished job', async () =
     },
     undefined,
     controller.signal,
-    { engine: 'mineru' },
   );
   const signal = await received.promise;
   const rejection = expect(pending).rejects.toThrow();

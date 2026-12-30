@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { defineContract } from '../../core/protocol/contract';
 import { chatMediaViewSchema } from '../../core/protocol/agent';
-import { type SkillDependency } from '../../core/protocol/capabilities';
 import { CHAT_IMAGE_MAX_BYTES } from '../../core/protocol/chat-input';
 import {
   resourceRefSchema,
@@ -46,9 +45,6 @@ export const documentContract = defineContract(
       input: z.object({ format: z.enum(officeDocumentFormats), manual: z.boolean().optional() }),
       output: z.object({ sessionId: z.uuid(), path: z.string(), skillEnabled: z.boolean() }),
     },
-    readerTokenStatus: { input: z.undefined(), output: z.custom<SkillDependency>() },
-    saveReaderToken: { input: z.string().trim().min(1).max(4096), output: z.void() },
-    removeReaderToken: { input: z.undefined(), output: z.void() },
     read: { input: entryId, output: document },
     readOffice: { input: officeTarget, output: officeFile },
     saveOffice: {

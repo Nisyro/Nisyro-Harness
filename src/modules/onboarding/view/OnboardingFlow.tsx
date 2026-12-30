@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { ViewDefinition } from '../../../app/module';
 import { LlmStep } from './steps/LlmStep';
 import { WizardShell } from './WizardShell';
-import { CapabilitySetup } from './CapabilitySetup';
 import { onboardingClient } from './client';
 
 type OnboardingFlowProps = {
@@ -11,7 +10,7 @@ type OnboardingFlowProps = {
 };
 
 export function OnboardingFlow({ views, onWizardDone }: OnboardingFlowProps) {
-  const wizardSteps = [...views.flatMap((view) => view.onboarding ?? []), LlmStep, CapabilitySetup];
+  const wizardSteps = [...views.flatMap((view) => view.onboarding ?? []), LlmStep];
   const [step, setStep] = useState(0);
 
   const advance = () => setStep(step + 1);
@@ -27,7 +26,7 @@ export function OnboardingFlow({ views, onWizardDone }: OnboardingFlowProps) {
   return (
     <WizardShell
       onBack={step > 0 ? back : undefined}
-      onSkip={lastStep ? undefined : advance}
+      onSkip={lastStep ? finish : advance}
       step={step}
       stepCount={wizardSteps.length}
     >

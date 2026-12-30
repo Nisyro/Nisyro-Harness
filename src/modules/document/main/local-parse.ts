@@ -8,7 +8,9 @@ export interface LocalParseOptions {
   pageRange?: string;
   password?: string;
   renderScannedPages?: boolean;
+  renderAllPages?: boolean;
   maxRenderedPages?: number;
+  imageMaxEdge?: number;
   includeTrackedChanges?: boolean;
   includeImages?: boolean;
 }
@@ -56,13 +58,32 @@ async function detectFormat(
           : kind;
     return { format: kind, extension };
   }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  ) {
+    throw new Error(
+      'Legacy binary Office files (.doc, .ppt, .xls) are not supported directly. Convert to .docx, .pptx, or .xlsx first (for example with LibreOffice if installed).',
+    );
+  }
   if (fromExt?.format === 'pdf') return { format: 'pdf', extension: 'pdf' };
   throw new Error('Expected a PDF, Word, PowerPoint, or Excel file.');
 }
 
-function decodeImageDataUrl(dataUrl: string): Buffer | null {
-  const match = /^data:image\/(?:png|jpeg);base64,(.*)$/s.exec(dataUrl);
-  return match ? Buffer.from(match[1]!, 'base64') : null;
+function decodeImageDataUrl(dataUrl: string): { buffer: Buffer; ext: 'png' | 'jpg' } | null {
+  const match = /^data:image\/(png|jpeg);base64,(.*)$/s.exec(dataUrl);
+  if (!match) return null;
+  return {
+    buffer: Buffer.from(match[2]!, 'base64'),
+    ext: match[1] === 'jpeg' ? 'jpg' : 'png',
+  };
 }
 
 export async function parseDocumentLocally(
@@ -89,17 +110,19 @@ export async function parseDocumentLocally(
         pageRange: options.pageRange,
         password: options.password,
         renderScannedPages: options.renderScannedPages ?? true,
+        renderAllPages: options.renderAllPages ?? false,
         maxRenderedPages: options.maxRenderedPages ?? 20,
+        maxEdge: options.imageMaxEdge ?? 1440,
       },
       signal,
     );
     signal?.throwIfAborted();
     const images: string[] = [];
     for (const img of extracted.images) {
-      const buffer = decodeImageDataUrl(img.dataUrl);
-      if (!buffer) continue;
-      const imagePath = join(outputDir, 'images', 'page-' + img.page + '.png');
-      await writeFile(imagePath, buffer);
+      const decoded = decodeImageDataUrl(img.dataUrl);
+      if (!decoded) continue;
+      const imagePath = join(outputDir, 'images', 'page-' + img.page + '.' + decoded.ext);
+      await writeFile(imagePath, decoded.buffer);
       images.push(imagePath);
     }
     const content = join(outputDir, 'content.md');

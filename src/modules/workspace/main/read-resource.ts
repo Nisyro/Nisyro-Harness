@@ -25,7 +25,7 @@ export function documentHint(ref: ResourceRef, title: string, format: string) {
     readable: false,
     totalCharacters: null,
     nextOffset: null,
-    hint: 'Set path to ref.id for local files. Use nisyro office_render for selected DOCX, PPTX, XLSX or PDF page images, crops, or embedded media, office_read for DOCX/PPTX/XLSX/PDF content or raw XML parts, and office_check for diagnostics. Use the matching format skill for edits. Keep previews and scratch files in chat-sessions, never in chat-share. Use the document-reading skill (nisyro prepare_document) for local Markdown and image extraction; optional engine="mineru" uploads to MinerU only when authorized.',
+    hint: 'Set path to ref.id for local files. Use nisyro office_render for selected DOCX, PPTX, XLSX or PDF page images, crops, or embedded media, office_read for DOCX/PPTX/XLSX/PDF content or raw XML parts, and office_check for diagnostics. Use the matching format skill for edits. Keep previews and scratch files in chat-sessions, never in chat-share. Use the document-reading skill (nisyro prepare_document) for local Markdown and image extraction.',
   };
 }
 

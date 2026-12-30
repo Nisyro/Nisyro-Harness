@@ -15,12 +15,12 @@ description: Create, read, inspect, edit, or redline Word documents (.docx) and 
 
 A `.docx` is a ZIP archive of XML parts. Choose your approach by task:
 
-| Task                                | Approach                                                                                                                                                                                             |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Read & diagnose**                 | `nisyro` `office_read` + `office_check` (use `document-reading` / `prepare_document` only when the user authorizes uploading to MinerU; `pandoc -t markdown file.docx` only if installed and needed) |
-| **Visual QA**                       | `nisyro` `office_render` (up to 16 one-based pages per call, `pageRange`, `region` crop, `media` images, returns `totalPages`)                                                                       |
-| **Create new / fill blank starter** | Write a `docx` (docx-js) Node script (check `node -e "require('docx')"` first); overwrite an existing blank starter `.docx` in `chat-share` in place (and rename if it still has a default name)     |
-| **Edit existing / template**        | Unpack to `chat-sessions/unpacked/` with Python `zipfile` → edit `word/document.xml` in place → repack without directory entries (docx-js cannot open existing files)                                |
+| Task                                | Approach                                                                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Read & diagnose**                 | `nisyro` `office_read` + `office_check` (or `document-reading` / `prepare_document` for local Markdown + image extraction; `pandoc -t markdown file.docx` only if installed and needed)          |
+| **Visual QA**                       | `nisyro` `office_render` (up to 16 one-based pages per call, `pageRange`, `region` crop, `media` images, returns `totalPages`)                                                                   |
+| **Create new / fill blank starter** | Write a `docx` (docx-js) Node script (check `node -e "require('docx')"` first); overwrite an existing blank starter `.docx` in `chat-share` in place (and rename if it still has a default name) |
+| **Edit existing / template**        | Unpack to `chat-sessions/unpacked/` with Python `zipfile` → edit `word/document.xml` in place → repack without directory entries (docx-js cannot open existing files)                            |
 
 ## Creating with docx-js — gotchas
 

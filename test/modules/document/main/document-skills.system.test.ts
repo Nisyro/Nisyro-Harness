@@ -14,6 +14,7 @@ const emptyDb: SqlDatabase = {
 };
 
 const fetchMock = vi.fn();
+const removeSecretMock = vi.fn(async () => undefined);
 
 const requiredTechniques: Record<string, string[]> = {
   docx: [
@@ -58,18 +59,26 @@ const requiredTechniques: Record<string, string[]> = {
 };
 
 let root: string;
+let userDataDir: string;
 let skillsDir: string;
 let documentSkills: typeof import('../../../../src/modules/document/main/document-skills');
 
 beforeEach(async () => {
   vi.resetModules();
   root = mkdtempSync(join(tmpdir(), 'nisyro-builtin-document-skills-'));
+  userDataDir = join(root, 'user-data');
   skillsDir = join(root, '.nisyro', 'skills');
   fetchMock.mockReset();
+  removeSecretMock.mockClear();
   const { provideTestHostPorts } = await import('../../../core/host-mock');
   provideTestHostPorts({
-    paths: { home: () => root, temp: () => root },
+    paths: { home: () => root, temp: () => root, userData: () => userDataDir },
     network: { fetch: fetchMock },
+    secrets: {
+      read: () => null,
+      write: async () => undefined,
+      remove: removeSecretMock,
+    },
     database: () => emptyDb,
   });
   documentSkills = await import('../../../../src/modules/document/main/document-skills');
@@ -191,4 +200,46 @@ it('materializes all four built-in skills without network access', async () => {
     expect(existsSync(join(skillsDir, skill.name, 'SKILL.md'))).toBe(true);
   }
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('cleans up legacy MinerU credentials, downloaded runtime, and reader scripts idempotently', () => {
+  const runtimeDir = join(userDataDir, 'components', 'document-reading', '1');
+  mkdirSync(runtimeDir, { recursive: true });
+  writeFileSync(join(runtimeDir, 'ready'), '1');
+
+  const readerScriptsDir = join(skillsDir, 'document-reading', 'scripts');
+  mkdirSync(readerScriptsDir, { recursive: true });
+  writeFileSync(join(readerScriptsDir, 'read.py'), 'print("old")');
+  const readerSkill = join(skillsDir, 'document-reading', 'SKILL.md');
+  writeFileSync(readerSkill, '---\nname: document-reading\ndescription: local\n---\n');
+
+  const tokenFile = join(userDataDir, 'mineru-token.bin');
+  const unreadableBackup = join(userDataDir, 'mineru-token.bin.unreadable-abc.bak');
+  const keepSecret = join(userDataDir, 'llm-providers.bin');
+  writeFileSync(tokenFile, 'old-token');
+  writeFileSync(unreadableBackup, 'old-backup');
+  writeFileSync(keepSecret, 'keep-me');
+
+  documentSkills.cleanupLegacyDocumentArtifacts();
+
+  expect(existsSync(join(userDataDir, 'components', 'document-reading'))).toBe(false);
+  expect(existsSync(join(userDataDir, 'components'))).toBe(false);
+  expect(existsSync(readerScriptsDir)).toBe(false);
+  expect(existsSync(readerSkill)).toBe(true);
+  expect(existsSync(tokenFile)).toBe(false);
+  expect(existsSync(unreadableBackup)).toBe(false);
+  expect(existsSync(keepSecret)).toBe(true);
+  expect(removeSecretMock).toHaveBeenCalledWith('mineru-token');
+
+  const otherComponent = join(userDataDir, 'components', 'other-file');
+  mkdirSync(join(userDataDir, 'components'), { recursive: true });
+  writeFileSync(otherComponent, 'keep');
+  mkdirSync(join(userDataDir, 'components', 'document-reading'), { recursive: true });
+
+  documentSkills.cleanupLegacyDocumentArtifacts();
+
+  expect(existsSync(join(userDataDir, 'components', 'document-reading'))).toBe(false);
+  expect(readFileSync(otherComponent, 'utf8')).toBe('keep');
+
+  expect(() => documentSkills.cleanupLegacyDocumentArtifacts()).not.toThrow();
 });

@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { SkillOrigin, SkillView } from '../protocol/capabilities';
 import { discoverProjectSkills } from './discovery';
-import { documentReader, readyDocumentReader } from './documents';
+import { documentReader } from './documents';
 import { hostPorts } from '../ports';
 import { builtinSkills } from './commands';
 
@@ -54,10 +54,7 @@ export function readDisabledSkills(): Set<string> {
 }
 
 export function effectiveDisabledSkills(): Set<string> {
-  const disabled = readDisabledSkills();
-  const reader = documentReader();
-  if (reader && reader.dependency().status !== 'ready') disabled.add(reader.skill);
-  return disabled;
+  return readDisabledSkills();
 }
 
 const DISABLED_PATHS_KEY = 'skills-disabled-paths';
@@ -108,12 +105,10 @@ function globalSkills(): (SkillView & { disableModelInvocation?: boolean })[] {
           id: path,
           name: entry.name,
           description,
-          enabled:
-            !disabled.has(entry.name) &&
-            (entry.name !== reader?.skill || reader.dependency().status === 'ready'),
+          enabled: !disabled.has(entry.name),
           path,
           origin,
-          dependency: entry.name === reader?.skill ? reader.dependency() : undefined,
+          ...(entry.name === reader?.skill && { localOnly: true }),
           ...(disableModelInvocation && { disableModelInvocation }),
         });
       } finally {
@@ -159,7 +154,6 @@ export async function listSkills(projectId?: string | null): Promise<SkillView[]
 }
 
 export async function setGlobalSkillEnabled(name: string, enabled: boolean): Promise<void> {
-  if (name === documentReader()?.skill && enabled) await readyDocumentReader().verify();
   const disabled = readDisabledSkills();
   if (enabled) disabled.delete(name);
   else disabled.add(name);

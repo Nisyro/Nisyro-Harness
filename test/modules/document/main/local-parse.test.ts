@@ -28,10 +28,12 @@ vi.mock('../../../../src/modules/document/main/office/raster', () => ({
 
 import { parseDocumentLocally } from '../../../../src/modules/document/main/local-parse';
 import { processOffice } from '../../../../src/modules/document/main/office/client';
+import { extractPdfDocument } from '../../../../src/modules/document/main/office/raster';
 
 const root = mkdtempSync(join(tmpdir(), 'nisyro-local-parse-'));
 beforeEach(() => {
   vi.mocked(processOffice).mockClear();
+  vi.mocked(extractPdfDocument).mockClear();
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
 
@@ -93,4 +95,56 @@ it('parses PDF locally and writes rendered scanned page images', async () => {
   expect(result.scannedPages).toEqual([1]);
   expect(result.images).toHaveLength(1);
   expect(await readFile(result.content, 'utf8')).toContain('Sample PDF');
+});
+
+it('saves JPEG rendered PDF pages with .jpg extension and forwards render options', async () => {
+  vi.mocked(extractPdfDocument).mockResolvedValueOnce({
+    markdown: '# JPEG PDF\n\n## Page 1\n\n![Page 1](images/page-1.jpg)\n',
+    pages: 1,
+    scannedPages: [],
+    images: [{ page: 1, dataUrl: 'data:image/jpeg;base64,/9j/4AAQ' }],
+    warnings: [],
+  });
+  const input = join(root, 'photo.pdf');
+  const output = join(root, 'photo-out');
+  await writeFile(input, '%PDF-1.7\n');
+  const result = await parseDocumentLocally(input, output, {
+    renderAllPages: true,
+    imageMaxEdge: 2048,
+  });
+  expect(extractPdfDocument).toHaveBeenCalledWith(
+    expect.objectContaining({ renderAllPages: true, maxEdge: 2048 }),
+    undefined,
+  );
+  expect(result.images).toHaveLength(1);
+  expect(result.images[0]).toMatch(/page-1\.jpg$/);
+  expect(await readFile(result.content, 'utf8')).toContain('images/page-1.jpg');
+});
+
+it('rejects legacy binary OLE2 Office files with an actionable conversion message', async () => {
+  const input = join(root, 'legacy.doc');
+  const output = join(root, 'legacy-out');
+  await writeFile(input, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]));
+  await expect(parseDocumentLocally(input, output)).rejects.toThrow(
+    'Legacy binary Office files (.doc, .ppt, .xls)',
+  );
+});
+
+it('evaluates uncached XLSX formulas in local Markdown export', async () => {
+  const parts = unzipSync(Buffer.from(xlsx, 'base64'));
+  const sheetKey = Object.keys(parts).find((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name));
+  if (!sheetKey) throw new Error('Worksheet XML missing from template');
+  const xml = new TextDecoder().decode(parts[sheetKey]!);
+  parts[sheetKey] = strToU8(
+    xml.replace(
+      /<sheetData\b[^>]*>[\s\S]*?<\/sheetData>/,
+      '<sheetData><row r="1"><c r="A1"><f>1+2</f></c></row></sheetData>',
+    ),
+  );
+  const input = join(root, 'uncached.xlsx');
+  const output = join(root, 'uncached-out');
+  await writeFile(input, zipSync(parts));
+  const result = await parseDocumentLocally(input, output);
+  const markdown = await readFile(result.content, 'utf8');
+  expect(markdown).toContain('| 3 |');
 });

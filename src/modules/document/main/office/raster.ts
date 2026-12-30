@@ -361,6 +361,7 @@ export async function extractPdfDocument(
     pageRange?: string;
     password?: string;
     renderScannedPages?: boolean;
+    renderAllPages?: boolean;
     maxRenderedPages?: number;
     maxEdge?: number;
   },
@@ -375,6 +376,7 @@ export async function extractPdfDocument(
           ...(request.pageRange && { pageRange: request.pageRange }),
           ...(request.password && { password: request.password }),
           renderScannedPages: request.renderScannedPages ?? true,
+          renderAllPages: request.renderAllPages ?? false,
           maxRenderedPages: request.maxRenderedPages ?? 20,
           maxEdge: request.maxEdge ?? 1440,
         }) +

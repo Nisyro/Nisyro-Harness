@@ -29,24 +29,10 @@ vi.mock('../../../src/modules/document/main/local-parse', async () => {
     },
   };
 });
-vi.mock('../../../src/modules/document/main/mineru', async () => {
-  const { copyFile, mkdir } = await import('node:fs/promises');
-  return {
-    DOCUMENT_SKILL: 'document-reading',
-    documentToken: () => 'token',
-    parseDocument: async (_token: string, input: string, output: string) => {
-      await mkdir(output);
-      await copyFile(input, join(output, 'content.md'));
-      return { content: join(output, 'content.md'), characters: 0, images: [] };
-    },
-  };
-});
 
 provideTestHostPorts({ paths: { userData: () => profile.root, temp: () => profile.root } });
 registerDocumentReader({
   skill: 'document-reading',
-  dependency: () => ({ status: 'ready' }),
-  verify: async () => {},
   prepare: prepareDocumentFile,
 });
 afterEach(() => {

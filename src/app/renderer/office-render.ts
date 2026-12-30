@@ -70,6 +70,7 @@ type PdfExtractRequest = {
   pageRange?: string;
   password?: string;
   renderScannedPages?: boolean;
+  renderAllPages?: boolean;
   maxRenderedPages?: number;
   maxEdge?: number;
 };
@@ -670,7 +671,7 @@ async function checkPdf(request: PdfCheckRequest) {
     const warnings: string[] = [];
     if (!hasTextLayer) {
       warnings.push(
-        'No text layer detected in the sampled pages. Use office_render or prepare_document for visual reading, or optional MinerU with user consent.',
+        'No text layer detected in the sampled pages. Use office_render or prepare_document for visual reading.',
       );
     } else if (pagesWithoutText.length > 0) {
       warnings.push(
@@ -696,6 +697,10 @@ async function checkPdf(request: PdfCheckRequest) {
   } finally {
     await task.destroy();
   }
+}
+
+function escapeMdCell(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' <br> ');
 }
 
 async function extractPdf(request: PdfExtractRequest) {
@@ -741,12 +746,21 @@ async function extractPdf(request: PdfExtractRequest) {
             typeof first.value === 'boolean')
             ? String(first.value)
             : '';
-        lines.push('| ' + name + ' | ' + firstType + ' | ' + firstValue + ' |');
+        lines.push(
+          '| ' +
+            escapeMdCell(name) +
+            ' | ' +
+            escapeMdCell(firstType) +
+            ' | ' +
+            escapeMdCell(firstValue) +
+            ' |',
+        );
       }
       lines.push('');
     }
 
     const renderScanned = request.renderScannedPages ?? true;
+    const renderAll = request.renderAllPages ?? false;
     const maxRendered = request.maxRenderedPages ?? 20;
     const maxEdge = request.maxEdge ?? 1440;
 
@@ -755,26 +769,60 @@ async function extractPdf(request: PdfExtractRequest) {
       try {
         const content = await source.getTextContent();
         const text = extractPageText(content.items);
+        const lowText = text.replace(/\s+/g, '').length < 20;
+        if (lowText) scannedPages.push(page);
         lines.push('## Page ' + page, '');
-        if (text.replace(/\s+/g, '').length < 20) {
-          scannedPages.push(page);
-          if (renderScanned && images.length < maxRendered) {
-            const canvas = await renderPdfPageCanvas(source, maxEdge);
-            const encoded = encode(canvas, page, 'auto');
-            images.push({ page, dataUrl: encoded.dataUrl });
-            lines.push('![Page ' + page + '](images/page-' + page + '.png)', '');
+        if ((renderAll || (renderScanned && lowText)) && images.length < maxRendered) {
+          const canvas = await renderPdfPageCanvas(source, maxEdge);
+          const encoded = encode(canvas, page, 'auto');
+          const ext = encoded.dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png';
+          images.push({ page, dataUrl: encoded.dataUrl });
+          lines.push('![Page ' + page + '](images/page-' + page + '.' + ext + ')', '');
+        }
+        if (text) lines.push(text, '');
+        else if (lowText) lines.push('_No embedded text layer on this page._', '');
+
+        const annots = await source.getAnnotations();
+        const pageLinks: string[] = [];
+        const pageNotes: string[] = [];
+        for (const annot of annots as Record<string, unknown>[]) {
+          const subtype = typeof annot.subtype === 'string' ? annot.subtype : '';
+          if (subtype === 'Link' && typeof annot.url === 'string' && annot.url) {
+            if (!pageLinks.includes(annot.url)) pageLinks.push(annot.url);
           }
-          if (text) lines.push(text, '');
-          else lines.push('_No embedded text layer on this page._', '');
-        } else {
-          lines.push(text, '');
+          const contents =
+            typeof annot.contentsObj === 'object' &&
+            annot.contentsObj &&
+            'str' in annot.contentsObj &&
+            typeof annot.contentsObj.str === 'string'
+              ? annot.contentsObj.str.trim()
+              : typeof annot.contents === 'string'
+                ? annot.contents.trim()
+                : '';
+          if (contents && subtype !== 'Widget') {
+            pageNotes.push((subtype ? '[' + subtype + '] ' : '') + contents);
+          }
+        }
+        if (pageLinks.length) {
+          lines.push('**Links:**', ...pageLinks.map((url) => '- ' + url), '');
+        }
+        if (pageNotes.length) {
+          lines.push('**Annotations:**', ...pageNotes.map((note) => '- ' + note), '');
         }
       } finally {
         source.cleanup();
       }
     }
 
-    if (scannedPages.length > maxRendered && renderScanned) {
+    if (renderAll && targetPages.length > maxRendered) {
+      warnings.push(
+        'Rendered first ' +
+          maxRendered +
+          ' of ' +
+          targetPages.length +
+          ' selected pages. Use office_render or pageRange to inspect remaining pages.',
+      );
+    } else if (!renderAll && scannedPages.length > maxRendered && renderScanned) {
       warnings.push(
         'Rendered first ' +
           maxRendered +

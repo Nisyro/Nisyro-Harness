@@ -33,7 +33,6 @@ import {
 } from '../../../../ui/Dialog';
 import { capabilitiesClient } from '../client';
 import { errorMessage } from '../../../../core/protocol/contract';
-import { DocumentCapabilitiesSetup, DocumentTokenDialog } from '../../../document/view';
 import { builtinSkillIcon, skillIconSurfaceClass } from '../../../chat/view';
 
 const ORIGINS = ['builtin', 'user', 'project'] as const;
@@ -104,7 +103,6 @@ export function SkillsTab() {
   const [filter, setFilter] = useState<'all' | SkillOrigin>('all');
   const [viewing, setViewing] = useState<SkillView | null>(null);
   const [uploading, setUploading] = useState<SkillView | null>(null);
-  const [configuringToken, setConfiguringToken] = useState(false);
 
   const toggle = async (skill: SkillView, next: boolean) => {
     if (!window.nisyro || busy) return;
@@ -152,7 +150,6 @@ export function SkillsTab() {
   return (
     <div className="grid gap-10">
       <SectionHeader title={i18nT('settings.skills')} />
-      <DocumentCapabilitiesSetup />
       {skills && skills.length > 0 && (
         <SegmentedControl
           className="justify-self-start in-data-wallpaper:wallpaper-panel in-data-wallpaper:shadow-hairline"
@@ -217,21 +214,6 @@ export function SkillsTab() {
                     >
                       {skill.path}
                     </span>
-                    {skill.dependency &&
-                      skill.dependency.status !== 'ready' &&
-                      (skill.dependency.status === 'error' ? (
-                        <span
-                          className="truncate text-ui-subhead text-danger"
-                          role="status"
-                          title={skill.dependency.error}
-                        >
-                          {skill.dependency.error ?? i18nT('settings.unable_to_read_mineru')}
-                        </span>
-                      ) : (
-                        <span className="text-ui-subhead text-ink-2" role="status">
-                          {i18nT('settings.mineru_token_needs_to')}
-                        </span>
-                      ))}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -259,11 +241,11 @@ export function SkillsTab() {
                     aria-label={i18nT('settings.upload_to_the_remote', {
                       value0: skill.name,
                     })}
-                    disabled={!!skill.dependency}
+                    disabled={!!skill.localOnly}
                     onClick={() => setUploading(skill)}
                     size="icon-sm"
                     title={
-                      skill.dependency
+                      skill.localOnly
                         ? i18nT('settings.this_component_is_only')
                         : i18nT('settings.upload_to_remote_project')
                     }
@@ -271,18 +253,12 @@ export function SkillsTab() {
                   >
                     <CloudUpload />
                   </Button>
-                  {skill.dependency && skill.dependency.status !== 'ready' ? (
-                    <Button size="sm" onClick={() => setConfiguringToken(true)}>
-                      {i18nT('settings.configure_token')}
-                    </Button>
-                  ) : (
-                    <Switch
-                      checked={skill.enabled}
-                      disabled={busy}
-                      label={i18nT('settings.enable', { value0: skill.name })}
-                      onChange={(next) => void toggle(skill, next)}
-                    />
-                  )}
+                  <Switch
+                    checked={skill.enabled}
+                    disabled={busy}
+                    label={i18nT('settings.enable', { value0: skill.name })}
+                    onChange={(next) => void toggle(skill, next)}
+                  />
                 </div>
               </li>
             ))}
@@ -298,11 +274,6 @@ export function SkillsTab() {
         />
       )}
       {uploading && <SkillUploadDialog onClose={() => setUploading(null)} skill={uploading} />}
-      <DocumentTokenDialog
-        configured={false}
-        open={configuringToken}
-        onOpenChange={setConfiguringToken}
-      />
     </div>
   );
 }
