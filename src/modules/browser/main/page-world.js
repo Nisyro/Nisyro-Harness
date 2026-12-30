@@ -777,6 +777,27 @@ export default function pageAction(input, nonce) {
   if (!el.contains(hit(x, y))) throw Error('Target is obscured. Inspect again.');
   ensureOrdinaryField(el);
   ensureOrdinaryField(hit(x, y));
+  if (input.action === 'activateControl') {
+    if (x !== input.x || y !== input.y)
+      throw Error('Target moved before activation. Inspect again.');
+    if (
+      !el.matches(
+        'button,input[type=button],input[type=submit],input[type=reset],input[type=checkbox],input[type=radio],summary',
+      )
+    )
+      return { activated: false };
+    el.focus({ preventScroll: true });
+    if (
+      !connected(el) ||
+      !visible(el) ||
+      el.matches(':disabled,[aria-disabled=true]') ||
+      !el.contains(hit(x, y))
+    )
+      throw Error('Control changed while taking focus. Inspect again.');
+    ensureOrdinaryField(el);
+    el.click();
+    return { activated: true };
+  }
   if (input.action === 'check') {
     if (
       !el.matches(

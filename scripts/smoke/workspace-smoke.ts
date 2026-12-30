@@ -307,13 +307,13 @@ app
       if (request.url === '/inner') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
-          `<input aria-label="Nested note"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save nested</button><output></output>`,
+          `<input aria-label="Nested note"><button onclick="setTimeout(()=>document.querySelector('output').textContent=document.querySelector('input').value,200)">Save nested</button><output></output>`,
         );
         return;
       }
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(
-        `<input aria-label="Frame topic"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Update</button><output></output><input type="password" value="hidden-frame-value"><button onclick="location.href='/new'">Continue</button><iframe style="display:block;margin-left:17px;border:6px solid" width="420" height="85" title="Nested editor" src="http://127.0.0.1:${request.socket.localPort}/inner"></iframe>`,
+        `<input aria-label="Frame topic"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Update</button><output></output><input type="password" value="hidden-frame-value"><button onclick="location.href='/new'">Continue</button><iframe style="display:block;margin-left:17px;border:6px solid;transform:skewX(6deg) scale(.92);transform-origin:25% 85%" width="420" height="85" title="Nested editor" src="http://127.0.0.1:${request.socket.localPort}/inner"></iframe>`,
       );
     });
     await new Promise<void>((resolve) => childSite.listen(0, resolve));
@@ -323,7 +323,7 @@ app
       if (request.url === '/frame-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(
-          `<title>Frame test</title><iframe width="600" height="200" title="Embedded form" src="http://localhost:${childAddress.port}/frame"></iframe><button id="cover" onclick="document.querySelector('aside').hidden=false">Cover</button><aside hidden style="position:fixed;inset:0;background:white"></aside>`,
+          `<title>Frame test</title><section style="margin:40px 16px;rotate:4deg;scale:.88;transform-origin:20% 70%"><iframe style="transform:translate(12px,9px) rotate(-2deg);transform-origin:80% 10%;border:4px solid" width="600" height="200" title="Embedded form" src="http://localhost:${childAddress.port}/frame"></iframe></section><button id="cover" onclick="document.querySelector('aside').hidden=false">Cover</button><aside hidden style="position:fixed;inset:0;background:white"></aside>`,
         );
         return;
       }
@@ -924,7 +924,17 @@ app
         action: 'fill',
         text: 'Two levels',
       });
+      assert.match(
+        JSON.stringify(await runBrowser('browser_frame_read', { ...nestedScope, action: 'form' })),
+        /Two levels/,
+      );
       await runBrowser('browser_frame_act', { ...nestedScope, ref: save.ref, action: 'click' });
+      await runBrowser('browser_frame_read', {
+        ...nestedScope,
+        action: 'wait',
+        selector: 'output',
+        text: 'Two levels',
+      });
       assert.match(
         JSON.stringify(
           await runBrowser('browser_frame_read', {
@@ -934,6 +944,16 @@ app
           }),
         ),
         /Two levels/,
+      );
+      await assert.rejects(
+        runBrowser('browser_frame_read', {
+          ...nestedScope,
+          action: 'wait',
+          selector: 'output',
+          text: 'never set',
+          timeout: 150,
+        }),
+        /Frame wait timed out/,
       );
       const controls = z
         .object({
@@ -962,6 +982,12 @@ app
         ...childScope,
         action: 'click',
         ref: updateButton.ref,
+      });
+      await runBrowser('browser_frame_read', {
+        ...childScope,
+        action: 'wait',
+        selector: 'output',
+        text: 'Frame value',
       });
       assert.match(
         JSON.stringify(

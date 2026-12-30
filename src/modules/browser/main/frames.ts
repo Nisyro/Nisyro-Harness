@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pageCode, pageResult } from './automation';
@@ -40,6 +41,28 @@ const offset = z.int().min(0).max(1000000).default(0);
 const pagination = { offset, limit: z.int().min(1).max(40).default(20) };
 export const frameRead = z.discriminatedUnion('action', [
   z.strictObject({ ...frameScope, action: z.literal('list') }),
+  z.strictObject({
+    ...scope,
+    action: z.literal('wait'),
+    selector,
+    text: z.string().min(1).max(512).optional(),
+    state: z
+      .enum([
+        'visible',
+        'hidden',
+        'enabled',
+        'disabled',
+        'focused',
+        'checked',
+        'unchecked',
+        'expanded',
+        'collapsed',
+        'invalid',
+        'selected',
+      ])
+      .default('visible'),
+    timeout: z.int().min(100).max(15000).default(5000),
+  }),
   z.strictObject({
     ...scope,
     action: z.literal('inspect'),
@@ -199,7 +222,9 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
         );
         const result = placement.safeParse(raw.result.value);
         if (!result.success)
-          throw new Error('The frame is hidden or transformed. Ask the user to take over.');
+          throw new Error(
+            'The frame is hidden or its geometry is unsupported. Ask the user to take over.',
+          );
         return result.data;
       };
     }
@@ -267,6 +292,20 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
       return pageResult(result.result.value);
     };
     const info = { frameId: input.frameId, origin: child.frame.securityOrigin };
+    if (input.action === 'wait') {
+      const deadline = Date.now() + input.timeout;
+      do {
+        check();
+        if (!(await bounds()).exposed)
+          throw new Error('Frame is offscreen or obscured. Inspect the containing page.');
+        const result = z.object({ matched: z.boolean() }).parse(await evaluate(input));
+        if (result.matched) return { ...info, matched: true };
+        await delay(75);
+      } while (Date.now() < deadline);
+      throw new Error(
+        'Frame wait timed out. Check its current document before repeating any action.',
+      );
+    }
     if (input.action === 'inspect' || input.action === 'text' || input.action === 'form') {
       if (!viewport.exposed)
         throw new Error('Frame is offscreen or obscured. Scroll the page and check for overlays.');
@@ -277,6 +316,22 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
     const first = await bounds(undefined, true);
     if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
     const point = location.parse(await evaluate({ action: 'locate', ref: input.ref }));
+    const settled = await send(
+      'Runtime.evaluate',
+      {
+        contextId,
+        expression:
+          'new Promise(resolve=>{const id=setTimeout(()=>resolve(false),1500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(id);resolve(true)}))})',
+        awaitPromise: true,
+        returnByValue: true,
+      },
+      child.session,
+    );
+    if (remote.parse(settled).result.value !== true)
+      throw new Error('Frame did not finish rendering. Inspect again.');
+    const stable = location.parse(await evaluate({ action: 'locate', ref: input.ref }));
+    if (stable.x !== point.x || stable.y !== point.y)
+      throw new Error('Target moved before input. Inspect again.');
     const before = await bounds(point);
     if (!before.exposed) throw new Error('The target is obscured by the containing page.');
     if (input.action === 'fill') {
@@ -301,6 +356,12 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
         const after = await bounds(next);
         if (!after.exposed || after.x !== before.x || after.y !== before.y)
           throw new Error('Target moved during hover. Inspect again.');
+        const activation = z
+          .object({ activated: z.boolean() })
+          .parse(
+            await evaluate({ action: 'activateControl', ref: input.ref, x: next.x, y: next.y }),
+          );
+        if (activation.activated) return { ...info, dispatched: true, method: 'control' };
         await mouse('mousePressed');
         await mouse('mouseReleased');
       }
