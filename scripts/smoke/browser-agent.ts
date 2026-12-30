@@ -35,7 +35,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
     setup +
       `const probe=await call('browser_probe',{tabId:plan.tabId,revision:plan.revision,tests:[{role:'textbox',name:'Topic',count:1}]});if(!probe.untrusted.tests[0].matched)return probe;return await call('browser_program',{...plan,stepBudget:1})`,
     setup +
-      `const {programs:[checkpoint]}=await call('browser_program_status',{programId:plan.programId}); if(checkpoint.status!=='checkpoint'||checkpoint.nextStep!==1) return checkpoint;return await call('browser_program',{...plan,resumeFrom:checkpoint.nextStep})`,
+      `const comparison=await call('browser_compare',{sources:tabs.map(({tabId,revision})=>({tabId,revision})),fields:{heading:{selector:'h2'},route:{selector:'body > p:last-of-type'}}}); if(!comparison.complete || comparison.fields[0].status!=='equal'||comparison.fields[1].status!=='different')return comparison;const {programs:[checkpoint]}=await call('browser_program_status',{programId:plan.programId}); if(checkpoint.status!=='checkpoint'||checkpoint.nextStep!==1) return checkpoint;return await call('browser_program',{...plan,resumeFrom:checkpoint.nextStep})`,
   ];
   const provider = createServer((request, response) => {
     if (request.url !== '/v1/chat/completions') {
@@ -80,6 +80,7 @@ export async function exerciseAgent(window: BrowserWindow, sessionId: string, ur
           'browser_frames',
           'browser_program_status',
           'browser_probe',
+          'browser_compare',
           'browser_answer_dialog',
           'browser_history',
           'browser_network',

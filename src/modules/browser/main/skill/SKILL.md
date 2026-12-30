@@ -191,3 +191,24 @@ return await tools.nisyro({
   },
 });
 ```
+
+## Compare open tabs
+
+Use browser_compare when two to eight relevant tabs are already open. Only include the pages the user wants to compare. It preserves focus and can read background tabs. Keep each source's tabId and revision from browser_tabs. Name one to ten fields, each with a unique CSS selector. Override selectors by field name when sites have different layouts. Each field uses text unless read is name, checked, href or datetime. Values use exact equality after whitespace normalization for text. A missing, ambiguous, oversized or sensitive cell makes that field incomplete. Never report these as equal. Check each source and cite the matching page. The comparison checks navigation revisions and does not freeze live page updates.
+
+```js
+const listing = await tools.nisyro({ command: 'browser_tabs', input: {} });
+if (listing.isError) return listing.error;
+const pages = listing.data.tabs.filter((tab) =>
+  tab.url.startsWith('https://shop.example/product/'),
+);
+if (pages.length !== 2) return { found: pages.length };
+const sources = pages.map(({ tabId, revision }) => ({ tabId, revision }));
+sources[1].selectors = { price: '.sale-price' };
+return await tools.nisyro({
+  command: 'browser_compare',
+  input: { sources, fields: { name: { selector: 'h1' }, price: { selector: '.price' } } },
+});
+```
+
+If a page is still loading, wait for it by tabId and read browser_tabs again. If a source changed, discard its old revision and check that the destination is still relevant before comparing again. For changing lists, use browser_rows on each tab and join by a unique user-relevant identifier inside run_code.

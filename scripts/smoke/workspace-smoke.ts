@@ -800,6 +800,49 @@ app
       );
       await runBrowser('browser_open', { url });
       await runBrowser('browser_wait', { text: 'returning' });
+      const listing = z.object({
+        active: z.uuid(),
+        tabs: z.array(z.object({ tabId: z.uuid(), revision: z.number() })),
+      });
+      const openedTabs = listing.parse(await runBrowser('browser_tabs'));
+      const original = openedTabs.tabs.find((t) => t.tabId === scope.tabId);
+      const second = openedTabs.tabs.find((t) => t.tabId === openedTabs.active);
+      assert.ok(original && second && original.tabId !== second.tabId);
+      const sources = [original, second];
+      const compare = await runBrowser('browser_compare', {
+        sources,
+        fields: {
+          visit: { selector: 'p' },
+          button: { selector: '#reveal' },
+          ambiguous: { selector: 'button' },
+          absent: { selector: '.not-here' },
+          sensitive: { selector: 'input[type=password]' },
+          invalid: { selector: '[' },
+        },
+      });
+      const comparison = z
+        .object({
+          complete: z.literal(false),
+          fields: z.array(z.object({ name: z.string(), status: z.string() })),
+        })
+        .parse(compare);
+      assert.equal(comparison.fields.find((item) => item.name === 'visit')?.status, 'different');
+      assert.equal(comparison.fields.find((item) => item.name === 'button')?.status, 'equal');
+      for (const reason of ['ambiguous', 'missing', 'unavailable', 'invalid-selector'])
+        assert.ok(JSON.stringify(compare).includes(reason));
+      assert.doesNotMatch(JSON.stringify(compare), /fixture-password/);
+      const outdated = await runBrowser('browser_compare', {
+        sources: [scope, second, { tabId: randomUUID(), revision: 1 }],
+        fields: { visit: { selector: 'p' } },
+      });
+      const reasons = z
+        .object({ sources: z.array(z.object({ ok: z.boolean(), reason: z.string().optional() })) })
+        .parse(outdated).sources;
+      assert.deepEqual(
+        reasons.map((item) => item.reason ?? 'ok'),
+        ['changed', 'ok', 'missing'],
+      );
+      assert.equal(listing.parse(await runBrowser('browser_tabs')).active, openedTabs.active);
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);

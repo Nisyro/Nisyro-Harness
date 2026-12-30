@@ -629,6 +629,45 @@ export default function pageAction(input, nonce) {
       nextOffset: value.length > end ? end : null,
     };
   }
+  if (input.action === 'compare') {
+    function extract(field) {
+      let match;
+      let count = 0;
+      try {
+        for (const element of query(field.selector)) {
+          if (!visible(element)) continue;
+          match = element;
+          count++;
+        }
+      } catch {
+        return { status: 'invalid-selector', count: 0 };
+      }
+      if (!match) return { status: 'missing', count: 0 };
+      if (count !== 1) return { status: 'ambiguous', count };
+      if (sensitive(match)) return { status: 'unavailable', count };
+      let value;
+      if (field.read === 'text') value = rendered(match).replace(/\s+/g, ' ').trim();
+      if (field.read === 'name') {
+        value = describe(match).name;
+        if (value.length >= 200) return { status: 'too-long', count };
+      }
+      if (field.read === 'datetime') value = match.getAttribute('datetime');
+      if (field.read === 'href' && match.matches('a[href]') && /^https?:/.test(match.href))
+        value = match.href;
+      if (field.read === 'checked') {
+        if (match.matches('input[type=checkbox],input[type=radio]') && !match.indeterminate)
+          value = match.checked;
+        else if (match.matches('[aria-checked=true],[aria-checked=false]'))
+          value = match.getAttribute('aria-checked') === 'true';
+      }
+      if (value == null || value === '') return { status: 'unavailable', count };
+      if (typeof value === 'string' && value.length > 512) return { status: 'too-long', count };
+      return { status: 'ok', value };
+    }
+    return Object.fromEntries(
+      Object.entries(input.fields).map(([name, field]) => [name, extract(field)]),
+    );
+  }
   if (input.action === 'rows') {
     const matches = Array.from(query(input.selector)).filter(visible);
     function extract(row, spec) {
