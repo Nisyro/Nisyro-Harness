@@ -324,3 +324,57 @@ func TestAuthorizedRootCannotBeALink(t *testing.T) {
 		}
 	}
 }
+
+func TestEditContextExtraction(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 20; i++ {
+		lines = append(lines, "line "+string(rune('a'+(i-1)%26)))
+	}
+	lines[9] = "target_old"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sample.txt")
+	content := strings.Join(lines, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("middle of file keeps 3 context lines each side", func(t *testing.T) {
+		got := Run(context.Background(), dir, Request{
+			Action:   "edit",
+			Path:     "sample.txt",
+			OldText:  "target_old",
+			Content:  "target_new_1\ntarget_new_2",
+			Writable: true,
+		})
+		if got.Error != "" {
+			t.Fatal(got.Error)
+		}
+		if got.Edit == nil {
+			t.Fatal("expected edit context")
+		}
+		if got.Edit.StartLine != 7 || got.Edit.OldLines != 7 || got.Edit.NewLines != 8 {
+			t.Fatalf("unexpected edit range: %+v", got.Edit)
+		}
+		if !strings.Contains(got.Edit.OldSnippet, "target_old") || !strings.Contains(got.Edit.NewSnippet, "target_new_2") {
+			t.Fatalf("unexpected snippets: %+v", got.Edit)
+		}
+	})
+	t.Run("top and bottom clamp cleanly", func(t *testing.T) {
+		smallPath := filepath.Join(dir, "small.txt")
+		if err := os.WriteFile(smallPath, []byte("one\ntwo\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got := Run(context.Background(), dir, Request{
+			Action:   "edit",
+			Path:     "small.txt",
+			OldText:  "one",
+			Content:  "ONE",
+			Writable: true,
+		})
+		if got.Error != "" || got.Edit == nil {
+			t.Fatalf("unexpected result: %+v", got)
+		}
+		if got.Edit.StartLine != 1 || got.Edit.OldLines != 2 || got.Edit.NewLines != 2 {
+			t.Fatalf("unexpected clamped range: %+v", got.Edit)
+		}
+	})
+}

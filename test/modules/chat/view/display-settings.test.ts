@@ -12,6 +12,7 @@ it('升级后保留已保存的显示设置，新增项取默认值', async () =
   const { useChatDisplay } = await import('../../../../src/modules/chat/view/display-settings');
   expect(useChatDisplay.getState()).toMatchObject({
     expandTrace: true,
+    hideFinishedReasoning: false,
     showContext: false,
     plainText: true,
     changesCard: 'detailed',

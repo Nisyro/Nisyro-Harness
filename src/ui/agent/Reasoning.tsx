@@ -1,6 +1,8 @@
+import { ChatBubbleOvalLeftEllipsisIcon } from '@heroicons/react/24/outline';
 import { useState, type ReactNode } from 'react';
 import { cn } from '../cn';
 import { Shimmer } from '../Shimmer';
+import { t } from '../i18n';
 import { useNow } from '../use-now';
 import { TraceDisclosure } from './Trace';
 
@@ -38,17 +40,20 @@ export function useReasoningSnippet(
 export function Reasoning({
   streaming,
   label,
+  showIcon = true,
   children,
 }: {
   streaming: boolean;
   label: string;
+  showIcon?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="min-w-0">
       <TraceDisclosure
         defaultOpen={streaming}
-        head={streaming ? <Shimmer>Thinking</Shimmer> : <span>{label}</span>}
+        icon={showIcon ? <ChatBubbleOvalLeftEllipsisIcon className="size-4" /> : undefined}
+        head={streaming ? <Shimmer>{t('ui.thinking')}</Shimmer> : <span>{label}</span>}
       >
         <div
           data-reasoning-body

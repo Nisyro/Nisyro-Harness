@@ -17,6 +17,10 @@ const { api, bridge, invoke } = vi.hoisted(() => {
   return { api, bridge, invoke };
 });
 import { HooksSection } from '../../../../src/modules/settings/view/agent/HooksSection';
+import { ConversationSection } from '../../../../src/modules/settings/view/agent/ConversationSection';
+import { settingsMatches } from '../../../../src/modules/settings/search-index';
+import { defaultSessionPreferences } from '../../../../src/core/protocol/session-preferences';
+import { useChatDisplay } from '../../../../src/modules/chat/view/display-settings';
 import { importedRules, planHookImport } from '../../../../src/core/protocol/hook-transfer';
 import { LlmSection } from '../../../../src/modules/settings/view/agent/LlmSection';
 import { GeneralSection } from '../../../../src/modules/settings/view/GeneralSection';
@@ -38,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  useChatDisplay.setState({ hideFinishedReasoning: false });
   await act(async () => root.unmount());
   container.remove();
   for (const toast of toasts()) dismissToast(toast.id);
@@ -285,4 +290,25 @@ it('adopts the versioned API base discovered while creating a provider', async (
   await act(async () => button('一键导入').click());
   await act(async () => button('保存').click());
   expect(saved?.baseUrl).toBe('http://192.168.60.110:13000/v1');
+});
+
+it('toggles hide finished reasoning in conversation settings and indexes it for search', async () => {
+  useChatDisplay.setState({ hideFinishedReasoning: false });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConversationSection data={defaultSessionPreferences} save={vi.fn()} isPending={false} />
+      </QueryClientProvider>,
+    ),
+  );
+  const toggle = container.querySelector<HTMLButtonElement>('[aria-label="隐藏已完成的思考过程"]')!;
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(useChatDisplay.getState().hideFinishedReasoning).toBe(true);
+  await act(async () => toggle.click());
+  expect(useChatDisplay.getState().hideFinishedReasoning).toBe(false);
+  expect(settingsMatches('隐藏已完成的思考过程').get('general')).toEqual([
+    expect.arrayContaining(['hideFinishedReasoning']),
+  ]);
 });
