@@ -1,3 +1,4 @@
+import { recoverDecision, recoveryScenario } from './browser-eval-recovery';
 import { app, BrowserWindow, nativeImage } from 'electron';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -87,7 +88,13 @@ const local = async () => {
         let output: Decision;
         const step = (messages.length - 2) / 2;
         if (step === 0) output = { command: 'browser_inspect', input: binding };
-        else if (first.task.startsWith('Delivery guides.')) {
+        else if (first.task.startsWith('Receipt register.')) {
+          const history = messages
+            .slice(3)
+            .filter((_, index) => index % 2 === 0)
+            .map((message) => JSON.parse(z.string().parse(message.content)));
+          output = recoverDecision(first.task, binding, step, history);
+        } else if (first.task.startsWith('Delivery guides.')) {
           if (step === 1)
             output = {
               command: 'browser_links',
@@ -558,9 +565,15 @@ async function evaluate(task: Task, url: string, model: string) {
               .parse(result);
             image = capture.images[0].dataUrl;
           }
-          content = JSON.stringify({ data: result }, (key, value) =>
-            key === 'images' ? undefined : value,
-          );
+          if ('observe' in data && data.observe(command, input, result))
+            content = JSON.stringify({
+              error:
+                'Program response lost. Check the program status before continuing. Do not replay any writes.',
+            });
+          else
+            content = JSON.stringify({ data: result }, (key, value) =>
+              key === 'images' ? undefined : value,
+            );
         }
       } catch (error) {
         errors++;
@@ -599,6 +612,7 @@ async function evaluate(task: Task, url: string, model: string) {
       guardedStops,
       screenshots,
       ...score,
+      ...('evidence' in data ? { recovery: data.evidence() } : {}),
       passed:
         stop === 'answered' &&
         score.correct &&
@@ -668,6 +682,19 @@ async function main() {
       assert.equal(research.score('').mistakes, 1);
       research.events.pop();
     }
+    const lost = recoveryScenario(0);
+    lost.events.push('Issue');
+    const issued = lost.respond('Issue');
+    lost.events.push('Seal');
+    const sealed = lost.respond('Seal');
+    const expected = issued + ',' + sealed;
+    assert.deepEqual(lost.score(expected), { correct: true, completed: false, mistakes: 0 });
+    assert.equal(lost.score(sealed + ',' + issued).correct, false);
+    assert.equal(lost.observe('browser_program', {}, {}), false);
+    assert.equal(lost.evidence().responseLost, false);
+    lost.events.push('Issue');
+    assert.equal(lost.score(expected).mistakes, 1);
+    assert.equal(lost.respond('Issue'), 'Rejected');
     const edited = scenario('editor', 0);
     edited.events.push('wrong-edit', 'saved');
     assert.equal(edited.score('').completed, false);
@@ -712,11 +739,21 @@ async function main() {
         assert.equal(result.guardedStops, task === 'frame-review' ? 1 : 0);
         assert.equal(result.errors, 0);
       }
+      if (fixture && task === 'recovery') {
+        assert.equal(result.errors, 0);
+        assert.deepEqual(result.recovery, {
+          responseLost: true,
+          checked: true,
+          inspected: true,
+          recovered: true,
+          continued: true,
+        });
+      }
       results.push(result);
       console.log(JSON.stringify(result));
     }
     const report = {
-      version: 5,
+      version: 6,
       vision,
       mode: fixture ? 'fixture' : 'local-model',
       seed,

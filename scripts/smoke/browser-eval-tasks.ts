@@ -1,3 +1,4 @@
+import { recoveryScenario } from './browser-eval-recovery';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { z } from 'zod';
@@ -87,6 +88,7 @@ export function endpoint(value: string | undefined) {
   return url.href;
 }
 export const tasks = [
+  'recovery',
   'research',
   'frame-save',
   'frame-review',
@@ -223,6 +225,7 @@ function researchScenario(seed: number) {
   return { random, task: 'research' as const, html, prompt, events, score, pageFor };
 }
 export function scenario(task: Task, seed: number) {
+  if (task === 'recovery') return recoveryScenario(seed);
   if (task === 'research') return researchScenario(seed);
   if (task === 'frame-save' || task === 'frame-review') return frameScenario(task, seed);
   const random = randomUUID();
@@ -413,6 +416,11 @@ export async function site(data: ReturnType<typeof scenario>) {
         })
         .on('end', () => {
           data.events.push(body);
+          if ('respond' in data) {
+            res.setHeader('Content-Type', 'text/plain');
+            res.end(data.respond(body));
+            return;
+          }
           res.writeHead(204);
           res.end();
         });
