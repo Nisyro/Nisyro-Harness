@@ -337,10 +337,28 @@ app
     await new Promise<void>((resolve) => childSite.listen(0, resolve));
     const childAddress = childSite.address();
     assert.ok(childAddress && typeof childAddress === 'object');
+    const restoreRequests = { posts: 0, gets: 0 };
     const site = createServer((request, response) => {
       if (request.url === '/draft-confirm?private=omit' && request.method === 'POST') {
         response.writeHead(200, { 'Content-Type': 'text/plain' });
         response.end('Saved');
+        return;
+      }
+      if (request.url === '/restore-form') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end(
+          '<!doctype html><form method="post" action="/restored-page"><input name="draft" value="restore-test"><button>Submit</button></form>',
+        );
+        return;
+      }
+      if (request.url === '/restored-page') {
+        if (request.method === 'POST') restoreRequests.posts++;
+        else if (request.method === 'GET') restoreRequests.gets++;
+        response.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        response.end('<!doctype html><output>Received ' + request.method + '</output>');
         return;
       }
       if (request.url === '/find-text') {
@@ -530,6 +548,59 @@ app
       const address = site.address();
       assert(address && typeof address === 'object');
       const url = 'http://127.0.0.1:' + address.port + '/sample?private=omit';
+      {
+        const scope = randomUUID();
+        const perform = (name: string, input: object = {}) =>
+          executeDomainCommand(name, input, undefined, scope);
+        const restore = () =>
+          browserModule.ipc!.call('action', { scope, action: { type: 'restore' } });
+        const tabState = async () =>
+          z
+            .object({ active: z.uuid().nullable(), tabs: z.array(z.object({ tabId: z.uuid() })) })
+            .parse(await perform('browser_tabs'));
+        try {
+          const start = z
+            .object({ tabId: z.uuid() })
+            .parse(await perform('browser_open', { url: new URL('/restore-form', url).href }));
+          await browserModule.ipc!.call('placement', {
+            id: start.tabId,
+            lease: randomUUID(),
+            bounds: { x: 0, y: 0, width: 720, height: 500 },
+          });
+          await perform('browser_wait', { ...start, selector: 'form' });
+          await perform('browser_act', { ...start, action: 'click', selector: 'button' });
+          await perform('browser_wait', { ...start, selector: 'output', text: 'Received POST' });
+          await perform('browser_tab', { ...start, action: 'close' });
+          for (let i = 0; i < 20; i++)
+            await browserModule.ipc!.call('action', { scope, action: { type: 'open' } });
+          const full = await tabState();
+          assert.equal(full.tabs.length, 20);
+          await assert.rejects(async () => restore());
+          assert.deepEqual(await tabState(), full);
+          await perform('browser_tab', { action: 'close', tabId: full.tabs[0]!.tabId });
+          await restore();
+          const reopened = await tabState();
+          assert.equal(
+            reopened.tabs.length,
+            20,
+            'A failed restore must keep the closed URL for another attempt',
+          );
+          assert.ok(
+            reopened.active && reopened.active !== start.tabId && reopened.active !== full.active,
+          );
+          await perform('browser_wait', {
+            tabId: reopened.active,
+            selector: 'output',
+            text: 'Received GET',
+          });
+          assert.deepEqual(restoreRequests, { posts: 1, gets: 1 });
+          await restore();
+          assert.deepEqual(await tabState(), reopened);
+        } finally {
+          await browserModule.ipc!.call('action', { scope, action: { type: 'closeAll' } });
+        }
+      }
+
       {
         const opened = z
           .object({ tabId: z.uuid() })

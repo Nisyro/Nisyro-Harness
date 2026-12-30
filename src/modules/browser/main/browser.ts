@@ -241,8 +241,11 @@ export class Browser {
         await this.dispose();
         break;
       case 'restore': {
-        const url = this.closed.shift();
-        if (url) void this.create().load(url);
+        const url = this.closed[0];
+        if (!url || !preferences().history) break;
+        const tab = this.create();
+        this.closed.shift();
+        void tab.load(url);
         break;
       }
       case 'unbookmark':
