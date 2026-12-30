@@ -64,7 +64,7 @@ export class CollectedRows {
     private key: string,
     private limit: number,
   ) {}
-  add(rows: Row[]): Reason | undefined {
+  add(rows: Row[], mode: 'scroll' | 'page' = 'scroll'): Reason | undefined {
     const current = new Set<string>();
     for (const row of rows) {
       const id = row[this.key];
@@ -72,7 +72,12 @@ export class CollectedRows {
       if (current.has(id)) return 'duplicate-key';
       current.add(id);
     }
-    if (this.previous.size && ![...current].some((id) => this.previous.has(id))) return 'gap';
+    if (
+      mode === 'scroll' &&
+      this.previous.size &&
+      ![...current].some((id) => this.previous.has(id))
+    )
+      return 'gap';
     for (const row of rows) {
       const id = row[this.key];
       if (typeof id !== 'string') return 'missing-key';

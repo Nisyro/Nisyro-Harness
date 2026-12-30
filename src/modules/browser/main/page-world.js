@@ -767,7 +767,7 @@ export default function pageAction(input, nonce) {
       Object.entries(input.fields).map(([name, field]) => [name, extract(field)]),
     );
   }
-  if (input.action === 'rows' || input.action === 'collect') {
+  if (input.action === 'rows' || input.action === 'collect' || input.action === 'paginate') {
     function extract(row, spec) {
       const node = spec.selector ? row.querySelector(spec.selector) : row;
       if (!node || !visible(node) || sensitive(node)) return null;
@@ -787,6 +787,48 @@ export default function pageAction(input, nonce) {
         default:
           return compact(rendered(node));
       }
+    }
+    if (input.action === 'paginate') {
+      const rows = [];
+      let size = 0;
+      for (const row of document.querySelectorAll(input.selector)) {
+        if (!visible(row)) continue;
+        const data = Object.fromEntries(
+          Object.entries(input.fields).map(([name, spec]) => {
+            if (spec.selector && row.querySelectorAll(spec.selector).length !== 1)
+              return [name, null];
+            const value = extract(row, spec);
+            if (
+              name === input.key &&
+              typeof value === 'string' &&
+              value.length >= (spec.read === 'href' ? 1024 : 200)
+            )
+              return [name, null];
+            return [name, value];
+          }),
+        );
+        size += JSON.stringify(data).length;
+        if (rows.length >= 200 || size > 40000) return { rows: [], next: 'overflow' };
+        rows.push(data);
+      }
+      const buttons = Array.from(document.querySelectorAll(input.next.selector)).filter(visible);
+      if (!buttons.length) return { rows, next: 'missing' };
+      const button = buttons[0];
+      if (buttons.length !== 1) return { rows, next: 'ambiguous' };
+      if (
+        !button.matches('a[href],button,[role=button],[role=link]') ||
+        sensitive(button) ||
+        button.matches('a[download],a[target=_blank]') ||
+        (button.closest('form') && button.matches('button:not([type=button])'))
+      )
+        return { rows, next: 'unsupported' };
+      if (
+        button.matches(':disabled,[aria-disabled=true]') ||
+        button.closest('[inert],[aria-disabled=true]')
+      )
+        return { rows, next: 'disabled' };
+      if (describe(button).name !== input.next.name) return { rows, next: 'changed' };
+      return { rows, next: 'ready', ref: reference(button) };
     }
     if (input.action === 'collect') {
       let container = document.scrollingElement;

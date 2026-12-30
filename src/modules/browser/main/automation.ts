@@ -195,6 +195,7 @@ export async function interact(
   tab: Pick<Tab, 'contents' | 'revision'>,
   input: Interaction,
   check: () => void,
+  beforePress?: () => Promise<void>,
 ) {
   check();
   const revision = tab.revision;
@@ -274,6 +275,12 @@ export async function interact(
     await mouse('mouseMoved', start);
     if (input.action === 'hover') return;
     const end = input.to ? await locate(tab, input.to) : start;
+    if (beforePress) {
+      const current = await locate(tab, input);
+      if (current.x !== start.x || current.y !== start.y)
+        throw new Error('Control moved before click. Inspect the page again.');
+      await beforePress();
+    }
     await mouse('mousePressed', start, 1);
     if (input.action === 'drag') {
       for (let i = 1; i <= 12; i++) {

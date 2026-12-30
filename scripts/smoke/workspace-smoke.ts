@@ -353,6 +353,22 @@ app
         );
         return;
       }
+      if (request.url === '/pages-test') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`<main></main><button id="next">Next page</button><button id="stuck">No change</button><button id="switch">More</button><button id="leave">Leave</button><output></output><script>
+          const pages=[[1,2,3],[3,4,5],[6,7]];
+          let index=0,clicks=0;
+          const render=()=>{document.querySelector('main').innerHTML=pages[index].map(n=>'<article><b>'+n+'</b><span>Item '+n+'</span></article>').join('')};
+          const count=()=>document.querySelector('output').textContent='Clicks '+(++clicks);
+          const button=document.querySelector('#next');
+          button.onclick=()=>{count();button.disabled=true;setTimeout(()=>{index++;render();button.disabled=index===pages.length-1},250)};
+          document.querySelector('#stuck').onclick=count;
+          const swap=document.querySelector('#switch');
+          swap.onmouseenter=()=>swap.textContent='Stop';swap.onclick=count;
+          document.querySelector('#leave').onclick=()=>location.assign('/scroll-test');render();
+        </script>`);
+        return;
+      }
       if (request.url === '/scroll-test') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<style>section{height:120px;overflow:auto;position:relative}article{height:30px}</style><section id="lazy"></section><section id="recycle"><div style="height:600px"></div></section><script>
@@ -1384,6 +1400,93 @@ app
           await runBrowser('browser_tab', { ...pageId, action: 'close' });
           await rm(exportRoot, { recursive: true, force: true });
         }
+      }
+      {
+        const paged = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: new URL('/pages-test', url).href }));
+        await browserModule.ipc!.call('placement', {
+          id: paged.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...paged, selector: 'article' });
+        const source = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', paged));
+        const plan = {
+          ...source,
+          selector: 'article',
+          fields: { sku: { selector: 'b' }, item: { selector: 'span' } },
+          key: 'sku',
+          settleMs: 120,
+        };
+        const many = await runBrowser('browser_paginate', {
+          ...plan,
+          next: { selector: 'button', name: 'Next page' },
+        });
+        z.object({ reason: z.literal('next-ambiguous'), clicks: z.literal(0) }).parse(many);
+        const changed = await runBrowser('browser_paginate', {
+          ...plan,
+          next: { selector: '#next', name: 'Wrong label' },
+        });
+        z.object({ reason: z.literal('next-changed'), clicks: z.literal(0) }).parse(changed);
+        const result = await runBrowser('browser_paginate', {
+          ...plan,
+          next: { selector: '#next', name: 'Next page' },
+        });
+        const table = z
+          .object({
+            reason: z.string(),
+            clicks: z.number(),
+            duplicates: z.number(),
+            pages: z.array(z.object({ offset: z.number() })),
+            untrusted: z.object({ rows: z.array(z.object({ sku: z.string(), item: z.string() })) }),
+          })
+          .parse(result);
+        assert.equal(table.reason, 'next-disabled', JSON.stringify(result));
+        assert.equal(table.clicks, 2);
+        assert.equal(table.duplicates, 1);
+        assert.deepEqual(
+          table.pages.map((entry) => entry.offset),
+          [0, 3, 5],
+        );
+        assert.deepEqual(
+          table.untrusted.rows,
+          Array.from({ length: 7 }, (_, n) => ({ sku: String(n + 1), item: 'Item ' + (n + 1) })),
+        );
+        const stalled = await runBrowser('browser_paginate', {
+          ...plan,
+          next: { selector: '#stuck', name: 'No change' },
+          timeout: 600,
+        });
+        z.object({
+          reason: z.literal('unconfirmed-transition'),
+          clicks: z.literal(1),
+          count: z.literal(2),
+        }).parse(stalled);
+        await runBrowser('browser_wait', { ...paged, selector: 'output', text: 'Clicks 3' });
+        const switched = await runBrowser('browser_paginate', {
+          ...plan,
+          next: { selector: '#switch', name: 'More' },
+        });
+        z.object({
+          reason: z.literal('page-changed'),
+          clicks: z.literal(0),
+          count: z.literal(2),
+        }).parse(switched);
+        await runBrowser('browser_wait', { ...paged, selector: 'output', text: 'Clicks 3' });
+        const navigated = await runBrowser('browser_paginate', {
+          ...plan,
+          next: { selector: '#leave', name: 'Leave' },
+        });
+        z.object({
+          reason: z.literal('navigation'),
+          clicks: z.literal(1),
+          count: z.literal(2),
+        }).parse(navigated);
+        await runBrowser('browser_wait', { ...paged, selector: '#lazy' });
+        await runBrowser('browser_tab', { ...paged, action: 'close' });
       }
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);

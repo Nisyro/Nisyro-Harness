@@ -297,3 +297,28 @@ return await tools.nisyro({
 ## Export a page to PDF
 
 When the user requests a PDF of the current page, check the active visible tab and revision, then call browser_export_pdf. The user chooses the destination in the desktop save dialog. Never pass a path or infer where the file was saved. A cancelled result ends the request. A saved result confirms local export. Websites may apply print styles. Check that the intended content has loaded before exporting. Virtual or collapsed rows may be absent from the print layout.
+
+## Read a paginated table
+
+For pagination within a single document, inspect the first rows and the specific next-page button. Verify the button only advances the list. Use browser_paginate with its exact accessible name and a unique selector. The command waits for changed row identities and stable content before each subsequent click. It never clicks again on an unconfirmed transition. It leaves the tab at the last reached page. For full navigation, use separate browser_act, browser_wait and browser_rows calls with refreshed revisions.
+
+```js
+const inspected = await tools.nisyro({ command: 'browser_inspect', input: { limit: 20 } });
+if (inspected.isError) return inspected.error;
+const { tabId, revision } = inspected.data;
+return await tools.nisyro({
+  command: 'browser_paginate',
+  input: {
+    tabId,
+    revision,
+    selector: 'tbody tr',
+    fields: { sku: { selector: '.sku' }, title: { selector: '.title' } },
+    key: 'sku',
+    next: { selector: 'button.next', name: 'Next page' },
+    maxPages: 5,
+    limit: 80,
+  },
+});
+```
+
+The pages array gives each page's offset and added row count in untrusted.rows. Use the source total to check coverage. Check the current page if the next control is missing, changed or disabled. On a repeated page, key conflict or unconfirmed transition, stop and inspect. Never assume partial data covers all records. At a page limit the current page has already been collected. A navigation result only includes rows from the old document. Inspect the destination and get a new revision before continuing.
