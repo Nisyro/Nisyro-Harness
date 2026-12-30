@@ -14,7 +14,7 @@ const descriptor = z.object({
 const tree = z.object({
   frameTree: z.object({
     frame: descriptor,
-    childFrames: z.array(z.object({ frame: descriptor })).optional(),
+    childFrames: z.array(z.unknown()).optional(),
   }),
 });
 const sessionInfo = z.object({
@@ -105,51 +105,97 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
   debug.attach('1.3');
   debug.on('message', listen);
   try {
-    await send('Target.setAutoAttach', {
-      autoAttach: true,
-      waitForDebuggerOnStart: false,
-      flatten: true,
-    });
-    const { frameTree } = tree.parse(await send('Page.getFrameTree'));
-    const parent = frameTree.frame;
-    const children: Child[] = [...(frameTree.childFrames ?? [])];
-    for (const session of [...sessions].slice(0, 40)) {
-      const child = tree.safeParse(await send('Page.getFrameTree', {}, session).catch(() => null));
-      if (child.success) children.push({ frame: child.data.frameTree.frame, session });
+    const attach = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
+    await send('Target.setAutoAttach', attach);
+    const nodes = new Map<string, Child>();
+    let truncated = false;
+    function collect(branch: unknown, session?: string) {
+      const node = tree.shape.frameTree.parse(branch);
+      if (nodes.size >= 81) {
+        truncated = true;
+        return;
+      }
+      nodes.set(node.frame.id, { frame: node.frame, session });
+      for (const item of node.childFrames ?? []) collect(item, session);
     }
-    const parentContext = await world({ frame: parent });
-    const handle = (frame: z.output<typeof descriptor>) =>
+    const root = tree.parse(await send('Page.getFrameTree')).frameTree;
+    collect(root);
+    let processed = 0;
+    for (const session of sessions) {
+      if (++processed > 40) {
+        truncated = true;
+        break;
+      }
+      await send('Target.setAutoAttach', attach, session).catch(() => null);
+      const child = tree.safeParse(await send('Page.getFrameTree', {}, session).catch(() => null));
+      check();
+      if (child.success) collect(child.data.frameTree, session);
+    }
+    const lineage = (child: Child) => {
+      const path: Child[] = [];
+      let current: Child | undefined = child;
+      while (current && current.frame.id !== root.frame.id) {
+        if (path.length >= 8) {
+          truncated = true;
+          return [];
+        }
+        if (
+          !/^https?:\/\//.test(current.frame.securityOrigin) ||
+          !/^https?:\/\//.test(current.frame.url)
+        )
+          return [];
+        path.unshift(current);
+        current = current.frame.parentId ? nodes.get(current.frame.parentId) : undefined;
+      }
+      return current ? path : [];
+    };
+    const handle = (path: Child[]) =>
       createHash('sha256')
-        .update(JSON.stringify([tab.id, input.revision, frame.id, frame.loaderId, frame.url]))
+        .update(
+          JSON.stringify([
+            tab.id,
+            input.revision,
+            ...path.map(({ frame }) => [frame.id, frame.loaderId, frame.url]),
+          ]),
+        )
         .digest('hex')
         .slice(0, 32);
-    const frames = children
-      .filter(
-        ({ frame }) =>
-          frame.parentId === parent.id &&
-          frame.securityOrigin !== parent.securityOrigin &&
-          /^https?:\/\//.test(frame.securityOrigin) &&
-          /^https?:\/\//.test(frame.url),
+    const frames = [...nodes.values()]
+      .map(lineage)
+      .filter((path) =>
+        path.some(({ frame }) => frame.securityOrigin !== root.frame.securityOrigin),
       )
-      .slice(0, 40);
+      .sort((a, b) => a.length - b.length);
+    const contexts = new Map<string, number>();
     async function owner(child: Child) {
+      const parent = nodes.get(child.frame.parentId ?? '');
+      if (!parent) throw new Error('Parent frame changed. List embedded pages again.');
+      const parentContext = contexts.get(parent.frame.id) ?? (await world(parent));
+      contexts.set(parent.frame.id, parentContext);
       const node = z
         .object({ backendNodeId: z.number() })
-        .parse(await send('DOM.getFrameOwner', { frameId: child.frame.id }));
-      const resolved = z.object({ object: z.object({ objectId: z.string() }) }).parse(
-        await send('DOM.resolveNode', {
-          backendNodeId: node.backendNodeId,
-          executionContextId: parentContext,
-        }),
-      );
+        .parse(await send('DOM.getFrameOwner', { frameId: child.frame.id }, parent.session));
+      const resolved = z
+        .object({ object: z.object({ objectId: z.string() }) })
+        .parse(
+          await send(
+            'DOM.resolveNode',
+            { backendNodeId: node.backendNodeId, executionContextId: parentContext },
+            parent.session,
+          ),
+        );
       return async (point?: z.output<typeof location>, scroll = false) => {
         const raw = remote.parse(
-          await send('Runtime.callFunctionOn', {
-            objectId: resolved.object.objectId,
-            functionDeclaration: frameOwner.replace('export default ', ''),
-            arguments: [{ value: point ?? null }, { value: scroll }],
-            returnByValue: true,
-          }),
+          await send(
+            'Runtime.callFunctionOn',
+            {
+              objectId: resolved.object.objectId,
+              functionDeclaration: frameOwner.replace('export default ', ''),
+              arguments: [{ value: point ?? null }, { value: scroll }],
+              returnByValue: true,
+            },
+            parent.session,
+          ),
         );
         const result = placement.safeParse(raw.result.value);
         if (!result.success)
@@ -157,26 +203,56 @@ export async function visitFrame(tab: Tab, input: Input, check: () => void) {
         return result.data;
       };
     }
+    const owners = new Map<string, Awaited<ReturnType<typeof owner>>>();
+    async function route(path: Child[]) {
+      const chain: Awaited<ReturnType<typeof owner>>[] = [];
+      for (const child of path) {
+        const resolve = owners.get(child.frame.id) ?? (await owner(child));
+        owners.set(child.frame.id, resolve);
+        chain.unshift(resolve);
+      }
+      const [leaf, ...parents] = chain;
+      if (!leaf) throw new Error('Frame path no longer exists.');
+      return async (point?: z.output<typeof location>, scroll = false) => {
+        let box = await leaf(point, scroll);
+        for (const resolve of parents) {
+          const next = await resolve({ x: box.x, y: box.y }, scroll);
+          box = {
+            ...next,
+            title: box.title,
+            exposed: next.exposed && box.exposed,
+            focused: next.focused && box.focused,
+          };
+        }
+        return box;
+      };
+    }
     if (input.action === 'list') {
       const items = [];
-      for (const child of frames) {
-        const box = await owner(child)
+      for (const path of frames.slice(0, 40)) {
+        const child = path.at(-1);
+        if (!child) continue;
+        const box = await route(path)
           .then((read) => read())
           .catch(() => null);
         check();
         if (box)
           items.push({
-            frameId: handle(child.frame),
+            frameId: handle(path),
+            depth: path.length,
+            ancestors: path.slice(0, -1).map(({ frame }) => frame.securityOrigin),
             origin: child.frame.securityOrigin,
             title: box.title,
             exposed: box.exposed,
           });
       }
-      return { untrusted: { frames: items } };
+      return { untrusted: { frames: items, truncated: truncated || frames.length > 40 } };
     }
-    const child = frames.find((item) => handle(item.frame) === input.frameId);
-    if (!child) throw new Error('Frame changed. List embedded pages again before continuing.');
-    const bounds = await owner(child);
+    const path = frames.find((item) => handle(item) === input.frameId);
+    const child = path?.at(-1);
+    if (!path || !child)
+      throw new Error('Frame changed. List embedded pages again before continuing.');
+    const bounds = await route(path);
     const viewport = await bounds();
     const contextId = await world(child);
     const evaluate = async (request: object) => {

@@ -303,10 +303,17 @@ app
     const invoke = (body: string) =>
       win.webContents.executeJavaScript(`(async () => { ${body} })()`);
     win.show();
-    const childSite = createServer((_request, response) => {
+    const childSite = createServer((request, response) => {
+      if (request.url === '/inner') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          `<input aria-label="Nested note"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save nested</button><output></output>`,
+        );
+        return;
+      }
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(
-        `<input aria-label="Frame topic"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Update</button><output></output><input type="password" value="hidden-frame-value"><button onclick="location.href='/new'">Continue</button>`,
+        `<input aria-label="Frame topic"><button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Update</button><output></output><input type="password" value="hidden-frame-value"><button onclick="location.href='/new'">Continue</button><iframe style="display:block;margin-left:17px;border:6px solid" width="420" height="85" title="Nested editor" src="http://127.0.0.1:${request.socket.localPort}/inner"></iframe>`,
       );
     });
     await new Promise<void>((resolve) => childSite.listen(0, resolve));
@@ -876,7 +883,13 @@ app
           .object({
             untrusted: z.object({
               frames: z.array(
-                z.object({ frameId: z.string(), title: z.string(), origin: z.string() }),
+                z.object({
+                  frameId: z.string(),
+                  title: z.string(),
+                  origin: z.string(),
+                  depth: z.number(),
+                  ancestors: z.array(z.string()),
+                }),
               ),
             }),
           })
@@ -887,6 +900,41 @@ app
       assert.equal(child.title, 'Embedded form');
       assert.equal(child.origin, 'http://localhost:' + childAddress.port);
       const childScope = { ...frameScope, frameId: child.frameId };
+      const descendants = await listChildren();
+      const nested = descendants.find((item) => item.title === 'Nested editor');
+      assert.ok(nested, JSON.stringify(descendants));
+      assert.equal(nested.depth, 2);
+      assert.deepEqual(nested.ancestors, [child.origin]);
+      assert.equal(nested.origin, 'http://127.0.0.1:' + childAddress.port);
+      const nestedScope = { ...frameScope, frameId: nested.frameId };
+      const nestedControls = z
+        .object({
+          untrusted: z.object({
+            elements: z.array(z.object({ name: z.string(), ref: z.string() })),
+          }),
+        })
+        .parse(await runBrowser('browser_frame_read', { ...nestedScope, action: 'inspect' }))
+        .untrusted.elements;
+      const note = nestedControls.find((item) => item.name === 'Nested note');
+      const save = nestedControls.find((item) => item.name === 'Save nested');
+      assert.ok(note && save);
+      await runBrowser('browser_frame_act', {
+        ...nestedScope,
+        ref: note.ref,
+        action: 'fill',
+        text: 'Two levels',
+      });
+      await runBrowser('browser_frame_act', { ...nestedScope, ref: save.ref, action: 'click' });
+      assert.match(
+        JSON.stringify(
+          await runBrowser('browser_frame_read', {
+            ...nestedScope,
+            action: 'text',
+            selector: 'output',
+          }),
+        ),
+        /Two levels/,
+      );
       const controls = z
         .object({
           untrusted: z.object({
@@ -941,7 +989,21 @@ app
         runBrowser('browser_frame_act', { ...childScope, action: 'click', ref: updateButton.ref }),
         /Frame changed/,
       );
+      await assert.rejects(
+        runBrowser('browser_frame_act', { ...nestedScope, ref: save.ref, action: 'click' }),
+        /Frame changed/,
+      );
+      const newInner = (await listChildren()).find((item) => item.title === 'Nested editor');
+      assert.ok(newInner && newInner.frameId !== nested.frameId);
       await runBrowser('browser_act', { ...frameScope, action: 'click', selector: '#cover' });
+      await assert.rejects(
+        runBrowser('browser_frame_read', {
+          ...frameScope,
+          frameId: newInner.frameId,
+          action: 'inspect',
+        }),
+        /obscured/,
+      );
       await assert.rejects(
         runBrowser('browser_frame_read', {
           ...frameScope,
