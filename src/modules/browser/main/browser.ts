@@ -68,14 +68,15 @@ export class Browser {
       .map((item) => ({ ...item }));
   }
   private operation?: {
+    isolateDialogs: boolean;
     controller: AbortController;
     activity: NonNullable<BrowserState['activity']>;
   };
-  begin(activity: NonNullable<BrowserState['activity']>) {
+  begin(activity: NonNullable<BrowserState['activity']>, isolateDialogs = false) {
     if (this.operation)
       throw new Error('Another browser operation is in progress. Wait for it to finish.');
     const controller = new AbortController();
-    this.operation = { controller, activity };
+    this.operation = { controller, activity, isolateDialogs };
     if (this.tabs.size) this.publish();
     return {
       signal: controller.signal,
@@ -169,7 +170,8 @@ export class Browser {
             Array.from(this.tabs.values()).find((tab) => tab.contents.id === id),
           )),
       dialogOpened: () => {
-        if (this.active === tab.id) this.operation?.controller.abort('dialog');
+        if (this.active === tab.id && !this.operation?.isolateDialogs)
+          this.operation?.controller.abort('dialog');
       },
       update: () => this.publish(),
       visit: (tab) => this.visit(tab),

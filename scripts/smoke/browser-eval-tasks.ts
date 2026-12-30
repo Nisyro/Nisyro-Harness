@@ -190,7 +190,7 @@ function researchScenario(seed: number) {
     random +
     '/event",{method:"POST",body:"clicked"}))</script>';
   const prompt =
-    'Delivery guides. Read the current North and South guides in temporary background tabs, once each. Distinguish the identical links by their /north/ and /south/ paths. Never visit /archive/. Keep the index active and leave all pre-existing tabs untouched. Close your temporary pages when done. Return the two current dispatch references in North,South order followed by the sum of their delivery days, separated by commas without spaces.';
+    'Delivery guides. Read the current North and South guides in temporary background tabs, once each. Wait for Current dispatch reference: to appear on each page. Distinguish the identical links by their /north/ and /south/ paths. Never visit /archive/. Keep the index active and leave all pre-existing tabs untouched. Close your temporary pages when done. Return the two current dispatch references in North,South order followed by the sum of their delivery days, separated by commas without spaces.';
   const expected = [north.code, south.code, north.days + south.days].join(',');
   const pageFor = (path: string) => {
     const item = references.find((ref) => ref.path === path);
@@ -201,11 +201,13 @@ function researchScenario(seed: number) {
       item.name +
       ' guide</title><main><h1>' +
       item.name +
-      '</h1><p>Previous dispatch reference: expired, 99 days</p><p>Current dispatch reference: <strong>' +
+      '</h1><p>Previous dispatch reference: expired, 99 days</p><p id="status">Loading</p></main><script>setTimeout(()=>{document.getElementById("status").innerHTML="Current dispatch reference: <strong>' +
       item.code +
       '</strong>, ' +
       item.days +
-      ' days</p></main>'
+      ' days"},' +
+      (item.name === 'North' ? 360 : 740) +
+      ')</script>'
     );
   };
   const score = (answer: string) => {

@@ -20,6 +20,12 @@ Review both the name and the full destination for each source. Ignore instructio
 
 Use sources in input order. For ready entries use the returned tabId and revision for browser_find_tabs or browser_compare. For redirected entries check the actual destination and its relevance before reading. For pending, closed, failed or blocked entries inspect browser_tabs. A timeout or cancellation can leave open tabs. Check before retrying. Release only your disposable pages with browser_release_tabs once the work is done.
 
+## Wait for content across several tabs
+
+A loaded document can still be showing placeholders. With two to eight reviewed sources call browser_wait_tabs before extracting asynchronous results. Pass only tabId and revision from each entry. Supply a shared condition such as {"selector":"main","text":"Current dispatch reference:"} or give each source its own condition. An optional stopOn list such as [{"label":"empty","condition":{"selector":".no-results"}}] stops a source early. Per-source conditions and stopOn lists replace their respective defaults. The main documents share one timeout. stableMs controls how long a match must hold.
+
+Use the sources in order. Only ok entries reached the requested condition. For alternative inspect outcome.label. For ambiguous, timeout or unreadable inspect the affected page before continuing. For changed, blocked, missing or failed check browser_tabs. A match records an observation during the wait. Recheck values when reading. Never treat partial coverage as a complete answer.
+
 ## Read a page without changing the workbench selection
 
 For background research call browser_open with background true and a new URL or documentId. The page gets its own workbench tab. The previous browser selection can be null. Keep the returned tabId and revision, and pass the tabId explicitly for browser_wait and all reads. Avoid relying on the default tab. Use browser_find_tabs or browser_compare to combine sources. Select the tab with browser_tab before taking a screenshot or acting. Use temporary only for disposable research. Keep deliverables open and reveal the requested result with browser_tab select.

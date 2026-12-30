@@ -375,7 +375,9 @@ app
       }
       if (request.url === '/reading-one' || request.url === '/reading-two') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        response.end('<!doctype html><h2>Source ' + request.url + '</h2>');
+        response.end(
+          `<!doctype html><h2>Pending</h2><script>setTimeout(()=>{document.querySelector('h2').textContent='Source ${request.url}'},${request.url === '/reading-one' ? 220 : 460})</script>`,
+        );
         return;
       }
       if (request.url === '/find-text') {
@@ -613,6 +615,51 @@ app
           })
           .parse(await open([two, one, last.links[0]]));
         const sources = opened.sources.map((item) => binding.parse(item));
+        const waitSources = (items: object[], timeout = 5000) =>
+          runBrowser('browser_wait_tabs', {
+            sources: items,
+            condition: { selector: 'h2', text: 'Source' },
+            timeout,
+            stableMs: 80,
+          });
+        z.object({ complete: z.literal(true), ready: z.literal(3) }).parse(
+          await waitSources(sources),
+        );
+        z.object({
+          complete: z.literal(false),
+          ready: z.literal(1),
+          sources: z.tuple([
+            z.object({ ok: z.literal(true) }),
+            z.object({
+              reason: z.literal('alternative'),
+              outcome: z.object({ label: z.literal('other') }),
+            }),
+            z.object({ reason: z.literal('timeout') }),
+          ]),
+        }).parse(
+          await waitSources(
+            [
+              sources[0]!,
+              {
+                ...sources[1],
+                condition: { text: 'Missing' },
+                stopOn: [{ label: 'other', condition: { text: 'reading-one' } }],
+              },
+              { ...sources[2], condition: { text: 'Missing' } },
+            ],
+            650,
+          ),
+        );
+        z.object({
+          ready: z.literal(1),
+          sources: z.tuple([
+            z.object({ reason: z.literal('changed') }),
+            z.object({ ok: z.literal(true) }),
+          ]),
+        }).parse(
+          await waitSources([{ ...sources[0], revision: sources[0]!.revision + 1 }, sources[1]!]),
+        );
+        z.object({ active: z.literal(start.tabId) }).parse(await runBrowser('browser_tabs'));
         const matches = await runBrowser('browser_find_tabs', {
           sources: sources.slice(0, 2),
           query: 'Source',

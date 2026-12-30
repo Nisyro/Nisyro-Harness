@@ -115,10 +115,25 @@ const local = async () => {
               })
               .parse(latest.data);
             output = {
-              command: 'browser_find_tabs',
-              input: { sources: opened.sources, query: 'Current dispatch reference:', context: 60 },
+              command: 'browser_wait_tabs',
+              input: {
+                sources: opened.sources,
+                condition: { selector: 'main', text: 'Current dispatch reference:' },
+              },
             };
           } else if (step === 4) {
+            const ready = z
+              .object({
+                complete: z.literal(true),
+                ready: z.literal(2),
+                sources: z.array(z.object({ tabId: z.uuid(), revision: z.number() })).length(2),
+              })
+              .parse(latest.data);
+            output = {
+              command: 'browser_find_tabs',
+              input: { sources: ready.sources, query: 'Current dispatch reference:', context: 60 },
+            };
+          } else if (step === 5) {
             const searched = researchResults.parse(latest.data);
             output = {
               command: 'browser_release_tabs',
@@ -397,6 +412,7 @@ const researchCatalog = [
   'browser_find',
   'browser_links',
   'browser_open_links',
+  'browser_wait_tabs',
   'browser_find_tabs',
   'browser_compare',
   'browser_release_tabs',
@@ -700,7 +716,7 @@ async function main() {
       console.log(JSON.stringify(result));
     }
     const report = {
-      version: 4,
+      version: 5,
       vision,
       mode: fixture ? 'fixture' : 'local-model',
       seed,
