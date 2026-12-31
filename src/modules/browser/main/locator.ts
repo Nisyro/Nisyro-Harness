@@ -14,7 +14,7 @@ const query = z.strictObject({
 function validQuery(value: z.output<typeof query>) {
   return Boolean(value.selector || (value.role && value.name) || hasSemanticField(value));
 }
-const message = 'Supply a selector, role and name, label, placeholder or anyOf.';
+const message = 'Supply a selector, role and name, visibleText, label, placeholder or anyOf.';
 const scopeQuery = query.refine(validQuery, message);
 const scoped = query.extend({ within: z.union([ref, scopeQuery]).optional() });
 const direct = z.strictObject({ ref });

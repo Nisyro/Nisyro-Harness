@@ -299,6 +299,11 @@ export default function pageAction(input, nonce, generation) {
       return cache.get(child).has(el);
     }
     return (el) => {
+      if (
+        filter.visibleText &&
+        !matchesText(rendered(el), filter.visibleText, filter.exact !== false)
+      )
+        return false;
       if (filter.label && !matchesLabel(el, filter.label, filter.exact !== false)) return false;
       if (
         filter.placeholder &&
@@ -330,6 +335,16 @@ export default function pageAction(input, nonce, generation) {
       for (const node of query(filter.selector || '*')) if (matches.has(node)) yield node;
       return;
     }
+    if (
+      filter.visibleText &&
+      !filter.selector &&
+      !filter.role &&
+      !filter.label &&
+      !filter.placeholder
+    ) {
+      yield* query('*');
+      return;
+    }
     const selector =
       filter.selector ||
       (filter.label || filter.placeholder
@@ -341,6 +356,23 @@ export default function pageAction(input, nonce, generation) {
     yield* query(selector);
   }
   function* findSemantic(filter = input) {
+    if (!filter.visibleText) {
+      yield* matchingElements(filter);
+      return;
+    }
+    const matches = [];
+    const ancestors = new Set();
+    for (const element of matchingElements(filter)) {
+      matches.push(element);
+      let parent = element.parentElement ?? element.getRootNode().host;
+      while (parent && !ancestors.has(parent)) {
+        ancestors.add(parent);
+        parent = parent.parentElement ?? parent.getRootNode().host;
+      }
+    }
+    for (const element of matches) if (!ancestors.has(element)) yield element;
+  }
+  function* matchingElements(filter) {
     const accepts = matchesFilters(filter);
     const scope = filter.within ? resolveRef(filter.within) : null;
     const term = filter.name?.toLowerCase();
@@ -614,6 +646,7 @@ export default function pageAction(input, nonce, generation) {
           input.name ||
           input.label ||
           input.placeholder ||
+          input.visibleText ||
           input.anyOf ||
           input.within ||
           input.inViewport ||
@@ -997,7 +1030,13 @@ export default function pageAction(input, nonce, generation) {
     if (test.urlIncludes && !window.location.href.includes(test.urlIncludes))
       return { matched: false, count: 0, signature: '' };
     const candidates =
-      test.role || test.name || test.label || test.placeholder || test.anyOf || test.within
+      test.role ||
+      test.name ||
+      test.label ||
+      test.placeholder ||
+      test.visibleText ||
+      test.anyOf ||
+      test.within
         ? findSemantic(test)
         : test.selector
           ? query(test.selector)

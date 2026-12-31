@@ -37,6 +37,12 @@ it('bounds alternative field queries and keeps them consistent across checks and
     [{ anyOf }, true],
     [{ anyOf, role: 'textbox', exact: false }, true],
     [{ placeholder: 'City' }, true],
+    [{ visibleText: 'City' }, true],
+    [{ role: 'button', visibleText: 'Open', exact: false }, true],
+    [{ anyOf: [{ visibleText: 'View' }, { visibleText: 'Open' }] }, true],
+    [{ visibleText: '   ' }, false],
+    [{ visibleText: 'x'.repeat(513) }, false],
+    [{ anyOf: [field, { visibleText: '  ' }] }, false],
     [{ label: '   ' }, false],
     [{ placeholder: 'x'.repeat(513) }, false],
     [{ anyOf: [field] }, false],
@@ -75,6 +81,27 @@ it('bounds alternative field queries and keeps them consistent across checks and
   expect(tools.browser_locate.schema.safeParse({ ...binding, ref: 'x', anyOf }).success).toBe(
     false,
   );
+});
+it('accepts visible text for scoped fields and rejects text modifiers on pinned refs', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 1 };
+  const target = {
+    role: 'button',
+    visibleText: 'View',
+    within: { selector: 'article', has: { visibleText: 'Order 77' } },
+  };
+  expect(
+    tools.browser_program.schema.safeParse({ ...binding, steps: [{ action: 'click', target }] })
+      .success,
+  ).toBe(true);
+  expect(
+    tools.browser_locate.schema.safeParse({ ...binding, ref: 'item', visibleText: 'View' }).success,
+  ).toBe(false);
+  expect(
+    tools.browser_program.schema.safeParse({
+      ...binding,
+      steps: [{ action: 'click', target: { ref: 'item', visibleText: 'View' } }],
+    }).success,
+  ).toBe(false);
 });
 it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };

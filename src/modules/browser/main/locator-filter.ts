@@ -1,6 +1,10 @@
 import { z } from 'zod';
 const term = z.string().trim().min(1).max(512);
-const field = { label: term.optional(), placeholder: term.optional() };
+const field = {
+  visibleText: term.optional(),
+  label: term.optional(),
+  placeholder: term.optional(),
+};
 const alternative = z
   .strictObject({
     selector: z.string().trim().min(1).max(500).optional(),
@@ -11,8 +15,15 @@ const alternative = z
   })
   .refine(
     (value) =>
-      Boolean(value.selector || value.role || value.name || value.label || value.placeholder),
-    'Supply a selector, role, name, label or placeholder.',
+      Boolean(
+        value.selector ||
+        value.role ||
+        value.name ||
+        value.label ||
+        value.placeholder ||
+        value.visibleText,
+      ),
+    'Supply a selector, role, name, visibleText, label or placeholder.',
   );
 export const semanticFields = { ...field, anyOf: z.array(alternative).min(2).max(6).optional() };
 export function hasSemanticField(value: object) {
@@ -29,8 +40,15 @@ const child = z
   })
   .refine(
     (value) =>
-      Boolean(value.selector || value.role || value.name || value.label || value.placeholder),
-    'Supply a child selector, role, name, label or placeholder.',
+      Boolean(
+        value.selector ||
+        value.role ||
+        value.name ||
+        value.label ||
+        value.placeholder ||
+        value.visibleText,
+      ),
+    'Supply a child selector, role, name, visibleText, label or placeholder.',
   );
 export const locatorFilter = {
   ...semanticFields,

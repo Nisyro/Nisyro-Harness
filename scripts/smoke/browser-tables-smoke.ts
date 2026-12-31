@@ -38,7 +38,7 @@ async function run() {
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
         render();
-      </script><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location">';</script>`);
+      </script><div id="invoices"><div class="invoice"><small>Invoice 482</small><button aria-label="Inspect" onclick="this.closest('#invoices').querySelector('h4').textContent='Receipt 482'"><span>View   <b>invoice</b></span></button></div><div class="invoice"><small>Invoice 4820</small><button aria-label="Inspect" onclick="document.querySelector('output').textContent='Wrong'"><span>View invoice</span></button></div><h4></h4><button id="relabel" onmouseenter="this.textContent='Abort transfer'" onclick="document.querySelector('output').textContent='Wrong'">Preview transfer</button><button hidden>View invoice</button></div><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location"><span>Office emblem</span>';</script>`);
       return;
     }
     if (request.url === '/choices' || request.url === '/choices?again') {
@@ -343,6 +343,44 @@ async function run() {
       const field = {
         anyOf: [{ label: 'delivery city' }, { selector: '#city', placeholder: 'City or town' }],
       };
+      const caption = { visibleText: 'view  INVOICE' };
+      const invoice = { selector: '.invoice', has: { visibleText: 'Invoice 482' } };
+      const view = { role: 'button', ...caption };
+      const receipt = { role: 'heading', visibleText: 'Receipt 482', count: 1 };
+      assert.equal((await locateFields(caption)).total, 2);
+      assert.equal((await locateFields(view)).total, 2);
+      assert.equal((await locateFields({ visibleText: 'Office emblem' })).total, 1);
+      assert.equal((await locateFields({ visibleText: 'City or town' })).total, 0);
+      assert.equal((await locateFields({ visibleText: 'Hull' })).total, 0);
+      assert.equal((await locateFields({ visibleText: 'Invoice 482', exact: false })).total, 2);
+      assert.equal((await locateFields(invoice)).total, 1);
+      assert.equal(
+        (
+          await locateFields({
+            anyOf: [view, { selector: '#invoices button', visibleText: 'view invoice' }],
+          })
+        ).total,
+        2,
+      );
+      const named = await locateFields({ role: 'button', name: 'Inspect' });
+      const labels = await locateFields(view);
+      assert.deepEqual(labels.matches, named.matches);
+      assert.notEqual(labels.matches[0]!.ref, (await locateFields(caption)).matches[0]!.ref);
+      await stopped({ action: 'click', target: view });
+      await stopped({
+        action: 'click',
+        target: { role: 'button', visibleText: 'Preview transfer' },
+      });
+      const shown = await plan({
+        action: 'click',
+        target: { ...view, within: invoice },
+        verify: { condition: receipt, timeout: 2200 },
+      });
+      assert.ok(
+        z.object({ complete: z.literal(true) }).safeParse(shown).success,
+        JSON.stringify(shown),
+      );
+      await runBrowser('browser_wait', { tabId: binding.tabId, ...receipt, stableMs: 80 });
       const ambiguous = { anyOf: [{ label: 'Return city' }, ...field.anyOf] };
       assert.equal((await locateFields(field)).total, 1);
       assert.equal((await locateFields({ placeholder: 'City or town' })).total, 2);
@@ -630,6 +668,24 @@ async function run() {
         };
         assert.equal((await locate(field)).total, 1);
         assert.equal((await locate({ placeholder: 'City or town' })).total, 2);
+        const viewInvoice = { role: 'button', visibleText: 'View invoice' };
+        assert.equal((await locate(viewInvoice)).total, 2);
+        await assert.rejects(act({ action: 'click', target: viewInvoice }), /Matched 2 targets/i);
+        const receipt = await act({
+          action: 'click',
+          target: {
+            ...viewInvoice,
+            within: { selector: '.invoice', has: { visibleText: 'Invoice 482' } },
+          },
+          verify: {
+            condition: { role: 'heading', visibleText: 'Receipt 482', count: 1 },
+            timeout: 2100,
+          },
+        });
+        assert.ok(
+          z.object({ verified: z.literal(true) }).safeParse(receipt).success,
+          JSON.stringify(receipt),
+        );
         await assert.rejects(
           act({ action: 'fill', target: { placeholder: 'City or town' }, text: 'Wrong' }),
           /Matched 2 targets/i,

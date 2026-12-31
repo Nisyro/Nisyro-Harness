@@ -1,10 +1,39 @@
 # Controls
 
+## Locate by rendered text
+
+Use visibleText when a page presents a phrase without a useful accessible name. The query normalizes whitespace, ignores case and matches the full rendered text unless exact:false. It keeps the innermost matching elements after applying the other filters. For a caption wrapped in a span inside a button, use {role:'button', visibleText:'View invoice'} to target the whole button. A plain visibleText query can return the span. Use hasText to retain every matching container instead. A placeholder or current input value does not count as rendered text.
+
+Preview the result with browser_locate or frame-local locate. When several rows have the same button, use the row identity as a separate region query. Make sure exactly one row and one button match before acting.
+
+```js
+const within = { selector: 'article', has: { visibleText: 'Invoice 482' } };
+const target = { within, role: 'button', visibleText: 'View invoice' };
+return await tools.nisyro({
+  command: 'browser_program',
+  input: {
+    tabId,
+    revision,
+    steps: [
+      {
+        action: 'click',
+        target,
+        verify: {
+          condition: { role: 'heading', visibleText: 'Invoice 482', count: 1 },
+        },
+      },
+    ],
+  },
+});
+```
+
+Use visibleText with anyOf, wait, probe and verification conditions. In conditions, text retains its case-sensitive substring behavior. Use browser_find for passages in long documents.
+
 ## Locate fields across page variants
 
 Use label for an associated HTML label, aria-label or the combined aria-labelledby text. Use placeholder for placeholder or aria-placeholder text. Both ignore case and normalize whitespace. A label does not fall back to the placeholder or the current field value. Use exact:false for substring matches. Combine fields to require all of them.
 
-When the same field has different names across layouts, preview anyOf with browser_locate. Supply two to six alternatives. Each accepts selector, role, name, label, placeholder and exact. The outer exact is inherited unless overridden. Visible matches appear once in page order, regardless of branch order. A program requires one distinct match. If several controls match, narrow the enclosing region or add a shared condition. Never choose the first result just because its branch was listed first.
+When the same field has different names across layouts, preview anyOf with browser_locate. Supply two to six alternatives. Each accepts selector, role, name, visibleText, label, placeholder and exact. The outer exact is inherited unless overridden. Visible matches appear once in page order, regardless of branch order. A program requires one distinct match. If several controls match, narrow the enclosing region or add a shared condition. Never choose the first result just because its branch was listed first.
 
 ```js
 const field = { anyOf: [{ label: 'Delivery city' }, { placeholder: 'City or town' }] };

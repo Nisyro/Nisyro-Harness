@@ -113,7 +113,7 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
           ('name' in value && !!value.name) ||
           ('role' in value && !!value.role) ||
           hasSemanticField(value),
-        'Supply a selector, role, name, label, placeholder or anyOf.',
+        'Supply a selector, role, name, visibleText, label, placeholder or anyOf.',
       ),
     z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
     z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
