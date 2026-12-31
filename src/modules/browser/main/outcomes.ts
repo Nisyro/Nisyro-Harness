@@ -1,3 +1,4 @@
+import { regionPath } from './locator';
 import { semanticFields, hasSemanticField } from './locator-filter';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -32,7 +33,7 @@ export const predicate = z.strictObject({
   role: text.optional(),
   name: text.optional(),
   exact: z.boolean().optional(),
-  within: ref.optional(),
+  within: z.union([ref, regionPath]).optional(),
 });
 export const pageTest = predicate
   .refine(
@@ -76,15 +77,18 @@ export const outcomeOptions = {
   outcomes: z.array(branch).min(2).max(8).refine(uniqueLabels, 'Use distinct outcome labels.'),
   ...timing,
 };
-const sample = z.object({
+export const conditionResult = z.object({
   matched: z.boolean(),
   count: z.int().nonnegative(),
+  missingRegion: z.int().positive().max(6).optional(),
+});
+const sample = conditionResult.extend({
   signature: z.string(),
 });
 type Evidence = {
   status: 'matched' | 'ambiguous' | 'timeout' | 'expired';
   label?: string;
-  tests: { label: string; matched: boolean; count: number }[];
+  tests: (z.output<typeof conditionResult> & { label: string })[];
 };
 export class OutcomeMismatch extends Error {
   constructor(
@@ -134,7 +138,8 @@ export async function waitForOutcome(
         previous = '';
         last = [];
       } else {
-        last = samples.map(({ matched, count }, index) => ({
+        last = samples.map(({ matched, count, missingRegion }, index) => ({
+          ...(missingRegion ? { missingRegion } : {}),
           label: outcomes[index]!.label,
           matched,
           count,

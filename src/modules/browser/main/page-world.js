@@ -641,6 +641,7 @@ export default function pageAction(input, nonce, generation) {
     return { count };
   }
   function resolvePath(regions) {
+    const references = [];
     let within;
     for (const [index, query] of regions.entries()) {
       let region;
@@ -661,8 +662,9 @@ export default function pageAction(input, nonce, generation) {
       if (input.documentOnly && region.ownerDocument !== document)
         throw Error('Region belongs to another document.');
       within = reference(region);
+      references.push(within);
     }
-    return { within };
+    return { within, references };
   }
   if (input.action === 'locateAll') {
     if (Array.isArray(input.within)) {
@@ -1066,7 +1068,11 @@ export default function pageAction(input, nonce, generation) {
       nextOffset: count > input.offset + input.limit ? input.offset + input.limit : null,
     };
   }
-  function evaluate(test, all) {
+  function evaluate(condition, all) {
+    const region = Array.isArray(condition.within) ? resolvePath(condition.within) : undefined;
+    if (region?.missingRegion)
+      return { matched: false, count: 0, signature: '', missingRegion: region.missingRegion };
+    const test = region ? { ...condition, within: region.within, strictWithin: true } : condition;
     if (test.urlIncludes && !window.location.href.includes(test.urlIncludes))
       return { matched: false, count: 0, signature: '' };
     const candidates =
@@ -1124,7 +1130,7 @@ export default function pageAction(input, nonce, generation) {
     return {
       count,
       matched: test.state === 'hidden' ? !matched : matched,
-      signature: JSON.stringify([count, samples]),
+      signature: JSON.stringify([count, samples, region?.references]),
     };
   }
   if (input.action === 'probe') return input.tests.map((test) => evaluate(test, true));

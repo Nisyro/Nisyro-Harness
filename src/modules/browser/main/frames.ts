@@ -9,6 +9,7 @@ import { inspectionGeneration } from './pending-write';
 import { findOptions, findScope, oneScope } from './find-text';
 import {
   pageTest,
+  conditionResult,
   outcomeOptions,
   timing,
   validTiming,
@@ -516,7 +517,7 @@ export async function visitFrame(
     };
     const probe = async (tests: z.output<typeof pageTest>[]) =>
       z
-        .array(z.object({ matched: z.boolean(), count: z.int().nonnegative() }))
+        .array(conditionResult)
         .length(tests.length)
         .parse(await readDocument({ action: 'probe', tests }));
     const wait = async (

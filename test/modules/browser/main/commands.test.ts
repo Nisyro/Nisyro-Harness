@@ -151,6 +151,54 @@ it('uses bounded nonrecursive region paths across previews, edits and form guard
     ).toBe(valid);
   }
 });
+it('shares bounded region paths between waits, observations, guards and verified outcomes', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 3 };
+  const frameId = 'a'.repeat(32);
+  const row = { selector: '.row', has: { visibleText: 'Cart 18' } };
+  for (const [within, valid] of [
+    [[row], true],
+    [Array(6).fill(row), true],
+    [Array(7).fill(row), false],
+    [[], false],
+    [[{ ...row, within: [row] }], false],
+    ['pinned', true],
+  ] as const) {
+    const condition = { within, role: 'button', name: 'Post', count: 0 };
+    const outcomes = [
+      { label: 'removed', condition },
+      { label: 'pending', condition: { ...condition, count: 1 } },
+    ];
+    expect(
+      tools.browser_wait.schema.safeParse({ tabId: binding.tabId, ...condition }).success,
+    ).toBe(valid);
+    expect(tools.browser_probe.schema.safeParse({ ...binding, tests: [condition] }).success).toBe(
+      valid,
+    );
+    expect(tools.browser_outcome.schema.safeParse({ ...binding, outcomes }).success).toBe(valid);
+    expect(
+      tools.browser_frame_read.schema.safeParse({
+        ...binding,
+        frameId,
+        action: 'probe',
+        tests: [condition],
+      }).success,
+    ).toBe(valid);
+    const click = { action: 'click', target: { selector: 'button' }, verify: { condition } };
+    expect(
+      tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...click }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [
+          { action: 'wait', condition },
+          { action: 'require', condition },
+          { ...click, when: condition },
+        ],
+      }).success,
+    ).toBe(valid);
+  }
+});
 it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

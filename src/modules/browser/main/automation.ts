@@ -1,3 +1,4 @@
+import type { regionPath } from './locator';
 import { hasSemanticField } from './locator-filter';
 import { wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { confirmControlState } from './control-state';
@@ -56,7 +57,7 @@ export async function waitFor(
     stableMs?: number;
     role?: string;
     name?: string;
-    within?: string;
+    within?: string | z.output<typeof regionPath>;
     count?: number;
   },
   signal: AbortSignal,
@@ -87,12 +88,20 @@ export async function waitFor(
   )
     return matched;
   let stableSince = 0;
+  let missingRegion: number | undefined;
   let previous = '';
   do {
     signal.throwIfAborted();
     if (!tab.state.loading && (!input.urlIncludes || tab.state.url?.includes(input.urlIncludes))) {
       const result = await page(tab, { ...input, action: 'wait' });
-      const sample = z.object({ matched: z.boolean(), signature: z.string() }).parse(result);
+      const sample = z
+        .object({
+          matched: z.boolean(),
+          signature: z.string(),
+          missingRegion: z.int().positive().max(6).optional(),
+        })
+        .parse(result);
+      missingRegion = sample.missingRegion;
       if (sample.matched) {
         if (!input.stableMs) return matched;
         const signature = tab.revision + '-' + sample.signature;
@@ -107,6 +116,12 @@ export async function waitFor(
     }
     await delay(120, undefined, { signal });
   } while (Date.now() < until);
+  if (missingRegion)
+    throw new Error(
+      'Wait timed out. Missing region at level ' +
+        missingRegion +
+        '. Inspect the enclosing region before retrying.',
+    );
   throw new Error('Wait timed out. Inspect the page before retrying.');
 }
 

@@ -1,5 +1,30 @@
 # Controls
 
+## Verify a change inside the intended record
+
+Use the same within path for a target and its wait, probe, require, when, verify or outcome condition. Every observation resolves the regions again. A region with several matches stops the check. A missing region yields matched:false and missingRegion with the one-based level. Even hidden and count:0 require the whole path to exist. A missing region can mean that the page is redrawing. If the goal is to remove a row, put the persistent list in within and identify the disappearing row in the condition. If the goal is to remove a control from a row, include the row in within. Keep stableMs long enough to cover temporary updates. A replaced region restarts the stability check.
+
+```js
+const within = [
+  { role: 'region', name: 'Current' },
+  { selector: '.dispatch', has: { visibleText: 'Cart 18' } },
+];
+const result = await tools.nisyro({
+  command: 'browser_probe',
+  input: {
+    tabId,
+    revision,
+    tests: [
+      { within, role: 'button', name: 'Remove item', count: 0 },
+      { within, selector: 'output', visibleText: 'Removed', count: 1 },
+    ],
+  },
+});
+return result;
+```
+
+For embedded documents use the frame-local probe and verify with the same path. Keep a success condition distinct from each stopOn condition. Confirm changes with evidence from the affected region.
+
 ## Locate a control in nested regions
 
 For repeated records inside tabs, boards or groups, use within as an array of one to six region queries. Put the outermost region first. Each region must resolve to a single visible element strictly inside the previous one. The target must be a descendant of the last region. Choose each level using selector, role with name, label, placeholder, visibleText or anyOf. Add has, hasNot, hasText or hasNotText to disambiguate. Use refs separately. Do not nest within or waitMs inside the array.
