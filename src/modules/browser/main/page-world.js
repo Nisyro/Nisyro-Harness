@@ -800,6 +800,85 @@ export default function pageAction(input, nonce, generation) {
       throw Error('Region belongs to another document.');
     return unique({ ...spec, within }, 'control');
   }
+  function readProperty(el, read) {
+    if (el.ownerDocument !== document || !visible(el))
+      throw Error('Expected a visible target in this document.');
+    if (
+      sensitive(el) ||
+      el.closest(
+        'input[type=password],input[type=file],[autocomplete*=password],[autocomplete*=one-time-code],[autocomplete*=cc-]',
+      )
+    )
+      throw Error('Cannot read sensitive controls.');
+    switch (read) {
+      case 'text':
+        return rendered(el);
+      case 'role':
+        return semanticRole(el);
+      case 'ref':
+        return reference(el);
+      case 'enabled':
+        return !el.matches(':disabled') && !el.closest('[aria-disabled=true]');
+      case 'expanded': {
+        if (el.localName === 'details') return el.open;
+        const state = el.getAttribute('aria-expanded');
+        if (state === 'true' || state === 'false') return state === 'true';
+        throw Error('Expected details or an explicit expanded state.');
+      }
+      case 'checked': {
+        if (
+          !el.matches(
+            'input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]',
+          )
+        )
+          throw Error('Expected a checkbox, switch or radio.');
+        const state = String(checkedState(el));
+        if (state === 'mixed') return state;
+        if (state === 'true' || state === 'false') return state === 'true';
+        throw Error('Missing checked state.');
+      }
+      case 'datetime': {
+        const value = el.getAttribute('datetime');
+        if (!value || !el.matches('time,ins,del'))
+          throw Error('Expected a date or time with a datetime attribute.');
+        return value;
+      }
+      case 'value':
+        if (!el.matches('input,textarea,select')) throw Error('Expected a native form control.');
+        ensureOrdinaryField(el);
+        if (el.matches('select[multiple]'))
+          throw Error('Use selected to read a multiple selection.');
+        return el.value;
+      case 'selected':
+        if (el.localName !== 'select') throw Error('Expected a native select.');
+        ensureOrdinaryField(el);
+        if (el.selectedOptions.length > 50) throw Error('Too many selected options. Use options.');
+        return Array.from(el.selectedOptions, (option) => option.label);
+      default:
+        throw Error('Unsupported field property.');
+    }
+  }
+  if (input.action === 'readFields') {
+    let size = 0;
+    const fields = input.fields.map((field) => {
+      try {
+        const element = uniqueField(field.target);
+        const value = readProperty(element, field.read);
+        if (
+          (typeof value === 'string' && value.length > 4000) ||
+          (Array.isArray(value) && value.some((item) => item.length > 4000))
+        )
+          throw Error('Field exceeds 4000 characters. Narrow the target or use paginated reads.');
+        const result = { name: field.name, read: field.read, value };
+        size += JSON.stringify(result).length;
+        if (size > 20000) throw Error('Snapshot exceeds 20000 characters. Request fewer fields.');
+        return result;
+      } catch (error) {
+        throw Error('Field ' + field.name + ': ' + error.message);
+      }
+    });
+    return { fields };
+  }
   function assertForm(fields) {
     const seen = new Set();
     for (const [index, field] of fields.entries()) {

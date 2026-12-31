@@ -1,3 +1,4 @@
+import { fieldsStep } from './read-fields';
 import { wheelAction, hasDistance, wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { formAssertion } from './form-assertion';
 import { programTarget, resolveLocator, regionPath } from './locator';
@@ -87,6 +88,7 @@ function validReadScope(input: object) {
 function readActions<T extends z.ZodRawShape>(scope: T) {
   return [
     z.strictObject({ ...scope, ...formAssertion }),
+    z.strictObject({ ...scope, ...fieldsStep }),
     z
       .strictObject({ ...scope, action: z.literal('find'), ...findOptions, ...findScope })
       .refine((value) => oneScope(value), 'Use one search region.'),
@@ -537,7 +539,8 @@ export async function visitFrame(
       );
       return outcome;
     };
-    if (input.action === 'assertForm') return { ...info, untrusted: await readDocument(input) };
+    if (input.action === 'assertForm' || input.action === 'readFields')
+      return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'locate')
       return { ...info, untrusted: await readDocument({ ...input, action: 'locateAll' }) };
     if (

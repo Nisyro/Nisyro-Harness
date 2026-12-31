@@ -199,6 +199,37 @@ it('shares bounded region paths between waits, observations, guards and verified
     ).toBe(valid);
   }
 });
+it('binds named snapshots to a revision and validates reads across standalone and embedded commands', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 1 };
+  const frameId = 'a'.repeat(32);
+  const field = { name: 'city', target: { label: 'City' }, read: 'value' };
+  const command = tools.browser_read_fields;
+  expect(command.effect).toBe('read');
+  expect(command.schema.safeParse({ fields: [field], tabId: binding.tabId }).success).toBe(false);
+  for (const [fields, valid] of [
+    [[field], true],
+    [[field, { name: 'title', target: { selector: 'h1' } }], true],
+    [Array.from({ length: 20 }, (_, i) => ({ ...field, name: 'v' + i })), true],
+    [[], false],
+    [[field, field], false],
+    [[{ ...field, read: 'innerHTML' }], false],
+    [[{ ...field, name: 'bad key' }], false],
+    [[{ ...field, target: { ...field.target, waitMs: 200 } }], false],
+    [Array.from({ length: 21 }, (_, i) => ({ ...field, name: 'v' + i })), false],
+  ] as const) {
+    const request = { action: 'readFields', fields };
+    expect(command.schema.safeParse({ ...binding, fields }).success).toBe(valid);
+    expect(
+      tools.browser_frame_read.schema.safeParse({ ...binding, frameId, ...request }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [request, { action: 'frameRead', frameId, request }],
+      }).success,
+    ).toBe(valid);
+  }
+});
 it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

@@ -38,7 +38,7 @@ async function run() {
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
         render();
-      </script><div id="invoices"><div class="invoice"><small>Invoice 482</small><button aria-label="Inspect" onclick="this.closest('#invoices').querySelector('h4').textContent='Receipt 482'"><span>View   <b>invoice</b></span></button></div><div class="invoice"><small>Invoice 4820</small><button aria-label="Inspect" onclick="document.querySelector('output').textContent='Wrong'"><span>View invoice</span></button></div><h4></h4><div id="lanes" style="display:flex"><div role="region" aria-label="Current"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="Bath"><button type="button" onclick="this.previousElementSibling.setAttribute('data-posted','yes');this.closest('#lanes').querySelector('em').textContent='Current '+this.previousElementSibling.value">Post</button></span></div></div><div role="region" aria-label="Archive"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="York"><button type="button" onclick="document.querySelector('output').textContent='Wrong'">Post</button></span></div></div><em>None</em></div><div class="relocating"><div class="slot"><button onmouseenter="this.closest('.relocating').className='relocated'" onclick="document.querySelector('output').textContent='Wrong'">Move entry</button></div></div><button id="relabel" onmouseenter="this.textContent='Abort transfer'" onclick="document.querySelector('output').textContent='Wrong'">Preview transfer</button><button hidden>View invoice</button></div><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location"><span>Office emblem</span>';</script>`);
+      </script><div id="snapshot"><time datetime="2026-05-14">Thursday</time><input type="checkbox" checked><input type="password" value="test-private"><button aria-expanded="false" disabled>More</button><select multiple size="1"><option selected>A</option><option selected>B</option></select><textarea rows="1" cols="4" id="long-note"></textarea></div><script>document.getElementById('long-note').value='x'.repeat(4001)</script><div id="invoices"><div class="invoice"><small>Invoice 482</small><button aria-label="Inspect" onclick="this.closest('#invoices').querySelector('h4').textContent='Receipt 482'"><span>View   <b>invoice</b></span></button></div><div class="invoice"><small>Invoice 4820</small><button aria-label="Inspect" onclick="document.querySelector('output').textContent='Wrong'"><span>View invoice</span></button></div><h4></h4><div id="lanes" style="display:flex"><div role="region" aria-label="Current"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="Bath"><button type="button" onclick="this.previousElementSibling.setAttribute('data-posted','yes');this.closest('#lanes').querySelector('em').textContent='Current '+this.previousElementSibling.value">Post</button></span></div></div><div role="region" aria-label="Archive"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="York"><button type="button" onclick="document.querySelector('output').textContent='Wrong'">Post</button></span></div></div><em>None</em></div><div class="relocating"><div class="slot"><button onmouseenter="this.closest('.relocating').className='relocated'" onclick="document.querySelector('output').textContent='Wrong'">Move entry</button></div></div><button id="relabel" onmouseenter="this.textContent='Abort transfer'" onclick="document.querySelector('output').textContent='Wrong'">Preview transfer</button><button hidden>View invoice</button></div><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location"><span>Office emblem</span>';</script>`);
       return;
     }
     if (request.url === '/choices' || request.url === '/choices?again') {
@@ -392,6 +392,74 @@ async function run() {
         z.object({ complete: z.literal(true) }).safeParse(nested).success,
         JSON.stringify(nested),
       );
+      const snapshotFields = [
+        { name: 'active', target: port, read: 'value' },
+        { name: 'archive', target: fields[1]!.target, read: 'value' },
+        { name: 'date', target: { selector: '#snapshot time' }, read: 'datetime' },
+        { name: 'day', target: { selector: '#snapshot time' } },
+        { name: 'check', target: { selector: '#snapshot input[type=checkbox]' }, read: 'checked' },
+        { name: 'options', target: { selector: '#snapshot select' }, read: 'selected' },
+        { name: 'enabled', target: { selector: '#snapshot button' }, read: 'enabled' },
+        { name: 'expanded', target: { selector: '#snapshot button' }, read: 'expanded' },
+        { name: 'type', target: port, read: 'role' },
+        { name: 'control', target: port, read: 'ref' },
+      ];
+      const readFields = (fields: object[]) =>
+        runBrowser('browser_read_fields', { ...binding, fields });
+      const values = z.object({
+        fields: z.array(z.object({ name: z.string(), value: z.unknown() })),
+      });
+      const snapshot = z
+        .object({ untrusted: values })
+        .parse(await readFields(snapshotFields)).untrusted;
+      assert.deepEqual(
+        snapshot.fields.map((item) => item.value),
+        [
+          'Lyon',
+          'York',
+          '2026-05-14',
+          'Thursday',
+          true,
+          ['A', 'B'],
+          false,
+          false,
+          'textbox',
+          (await locateFields(port)).matches[0]!.ref,
+        ],
+      );
+      const stepSnapshot = await plan({ action: 'readFields', fields: snapshotFields });
+      assert.deepEqual(
+        z
+          .object({ complete: z.literal(true), trace: z.tuple([z.object({ untrusted: values })]) })
+          .parse(stepSnapshot).trace[0].untrusted,
+        snapshot,
+      );
+      for (const [selector, reason] of [
+        ['#snapshot input[type=password]', /sensitive/i],
+        ['#long-note', /4000/],
+        ['#absent', /Missing/i],
+        ['#snapshot input', /Ambiguous/i],
+      ] as const) {
+        await assert.rejects(
+          readFields([
+            snapshotFields[0]!,
+            { name: 'problem', target: { selector }, read: 'value' },
+          ]),
+          reason,
+        );
+      }
+      await assert.rejects(
+        runBrowser('browser_read_fields', {
+          ...binding,
+          revision: binding.revision + 1,
+          fields: snapshotFields,
+        }),
+        /revision/i,
+      );
+      await stopped({
+        action: 'readFields',
+        fields: [{ name: 'ambiguous', target: { label: 'Port' }, read: 'value' }],
+      });
       const posted = { within: path, selector: '[data-posted]', count: 1 };
       const archivePath = [{ role: 'region', name: 'Archive' }, dispatch, ship];
       const missingPath = [current, { selector: '.not-rendered' }, ship];
@@ -836,6 +904,34 @@ async function run() {
             ]),
           }),
         }).parse(checkedScope);
+        const frameSnapshot = await read({
+          action: 'readFields',
+          fields: [
+            { name: 'port', target: port, read: 'value' },
+            { name: 'receipt', target: { selector: '#lanes em' } },
+          ],
+        });
+        z.object({
+          untrusted: z.object({
+            fields: z.tuple([
+              z.object({ value: z.literal('Riga') }),
+              z.object({ value: z.literal('Current Riga') }),
+            ]),
+          }),
+        }).parse(frameSnapshot);
+        await assert.rejects(
+          read({
+            action: 'readFields',
+            fields: [
+              {
+                name: 'secret',
+                target: { selector: '#snapshot input[type=password]' },
+                read: 'value',
+              },
+            ],
+          }),
+          /sensitive/i,
+        );
         const viewInvoice = { role: 'button', visibleText: 'View invoice' };
         assert.equal((await locate(viewInvoice)).total, 2);
         await assert.rejects(act({ action: 'click', target: viewInvoice }), /Matched 2 targets/i);
