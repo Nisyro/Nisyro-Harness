@@ -233,6 +233,19 @@ async function run() {
           .matches[0]!.ref;
       const before = await inspectCell();
       const request = { ...listScope, reason: 'manual' };
+      const programId = randomUUID();
+      const plan = {
+        ...listScope,
+        programId,
+        stepBudget: 1,
+        steps: [
+          { action: 'read', target: { selector: '#cell' }, saveAs: 'prior' },
+          { action: 'hover', target: { selector: '#cell' } },
+        ],
+      };
+      z.object({ resumeFrom: z.literal(1) }).parse(await runBrowser('browser_program', plan));
+      const status = () => runBrowser('browser_program_status', { programId });
+      z.object({ recovery: z.object({ resumeFrom: z.literal(1) }) }).parse(await status());
       const handoff = () => runBrowser('browser_handoff', request);
       const state = async () =>
         z
@@ -258,6 +271,12 @@ async function run() {
       await browserModule.ipc!.call('action', { scope: session, action: { type: 'resume' } });
       assert.equal((await state()).handoff, undefined);
       await assert.rejects(handoff(), /revision/);
+      const checkpoint = await status();
+      assert.doesNotMatch(
+        JSON.stringify(checkpoint),
+        /"resumeFrom"/,
+        'Recovery advertised a stale checkpoint after handoff: ' + JSON.stringify(checkpoint),
+      );
       await assert.rejects(
         runBrowser('browser_act', { ...listPage, action: 'hover', ref: before }),
         /inspect/i,
@@ -300,6 +319,49 @@ async function run() {
         .object({ revision: z.number() })
         .parse(await runBrowser('browser_inspect', listPage));
       assert.ok(fresh.revision > request.revision);
+      const invalidated = z.object({
+        reason: z.literal('revision-changed'),
+        revision: z.literal(request.revision),
+        currentRevision: z.literal(fresh.revision),
+        tabId: z.literal(request.tabId),
+      });
+      const staleStatus = z.object({
+        programs: z.tuple([z.object({ nextStep: z.literal(1), invalidated })]),
+        recovery: z.object({
+          state: z.literal('checkpoint'),
+          resumeFrom: z.never().optional(),
+          invalidated,
+          steps: z.tuple([z.object({ index: z.literal(0), status: z.literal('ok') })]),
+        }),
+      });
+      staleStatus.parse(checkpoint);
+      staleStatus.parse(await status());
+      const saved = await runBrowser('browser_program_results', { programId, names: ['prior'] });
+      z.object({
+        untrusted: z.object({
+          results: z.tuple([
+            z.object({ revision: z.literal(request.revision), text: z.literal('First') }),
+          ]),
+        }),
+      }).parse(saved);
+      await assert.rejects(
+        runBrowser('browser_program', { ...plan, ...fresh, resumeFrom: 1 }),
+        /checkpoint page changed/i,
+      );
+      const continuation = await runBrowser('browser_program', {
+        ...updated,
+        programId: randomUUID(),
+        steps: [
+          {
+            action: 'compareText',
+            target: { selector: '#cell' },
+            fromProgramId: programId,
+            name: 'prior',
+            expect: 'same',
+          },
+        ],
+      });
+      z.object({ ok: z.literal(true), complete: z.literal(true) }).parse(continuation);
       const after = await inspectCell();
       assert.notEqual(before, after, 'The previous element reference survived handoff');
       await assert.rejects(

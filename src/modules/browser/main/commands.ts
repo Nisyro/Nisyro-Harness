@@ -1315,7 +1315,7 @@ export const browserDomain = {
     ),
     browser_program_status: command(
       'read',
-      'Read recent program IDs, status and the zero-based nextStep in this chat. Supply the same plan and resumeFrom only for checkpoint or interrupted. With programId, recovery lists step statuses, original bindings, destinations and checkpoint reason. Resume only at recovery.resumeFrom after inspecting the bound tab, especially for cross-origin checkpoints. Never replay expired or unknown programs. The writes array lists input attempts in dispatch order across checkpoints with original tabId, revision and step index. Sent means dispatched, not confirmed by the website. Never replay an uncertain write.',
+      'Read recent program IDs, status and the zero-based nextStep in this chat. nextStep records progress, not permission to continue. If invalidated is present, the bound page changed. Check the current tab and plan only unfinished steps under a fresh ID. Never resume an invalidated plan. With programId, recovery lists step statuses, original bindings, destinations and checkpoint reason. Resume only at recovery.resumeFrom after inspecting the bound tab, especially for cross-origin checkpoints. Never replay expired or unknown programs. The writes array lists input attempts in dispatch order across checkpoints with original tabId, revision and step index. Sent means dispatched, not confirmed by the website. Never replay an uncertain write.',
       z.strictObject({
         ...current,
         programId: z.uuid().optional(),

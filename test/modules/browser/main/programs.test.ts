@@ -144,3 +144,82 @@ it('keeps redacted input attempts across checkpoints and freezes an interrupted 
   ledger.clear(other);
   expect(ledger.writes(run.programId)).toEqual([]);
 });
+
+it('reports stale checkpoints without losing verified dispatches or allowing a rebased replay', () => {
+  const revisions = new Map([
+    ['source', 2],
+    ['child', 4],
+  ]);
+  const ledger = new ProgramLedger(
+    () => {},
+    (id) => revisions.get(id),
+  );
+  const signal = new AbortController().signal;
+  const plan = { tabId: 'source', revision: 2, steps: [{ action: 'click' }, { action: 'read' }] };
+  const run = ledger.start(plan, signal);
+  run.beginStep('click');
+  run.beforeInput('click');
+  run.advance(4, 'child', false, true);
+  run.checkpoint('cross-origin');
+  const status = () => ledger.recovery(run.programId);
+  expect(status()).toMatchObject({ resumeFrom: 1, reason: 'cross-origin' });
+  revisions.set('source', 3);
+  expect(status()).toMatchObject({ resumeFrom: 1 });
+  revisions.set('child', 5);
+  const invalidated = {
+    reason: 'revision-changed',
+    tabId: 'child',
+    revision: 4,
+    currentRevision: 5,
+  };
+  expect(status()).toMatchObject({
+    invalidated,
+    reason: 'cross-origin',
+    steps: [{ action: 'click', status: 'ok', destination: { tabId: 'child', revision: 4 } }],
+  });
+  expect(status()).not.toHaveProperty('resumeFrom');
+  expect(ledger.list('child')).toMatchObject([{ invalidated, nextStep: 1 }]);
+  expect(ledger.writes(run.programId)).toMatchObject([
+    { status: 'sent', verified: true, index: 0 },
+  ]);
+  for (const revision of [4, 5])
+    expect(() =>
+      ledger.start(
+        { ...plan, tabId: 'child', programId: run.programId, revision, resumeFrom: 1 },
+        signal,
+      ),
+    ).toThrow(/checkpoint page changed/);
+  revisions.delete('child');
+  expect(status()).toMatchObject({
+    invalidated: { reason: 'tab-unavailable', currentRevision: null },
+  });
+  ledger.clear('child');
+  expect(status()).toEqual({ state: 'expired' });
+});
+it('checks interrupted bindings but keeps completed and uncertain records terminal', () => {
+  let revision = 1;
+  const ledger = new ProgramLedger(
+    () => {},
+    () => revision,
+  );
+  const begin = () =>
+    ledger.start({ tabId: 'tab', revision, steps: ['click'] }, new AbortController().signal);
+  const interrupted = begin();
+  interrupted.stop();
+  const complete = begin();
+  complete.advance();
+  const uncertain = begin();
+  uncertain.beforeInput('click');
+  uncertain.stop();
+  expect(ledger.recovery(interrupted.programId)).toMatchObject({ resumeFrom: 0 });
+  revision++;
+  expect(ledger.recovery(interrupted.programId)).not.toHaveProperty('resumeFrom');
+  expect(ledger.recovery(interrupted.programId)).toMatchObject({
+    state: 'interrupted',
+    invalidated: { currentRevision: 2 },
+  });
+  for (const id of [complete.programId, uncertain.programId]) {
+    expect(ledger.recovery(id)).not.toHaveProperty('resumeFrom');
+    expect(ledger.recovery(id)).not.toHaveProperty('invalidated');
+  }
+});

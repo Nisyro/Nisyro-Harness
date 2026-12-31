@@ -34,7 +34,10 @@ function followLink(url: string) {
   if (!openLink(url)) void shell.openExternal(url);
 }
 export class Browser {
-  readonly programs = new ProgramLedger(() => this.publish());
+  readonly programs = new ProgramLedger(
+    () => this.publish(),
+    (id) => this.tabs.get(id)?.revision,
+  );
   readonly tabs = new Map<string, Tab>();
   private partition?: Session;
   active: string | null = null;

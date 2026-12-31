@@ -46,17 +46,37 @@ export class ProgramLedger {
       if (first) this.retired.delete(first);
     }
   }
+  private invalidation(entry: Entry) {
+    if (!this.currentRevision || !['interrupted', 'checkpoint'].includes(entry.progress.status))
+      return undefined;
+    const { tabId, revision } = entry.progress;
+    const currentRevision = this.currentRevision(tabId);
+    if (currentRevision === revision) return undefined;
+    return {
+      reason: currentRevision === undefined ? 'tab-unavailable' : 'revision-changed',
+      tabId,
+      revision,
+      currentRevision: currentRevision ?? null,
+    };
+  }
   recovery(programId: string, tabId?: string) {
     const entry = this.entries.get(programId);
     if (!entry || (tabId && entry.progress.tabId !== tabId))
       return { state: this.retired.has(programId) ? 'expired' : 'unknown' };
     const { status, nextStep, revision, tabId: current } = entry.progress;
-    const resumable = status === 'checkpoint' || status === 'interrupted';
+    const invalidated = this.invalidation(entry);
+    const resumable = !invalidated && (status === 'checkpoint' || status === 'interrupted');
     return {
       state: status,
       tabId: current,
       revision,
       ...(resumable ? { resumeFrom: nextStep } : {}),
+      ...(invalidated
+        ? {
+            invalidated,
+            next: 'Inspect the current tab and compare completed steps, writes and saved results. Plan only unfinished work with a fresh programId. Do not resume or replay prior inputs.',
+          }
+        : {}),
       ...(entry.checkpointReason ? { reason: entry.checkpointReason } : {}),
       steps: entry.steps.map((step) => ({
         ...step,
@@ -64,16 +84,24 @@ export class ProgramLedger {
       })),
     };
   }
-  constructor(private publish: () => void) {}
+  constructor(
+    private publish: () => void,
+    private currentRevision?: (tabId: string) => number | undefined,
+  ) {}
   get current() {
     return this.live ? { ...this.live.progress } : undefined;
   }
   list(tabId?: string, id?: string) {
     return [...this.entries.values()]
-      .map((item) => item.progress)
-      .filter((item) => (!tabId || tabId === item.tabId) && (!id || item.programId === id))
+      .filter(
+        ({ progress }) =>
+          (!tabId || tabId === progress.tabId) && (!id || progress.programId === id),
+      )
       .reverse()
-      .map((item) => ({ ...item }));
+      .map((entry) => {
+        const invalidated = this.invalidation(entry);
+        return { ...entry.progress, ...(invalidated ? { invalidated } : {}) };
+      });
   }
   writes(programId: string, tabId?: string) {
     const entry = this.entries.get(programId);
@@ -100,6 +128,10 @@ export class ProgramLedger {
     const fingerprint = createHash('sha256').update(JSON.stringify(plan.steps)).digest('hex');
     const previous = this.entries.get(programId);
     if (previous) {
+      if (this.invalidation(previous))
+        throw new Error(
+          'The checkpoint page changed. Inspect browser_program_status and the current tab. Do not resume or replay prior inputs.',
+        );
       if (
         previous.fingerprint !== fingerprint ||
         previous.progress.revision !== plan.revision ||
