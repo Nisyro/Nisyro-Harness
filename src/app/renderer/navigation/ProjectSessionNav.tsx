@@ -631,7 +631,7 @@ export function ProjectSessionNav({
           if (!open) setSectionProjectId(null);
         }}
       >
-        <DialogContent compact>
+        <DialogContent narrow>
           <DialogTitle>{t('shell.new_project_group')}</DialogTitle>
           <DialogDescription>{t('shell.put_the_current_project')}</DialogDescription>
           <form

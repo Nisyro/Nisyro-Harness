@@ -92,7 +92,7 @@ export function ConnectionDialog({
             </DialogHeader>
             <DialogDescription>{i18nT('remotes.detected_ssh_hosts')}</DialogDescription>
           </div>
-          <div className="grid max-h-80 min-h-0 content-start gap-2 overflow-y-auto">
+          <div className="-m-1.5 grid max-h-80 min-h-0 content-start gap-2 overflow-y-auto p-1.5">
             {candidates === null ? (
               <p
                 className="flex items-center gap-2 px-1 py-4 text-ui-subhead text-ink-2"

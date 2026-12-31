@@ -1,8 +1,5 @@
-import { t as i18nT } from '../protocol/i18n';
 import { join } from 'node:path';
-import { LocalizedError } from '../errors';
 import { hostPorts } from '../ports';
-import type { SkillDependency } from '../protocol/capabilities';
 
 export function documentJobsDirectory(sessionId?: string) {
   const root = join(hostPorts().paths.temp(), 'nisyro-document-reading');
@@ -18,8 +15,6 @@ export interface PreparedDocument {
 
 export interface DocumentReader {
   skill: string;
-  dependency(): SkillDependency;
-  verify(): Promise<void>;
   prepare(
     writeInput: (path: string) => Promise<void>,
     sessionId?: string,
@@ -38,11 +33,6 @@ export function documentReader(): DocumentReader | null {
 }
 
 export function readyDocumentReader(): DocumentReader {
-  const current = reader;
-  if (current?.dependency().status !== 'ready')
-    throw new LocalizedError(
-      'Configure the MinerU token for document reading in Settings › Skills.',
-      i18nT('core.please_first_configure_the'),
-    );
-  return current;
+  if (!reader) throw new Error('Document reader is not registered.');
+  return reader;
 }

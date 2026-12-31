@@ -67,7 +67,7 @@
 - **rg/fd 落在 `~/.pi/agent/bin`，不是 `userData/pi/bin`**。bin 只认 `PI_CODING_AGENT_DIR`，Nisyro 不设置它。`userData/pi` 里隔离的是 auth、models、sessions 与 skills，bin 是唯一例外。
 - 搜索工具**随包分发**。Pi 自身的兜底是从 GitHub 直连下载，大陆大概率失败，所以 rg/fd 经 `extraResources` 进 `resources/bin`，启动时前插 PATH 直接命中（来源与升级见 [vendor/bin/README](../vendor/bin/README.md)）。
 
-`web_fetch` 用纯 JS `@mdream/js` 转 Markdown，不执行 JavaScript。PDF 按 MIME 或文件头识别，完整下载后交给 MinerU 解析——**不能把网页截断的字节当成完整 PDF**。`web_search` 由用户提供搜索服务，默认关闭；`web_fetch` 默认开启。
+`web_fetch` 用纯 JS `@mdream/js` 转 Markdown，不执行 JavaScript。PDF 按 MIME 或文件头识别，完整下载后交给内置本地文档引擎解析——**不能把网页截断的字节当成完整 PDF**。`web_search` 由用户提供搜索服务，默认关闭；`web_fetch` 默认开启。
 
 ### 2.1.1 轮次文件变化与 Git 审阅
 
@@ -96,7 +96,7 @@ Agent 通过 `nisyro` 工具调用领域能力。传入 `command: "help"` 可查
 
 设置 › 技能 按来源分三组：内置、本机、每个本地项目。**开关的粒度不一样**——全局 skill 按名称记禁用，项目里的按 `SKILL.md` 绝对路径记，因为同名的可以共存且互不牵连。
 
-`document-reading` 是唯一带依赖的 skill：它依赖用户自备的 MinerU Token（加密保存在本机凭据里）。`prepare_document` 在主进程把文档上传到 MinerU 云端解析，下载结果压缩包，只取正文 `full.md` 与 `images/`；没有文字时改用 OCR 再解析一次。Token 只在主进程使用，**不交给 Agent，也不写进会话**。没配置 Token 时设置页仍列出它，但显示关闭且不注入 Pi。
+`document-reading` 使用内置本地引擎（`@p10node/office-engine` + `pdfjs-dist`）解析 PDF、Word、PowerPoint 与 Excel，开箱可用，无需外部 Token、下载运行时或上传原文件。`prepare_document` 在本机将文档转为 Markdown 并提取或渲染图片（PDF 自动渲染低文本/扫描页，也支持 `renderAllPages`）；`office_read` / `office_check` / `office_render` 提供只读结构读取、检查与页面渲染。旧版本遗留的 `components/document-reading`、`mineru-token.bin` 及 `document-reading/scripts` 会在启动时自动清理。
 
 输入副本与解析结果都在系统临时目录，用完显式释放，不写进用户项目。GUI 的 DOCX/XLSX/PPTX 预览是**另一条独立路径**，不复用这套。
 
@@ -324,7 +324,7 @@ Apple Silicon 则把校验后的官方 Node 解压到 `.tools/`，保留原目�
 - 安装包体积：`dependencies` 只留主进程运行时要加载的包（electron-builder 会把它连闭包原样收进 asar），渲染层依赖放 devDependencies——放错边等于把 npm 目录再装一遍。
 - PDF.js 只是 renderer 的构建依赖；主进程不加载它，也不分发原生 canvas。
 
-配置未完成时，启动动画后进入配置向导，最后一步为能力拓展。模型配置可跳过，之后可在「设置 › 模型服务」添加供应商。没有启用模型时不能使用 Agent 对话。配置完成后启动直接进入工作台。
+配置未完成时，启动动画后进入配置向导，仅包含模型服务配置（不再包含能力拓展/组件下载步骤）。模型配置可跳过，之后可在「设置 › 模型服务」添加供应商。没有启用模型时不能使用 Agent 对话。配置完成后启动直接进入工作台。
 
 - 「缓存占用」统计 Chromium 缓存，链接一律不跟，清除前后各量一次（差值为负时夹到 0）。导出本机数据跳过同一份名单。
 
@@ -433,14 +433,14 @@ CI 在 PR 创建、提交更新、重新打开和推送到 `main` 时运行。
 
 ### 15.2 跨平台取舍
 
-| 项目           | 当前处理                                                                   | 影响                                                                                         |
-| -------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 核心业务       | 单应用、同一主干与 IPC，功能共用                                           | 新增系统调用、路径假设、外部程序依赖仍需双平台回归                                           |
-| 窗口与退出     | Mac 原生按钮与导航共用一行；两端关闭都隐藏                                 | 只有真正退出才结束终端；Mac 经 Dock 唤回                                                     |
-| Shell 与环境   | 终端用用户的登录 shell；Agent 用 Mac 系统 Bash、SSH、Git，不执行登录 shell | 只写在 Zsh 初始化里的 SDK 环境终端可见、Agent 不一定可见；暂不随包引入另一套 Bash/GNU 工具链 |
-| PPTX 预览      | Mac 仅系统默认应用打开                                                     | Mac 不显示导出按钮，主进程提前拒绝转换                                                       |
-| Agent 文档读取 | 两端共用 MinerU 云端解析，不装本机运行时                                   | 需要联网与用户自备的 MinerU Token，文档会上传到 MinerU                                       |
-| 分发与凭据     | Windows x64 安装包未签名；macOS arm64 预览产物需签名并公证                 | Gatekeeper 首启与两版升级未验收                                                              |
+| 项目           | 当前处理                                                                        | 影响                                                                                         |
+| -------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 核心业务       | 单应用、同一主干与 IPC，功能共用                                                | 新增系统调用、路径假设、外部程序依赖仍需双平台回归                                           |
+| 窗口与退出     | Mac 原生按钮与导航共用一行；两端关闭都隐藏                                      | 只有真正退出才结束终端；Mac 经 Dock 唤回                                                     |
+| Shell 与环境   | 终端用用户的登录 shell；Agent 用 Mac 系统 Bash、SSH、Git，不执行登录 shell      | 只写在 Zsh 初始化里的 SDK 环境终端可见、Agent 不一定可见；暂不随包引入另一套 Bash/GNU 工具链 |
+| PPTX 预览      | Mac 仅系统默认应用打开                                                          | Mac 不显示导出按钮，主进程提前拒绝转换                                                       |
+| Agent 文档读取 | 两端共用内置本地引擎（`@p10node/office-engine` + `pdfjs-dist`），不装本机运行时 | 离线可用，无需 Token 或上传原文件；升级时自动清理旧版残留                                    |
+| 分发与凭据     | Windows x64 安装包未签名；macOS arm64 预览产物需签名并公证                      | Gatekeeper 首启与两版升级未验收                                                              |
 
 **未验收**：Mac 的实际登录启动、系统级键位冲突、多显示器与动画表现；Windows 实机、真实 SSH 与 VS Code Remote-SSH 链路。模拟的平台分支测试不能替代实机回归。
 

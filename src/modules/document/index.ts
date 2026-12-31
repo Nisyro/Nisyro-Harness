@@ -1,12 +1,14 @@
 import { t as i18nT } from '../../core/protocol/i18n';
 import { defineModule } from '../../app/module';
 import { registerBuiltinSkill, registerCommandDomain } from '../../core/capabilities/commands';
-import { cleanupLegacyDocumentSkills, documentBuiltinSkills } from './main/document-skills';
-export { DOCUMENT_SKILLS } from './main/document-skills';
+import {
+  DOCUMENT_SKILL,
+  cleanupLegacyDocumentArtifacts,
+  documentBuiltinSkills,
+} from './main/document-skills';
+export { DOCUMENT_SKILL, DOCUMENT_SKILLS } from './main/document-skills';
 import { registerDocumentReader } from '../../core/capabilities/documents';
-import { emit, registerSecretLabel } from '../../core/ports';
-import { setGlobalSkillEnabled } from '../../core/capabilities/skills';
-import { invalidateSessions } from '../../core/agent/session/run';
+import { emit } from '../../core/ports';
 import { implement } from '../../core/protocol/contract';
 import {
   readWorkspaceEntry,
@@ -24,19 +26,10 @@ import { documentDomain } from './main/reader-agent';
 import { officeDomain } from './main/office/commands';
 import { createOfficeDocument } from './main/create-office';
 import { stageChatMedia } from '../../core/agent/files/media';
-import {
-  DOCUMENT_SKILL,
-  MINERU_TOKEN,
-  documentDependency,
-  removeDocumentToken,
-  saveDocumentToken,
-  verifyDocumentToken,
-} from './main/mineru';
 
 export { exportOfficePdf } from './main/office-export';
 export { prepareDocumentFile, releaseDocumentResource } from './main/resource-job';
 export { classifyOfficeFile } from './main/office-parse';
-export { DOCUMENT_SKILL } from './main/mineru';
 
 export const documentModule = defineModule({
   id: 'document',
@@ -44,15 +37,6 @@ export const documentModule = defineModule({
     stageRegionImage: (bytes) =>
       stageChatMedia(i18nT('document.document_selection_png'), Buffer.from(bytes)),
     createOffice: createOfficeDocument,
-    saveReaderToken: async (token) => {
-      await saveDocumentToken(token);
-      await setGlobalSkillEnabled(DOCUMENT_SKILL, true);
-      invalidateSessions();
-    },
-    removeReaderToken: async () => {
-      await removeDocumentToken();
-      invalidateSessions();
-    },
     read: readWorkspaceEntry,
     readOffice: ({ id, format }) => readWorkspaceOffice(id, format),
     saveOffice: ({ id, format, revision, bytes }) =>
@@ -67,15 +51,12 @@ export const documentModule = defineModule({
       ),
   }),
   register() {
-    cleanupLegacyDocumentSkills();
+    cleanupLegacyDocumentArtifacts();
     for (const skill of documentBuiltinSkills()) registerBuiltinSkill(skill);
     registerCommandDomain(documentDomain);
     registerCommandDomain(officeDomain);
-    registerSecretLabel(MINERU_TOKEN, 'MinerU Token');
     registerDocumentReader({
       skill: DOCUMENT_SKILL,
-      dependency: documentDependency,
-      verify: () => verifyDocumentToken(),
       prepare: prepareDocumentFile,
     });
   },

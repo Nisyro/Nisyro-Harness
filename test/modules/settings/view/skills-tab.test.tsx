@@ -129,3 +129,24 @@ it('asks for overwrite when the remote skill exists', async () => {
   });
   expect(document.body.textContent).toContain('/root/proj/.agents/skills/lint');
 });
+
+it('disables remote upload for local-only builtin skills while keeping the toggle switch', async () => {
+  const localSkill = {
+    name: 'document-reading',
+    description: 'Local built-in reader',
+    enabled: true,
+    path: '/home/u/.nisyro/skills/document-reading/SKILL.md',
+    id: '/home/u/.nisyro/skills/document-reading/SKILL.md',
+    origin: 'builtin' as const,
+    localOnly: true,
+  };
+  useWorkspaceStore.setState({ workspace: state([remoteProject, localProject]), loaded: true });
+  stubCapabilities({ listSkills: async () => [localSkill] });
+  await renderTab();
+  const upload = container.querySelector<HTMLButtonElement>(
+    '[aria-label="上传 document-reading 到远端项目"]',
+  )!;
+  expect(upload.disabled).toBe(true);
+  expect(container.querySelector('[role="switch"]')).not.toBeNull();
+  expect(document.body.textContent).not.toContain('MinerU');
+});

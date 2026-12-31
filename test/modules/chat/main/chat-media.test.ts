@@ -22,8 +22,6 @@ import { chatMediaResponse } from '../../../../src/modules/chat/main/reply-image
 beforeEach(() => provideTestHostPorts({ paths: { userData: () => state.root } }));
 registerDocumentReader({
   skill: 'document-reading',
-  dependency: () => ({ status: 'ready' }),
-  verify: async () => {},
   prepare: async () => {
     throw new Error('用例不准备文档');
   },

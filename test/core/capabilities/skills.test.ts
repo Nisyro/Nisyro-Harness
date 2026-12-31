@@ -43,8 +43,6 @@ description: ${name} skill
 registerBuiltins(registerCommandDomain);
 registerDocumentReader({
   skill: 'document-reading',
-  dependency: () => ({ status: 'missing' }),
-  verify: async () => {},
   prepare: async () => {
     throw new Error('用例不准备文档');
   },
@@ -87,12 +85,15 @@ afterAll(() => {
   rmSync(projects, { recursive: true, force: true });
 });
 
-it('writes the document skill but excludes it until its MinerU token is configured', async () => {
+it('enables document-reading out of the box and marks it local-only', async () => {
   const [document] = await byName('document-reading');
-  expect(document).toMatchObject({ enabled: false, dependency: { status: 'missing' } });
-  expect(effectiveDisabledSkills().has('document-reading')).toBe(true);
-  await expect(setSkillEnabled(document!.id, true)).rejects.toThrow('MinerU Token');
+  expect(document).toMatchObject({ enabled: true, localOnly: true });
+  expect(effectiveDisabledSkills().has('document-reading')).toBe(false);
+  await setSkillEnabled(document!.id, false);
   expect((await byName('document-reading'))[0]?.enabled).toBe(false);
+  expect(effectiveDisabledSkills().has('document-reading')).toBe(true);
+  await setSkillEnabled(document!.id, true);
+  expect((await byName('document-reading'))[0]?.enabled).toBe(true);
 });
 
 it('discovers installed standalone skills as builtin and preserves their resources', async () => {
@@ -114,7 +115,7 @@ it('受限技能按已启用的名称读取，并隐藏目录路径', async () =
     tool.execute('call', { name }, undefined, undefined, {} as never);
   const listed = JSON.stringify(await execute());
   expect(listed).toContain('custom');
-  expect(listed).not.toContain('document-reading');
+  expect(listed).toContain('document-reading');
   expect(listed).not.toContain('SKILL.md');
   expect(await execute('custom')).toMatchObject({
     content: [{ text: expect.stringContaining('custom skill') }],

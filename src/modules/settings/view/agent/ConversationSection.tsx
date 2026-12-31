@@ -103,7 +103,7 @@ export function ConversationSection({
   const display = useChatDisplay();
   const { queueKey, sendKey } = useSendShortcuts();
   const displayRow = (
-    name: 'expandTrace' | 'showContext' | 'plainText',
+    name: 'expandTrace' | 'hideFinishedReasoning' | 'showContext' | 'plainText',
     title: string,
     description?: string,
   ) => (
@@ -123,6 +123,11 @@ export function ConversationSection({
           'expandTrace',
           i18nT('settings.default_expansion_execution_process'),
           i18nT('settings.expand_the_thoughts_and'),
+        )}
+        {displayRow(
+          'hideFinishedReasoning',
+          i18nT('settings.hide_finished_reasoning'),
+          i18nT('settings.hide_finished_reasoning_description'),
         )}
         <SettingRow
           title={i18nT('settings.agent_command_shell')}

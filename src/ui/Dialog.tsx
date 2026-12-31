@@ -18,23 +18,28 @@ function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
-function dialogClasses(compact: boolean, className?: string) {
-  return cn(dialogPanel, compact && 'max-w-dialog-compact', className);
+function dialogClasses(compact: boolean, narrow: boolean, className?: string) {
+  return cn(
+    dialogPanel,
+    narrow ? 'max-w-dialog-narrow' : compact && 'max-w-dialog-compact',
+    className,
+  );
 }
 
 function DialogContent({
   className,
   compact = false,
+  narrow = false,
   onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { compact?: boolean }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & { compact?: boolean; narrow?: boolean }) {
   const focus = useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus });
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={dialogOverlay} data-slot="dialog-overlay" />
       <DialogPrimitive.Content
-        className={dialogClasses(compact, className)}
+        className={dialogClasses(compact, narrow, className)}
         data-slot="dialog-content"
         aria-modal="true"
         {...focus}
@@ -121,7 +126,7 @@ function ConfirmDialog({ open, onOpenChange, ...content }: ConfirmDialogProps) {
       <AlertDialogPrimitive.Portal>
         <AlertDialogPrimitive.Overlay className={dialogOverlay} data-slot="dialog-overlay" />
         <AlertDialogPrimitive.Content
-          className={dialogClasses(true)}
+          className={dialogClasses(true, true)}
           data-slot="dialog-content"
           aria-modal="true"
           {...focus}

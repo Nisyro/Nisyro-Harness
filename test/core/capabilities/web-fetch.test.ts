@@ -13,15 +13,19 @@ import { documentReader, registerDocumentReader } from '../../../src/core/capabi
 
 const profile = vi.hoisted(() => ({ root: '' }));
 profile.root = mkdtempSync(join(tmpdir(), 'nisyro-web-document-'));
-vi.mock('../../../src/modules/document/main/mineru', async () => {
+vi.mock('../../../src/modules/document/main/local-parse', async () => {
   const { copyFile, mkdir } = await import('node:fs/promises');
   return {
-    DOCUMENT_SKILL: 'document-reading',
-    documentToken: () => 'token',
-    parseDocument: async (_token: string, input: string, output: string) => {
-      await mkdir(output);
+    parseDocumentLocally: async (input: string, output: string) => {
+      await mkdir(output, { recursive: true });
       await copyFile(input, join(output, 'content.md'));
-      return { content: join(output, 'content.md'), characters: 0, images: [] };
+      return {
+        content: join(output, 'content.md'),
+        characters: 0,
+        images: [],
+        engine: 'local' as const,
+        format: 'pdf' as const,
+      };
     },
   };
 });
@@ -29,8 +33,6 @@ vi.mock('../../../src/modules/document/main/mineru', async () => {
 provideTestHostPorts({ paths: { userData: () => profile.root, temp: () => profile.root } });
 registerDocumentReader({
   skill: 'document-reading',
-  dependency: () => ({ status: 'ready' }),
-  verify: async () => {},
   prepare: prepareDocumentFile,
 });
 afterEach(() => {
@@ -303,12 +305,12 @@ describe('web_fetch', () => {
         new Response('%PDF-', {
           headers: {
             'content-type': 'application/pdf',
-            'content-length': String(128 * 1024 * 1024 + 1),
+            'content-length': String(512 * 1024 * 1024 + 1),
           },
         }),
       ),
     );
-    await expect(fetchWebPage('https://example.com/large')).rejects.toThrow('128 MiB');
+    await expect(fetchWebPage('https://example.com/large')).rejects.toThrow('512 MiB');
     expect(await readdir(join(profile.root, 'nisyro-document-reading'))).toEqual([]);
   });
 

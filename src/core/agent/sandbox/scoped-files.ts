@@ -957,6 +957,9 @@ export function scopedFileTools(
         unrestricted,
       );
       if (result.error) return textResult(result.error, true);
+      if (action === 'edit' && result.edit) {
+        return { ...textResult(visible), details: { edit: result.edit } };
+      }
       return textResult(visible);
     },
   });

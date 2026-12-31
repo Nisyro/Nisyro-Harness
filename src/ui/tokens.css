@@ -236,13 +236,14 @@
   --font-sans: 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
 }
 :root[data-code-font='consolas'] {
-  --font-mono: Consolas, monospace;
+  --font-mono: Consolas, 'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', monospace;
 }
 :root[data-code-font='cascadia'] {
-  --font-mono: 'Cascadia Code', 'Cascadia Mono', monospace;
+  --font-mono:
+    'Cascadia Code', 'Cascadia Mono', 'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', monospace;
 }
 :root[data-code-font='menlo'] {
-  --font-mono: Menlo, Monaco, monospace;
+  --font-mono: Menlo, Monaco, 'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', monospace;
 }
 
 :root[data-palette='sand'],
@@ -367,7 +368,7 @@
     'Segoe UI', Roboto, 'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
-    monospace;
+    'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', monospace;
 
   --text-ui-button: 0.875rem;
   --text-ui-button--line-height: 1.25rem;
@@ -483,6 +484,7 @@
   --spacing-dialog-width: min(37.5rem, 100% - var(--spacing-app) * 2);
   --spacing-sheet-width: calc(100% - var(--spacing-app-inset) * 2);
   --spacing-dialog-compact: 30rem;
+  --spacing-dialog-narrow: 22.5rem;
   --spacing-dialog-inset: 1.25rem;
   --spacing-dialog: 85dvh;
   --spacing-permission-options: 12rem;

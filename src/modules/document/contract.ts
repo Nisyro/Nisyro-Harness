@@ -45,8 +45,6 @@ export const documentContract = defineContract(
       input: z.object({ format: z.enum(officeDocumentFormats), manual: z.boolean().optional() }),
       output: z.object({ sessionId: z.uuid(), path: z.string(), skillEnabled: z.boolean() }),
     },
-    saveReaderToken: { input: z.string().trim().min(1).max(4096), output: z.void() },
-    removeReaderToken: { input: z.undefined(), output: z.void() },
     read: { input: entryId, output: document },
     readOffice: { input: officeTarget, output: officeFile },
     saveOffice: {

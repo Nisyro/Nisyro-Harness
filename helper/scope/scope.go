@@ -39,6 +39,16 @@ type Request struct {
 	Writable      bool
 }
 
+type EditContext struct {
+	StartLine  int    `json:"startLine"`
+	OldLines   int    `json:"oldLines"`
+	NewLines   int    `json:"newLines"`
+	OldSnippet string `json:"oldSnippet,omitempty"`
+	NewSnippet string `json:"newSnippet,omitempty"`
+}
+
+const maxEditSnippetBytes = 32 * 1024
+
 type Response struct {
 	Data           []byte        `json:"data,omitempty"`
 	NextOffset     int64         `json:"nextOffset,omitempty"`
@@ -50,6 +60,60 @@ type Response struct {
 	Limited        bool          `json:"limited,omitempty"`
 	Error          string        `json:"error,omitempty"`
 	Instructions   []Instruction `json:"instructions,omitempty"`
+	Edit           *EditContext  `json:"edit,omitempty"`
+}
+
+func countTextLines(s string) int {
+	if s == "" {
+		return 0
+	}
+	trimmed := strings.TrimSuffix(s, "\n")
+	trimmed = strings.TrimSuffix(trimmed, "\r")
+	return 1 + strings.Count(trimmed, "\n")
+}
+
+func extractEditContext(before []byte, oldText, newText string, contextLines int) *EditContext {
+	idx := bytes.Index(before, []byte(oldText))
+	if idx < 0 {
+		return nil
+	}
+	lineStart := bytes.LastIndexByte(before[:idx], '\n') + 1
+	matchEnd := idx + len(oldText)
+	lineEnd := matchEnd
+	if !(len(oldText) > 0 && oldText[len(oldText)-1] == '\n' && (len(newText) == 0 || newText[len(newText)-1] == '\n')) {
+		if nl := bytes.IndexByte(before[matchEnd:], '\n'); nl >= 0 {
+			lineEnd = matchEnd + nl + 1
+		} else {
+			lineEnd = len(before)
+		}
+	}
+	ctxStart := lineStart
+	for i := 0; i < contextLines && ctxStart > 0; i++ {
+		prev := bytes.LastIndexByte(before[:ctxStart-1], '\n')
+		ctxStart = prev + 1
+	}
+	ctxEnd := lineEnd
+	for i := 0; i < contextLines && ctxEnd < len(before); i++ {
+		nl := bytes.IndexByte(before[ctxEnd:], '\n')
+		if nl < 0 {
+			ctxEnd = len(before)
+			break
+		}
+		ctxEnd += nl + 1
+	}
+	startLine := 1 + bytes.Count(before[:ctxStart], []byte{'\n'})
+	oldSnippet := string(before[ctxStart:ctxEnd])
+	newSnippet := string(before[ctxStart:idx]) + newText + string(before[matchEnd:ctxEnd])
+	ctx := &EditContext{
+		StartLine: startLine,
+		OldLines:  countTextLines(oldSnippet),
+		NewLines:  countTextLines(newSnippet),
+	}
+	if len(oldSnippet) <= maxEditSnippetBytes && len(newSnippet) <= maxEditSnippetBytes {
+		ctx.OldSnippet = oldSnippet
+		ctx.NewSnippet = newSnippet
+	}
+	return ctx
 }
 
 type Instruction struct {
@@ -226,17 +290,19 @@ func execute(ctx context.Context, root *os.Root, input Request) Response {
 		default:
 			return Response{Error: "Only regular files can be modified."}
 		}
+		var editCtx *EditContext
 		if input.Action == "edit" {
 			before, err := readFile(dir, name, maxSize)
 			if err != nil || input.OldText == "" || bytes.Count(before, []byte(input.OldText)) != 1 {
 				return Response{Error: "The source text must appear exactly once in a readable file."}
 			}
+			editCtx = extractEditContext(before, input.OldText, input.Content, 3)
 			data = bytes.Replace(before, []byte(input.OldText), data, 1)
 		}
 		if len(data) > maxSize || saveFile(ctx, dir, name, data, mode, input.Action == "create") != nil {
 			return Response{Error: "Unable to write the file or the file exceeds the size limit."}
 		}
-		return Response{}
+		return Response{Edit: editCtx}
 	default:
 		return Response{Error: "Unsupported file operation."}
 	}

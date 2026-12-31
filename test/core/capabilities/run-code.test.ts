@@ -939,3 +939,71 @@ it('keeps storage serialization independent of program changes to JSON methods',
   );
   expect(result.content[0]).toMatchObject({ text: '42' });
 });
+
+it('records compacted callInputs for oversized child arguments and calls past cumulative budget', async () => {
+  const largeContent = 'x'.repeat(10_000);
+  const medium = 'y'.repeat(7_000);
+  const afterBudget = 'echo ' + 'z'.repeat(5_000);
+  let seq = 0;
+  executeTool.mockImplementation(async (name) => ({
+    toolCall: { id: `${name}-${++seq}` },
+    isError: false,
+    result: { content: [{ type: 'text', text: name === 'write' ? 'dir/big.py' : 'ok' }] },
+  }));
+  const result = await run(`
+    await tools.write({ path: 'dir/big.py', content: ${JSON.stringify(largeContent)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.read({ path: ${JSON.stringify(medium)} });
+    await tools.command({ command: ${JSON.stringify(afterBudget)} });
+    return 'done';
+  `);
+  expect(result.isError).toBe(false);
+  const details = result.details as {
+    callInputs?: Record<string, Record<string, unknown>>;
+  };
+  expect(details.callInputs).toBeDefined();
+  expect(details.callInputs!['write-1']).toEqual({
+    path: 'dir/big.py',
+    content: largeContent,
+  });
+  expect(details.callInputs!['command-6']).toBeDefined();
+  expect(typeof details.callInputs!['command-6']!.command).toBe('string');
+  expect(details.callInputs!['command-6']!.command as string).toContain('echo zzz');
+});
+
+it('records editContexts for nested edit calls', async () => {
+  const editContext = {
+    startLine: 9,
+    oldLines: 7,
+    newLines: 7,
+    oldSnippet: 'a\nb\nc\nold\nd\ne\nf\n',
+    newSnippet: 'a\nb\nc\nnew\nd\ne\nf\n',
+  };
+  executeTool.mockResolvedValueOnce({
+    toolCall: { id: 'edit-ctx-1' },
+    isError: false,
+    result: {
+      content: [{ type: 'text', text: 'dir/sample.py' }],
+      details: { edit: editContext },
+    },
+  });
+  const localContext: Pick<ExtensionToolContext, 'tools' | 'executeTool'> = {
+    ...context,
+    tools: [...context.tools, { ...context.tools[0]!, name: 'edit' }],
+  };
+  const result = await runCodeTool.execute(
+    'program',
+    {
+      code: `await tools.edit({ path: 'dir/sample.py', oldText: 'old', newText: 'new' }); return 'ok';`,
+    },
+    undefined,
+    undefined,
+    localContext as ExtensionToolContext,
+  );
+  expect(result.isError).toBe(false);
+  expect((result.details as { editContexts?: Record<string, unknown> }).editContexts).toEqual({
+    'edit-ctx-1': editContext,
+  });
+});

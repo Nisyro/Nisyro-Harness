@@ -19,16 +19,20 @@ vi.mock('../../../../src/core/capabilities/mcp', () => ({
   mcpCatalogSignal: () => new AbortController().signal,
   mcpToolDefinitions: async () => [],
 }));
-vi.mock('../../../../src/modules/document/main/mineru', async () => {
+vi.mock('../../../../src/modules/document/main/local-parse', async () => {
   const { copyFile, mkdir } = await import('node:fs/promises');
   const { join } = await import('node:path');
   return {
-    DOCUMENT_SKILL: 'document-reading',
-    documentToken: () => 'token',
-    parseDocument: async (_token: string, input: string, output: string) => {
-      await mkdir(output);
+    parseDocumentLocally: async (input: string, output: string) => {
+      await mkdir(output, { recursive: true });
       await copyFile(input, join(output, 'content.md'));
-      return { content: join(output, 'content.md'), characters: 17, images: [] };
+      return {
+        content: join(output, 'content.md'),
+        characters: 17,
+        images: [],
+        engine: 'local' as const,
+        format: 'pdf' as const,
+      };
     },
   };
 });
@@ -110,8 +114,6 @@ beforeAll(() => {
   registerResourceResolver('workspace', workspaceResourceResolver);
   registerDocumentReader({
     skill: 'document-reading',
-    dependency: () => ({ status: 'ready' }),
-    verify: async () => {},
     prepare: prepareDocumentFile,
   });
 });

@@ -61,10 +61,35 @@ export type TraceRunning = {
 };
 
 function markOverflow(node: HTMLSpanElement) {
+  if (typeof ResizeObserver === 'undefined') return;
   const update = () => node.toggleAttribute('data-overflow', node.scrollWidth > node.clientWidth);
+  update();
   const observer = new ResizeObserver(update);
   observer.observe(node);
   return () => observer.disconnect();
+}
+
+export function FadeText({
+  className,
+  title,
+  children,
+}: {
+  className?: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      ref={markOverflow}
+      title={title}
+      className={cn(
+        'min-w-0 overflow-hidden whitespace-nowrap data-overflow:mask-r-from-80%',
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 
 function RunningElapsed({ running }: { running: TraceRunning }) {
@@ -85,7 +110,7 @@ export function Trace({
   foldAll = false,
   running,
 }: {
-  blocks: { key: number; node: ReactNode; reply?: boolean }[];
+  blocks: { key: number | string; node: ReactNode; reply?: boolean }[];
   foldLabel?: string;
   foldAll?: boolean;
   defaultExpanded?: boolean;
@@ -104,6 +129,35 @@ export function Trace({
       : foldAll
         ? blocks.length
         : lastIndex;
+  const foldedBlocks = blocks.slice(0, folded);
+  const hasIntermediateReply = !running && foldedBlocks.some((block) => block.reply);
+  const renderFoldedBlocks = () => {
+    if (!running && hasIntermediateReply)
+      return foldedBlocks.map(({ key, node }) => <Fragment key={key}>{node}</Fragment>);
+    const rendered: ReactNode[] = [];
+    let run: { key: number | string; node: ReactNode }[] = [];
+    const flush = () => {
+      if (!run.length) return;
+      rendered.push(
+        <div key={`nest:${run[0]!.key}`} className={nestedClass}>
+          {run.map(({ key, node }) => (
+            <Fragment key={key}>{node}</Fragment>
+          ))}
+        </div>,
+      );
+      run = [];
+    };
+    for (const block of foldedBlocks) {
+      if (block.reply) {
+        flush();
+        rendered.push(<Fragment key={block.key}>{block.node}</Fragment>);
+      } else {
+        run.push(block);
+      }
+    }
+    flush();
+    return rendered;
+  };
   return (
     <div aria-label={t('ui.conversation_activity')} className="min-w-0 text-ui-chat-body">
       {running && (folded > 0 || waiting) && (
@@ -138,23 +192,11 @@ export function Trace({
           onClick={() => setExpanded(!expanded)}
           className={cn(toggleClass, 'my-1 w-auto max-w-full gap-1')}
         >
-          <span className="min-w-0 truncate">{foldLabel}</span>
+          <FadeText>{foldLabel}</FadeText>
           <CollapseChevron className={chevronClass} open={expanded} />
         </button>
       )}
-      {folded > 0 && expanded && (
-        <div className={fadeIn}>
-          {blocks.slice(0, folded).map(({ key, node, reply }) =>
-            running && !reply ? (
-              <div key={key} className={nestedClass}>
-                {node}
-              </div>
-            ) : (
-              <Fragment key={key}>{node}</Fragment>
-            ),
-          )}
-        </div>
-      )}
+      {folded > 0 && expanded && <div className={fadeIn}>{renderFoldedBlocks()}</div>}
       {blocks.slice(folded).map(({ key, node }) => (
         <Fragment key={key}>{node}</Fragment>
       ))}

@@ -234,7 +234,7 @@ export function ScheduleEditor({
     >
       <div
         data-slot="schedule-editor-content"
-        className="grid min-h-0 min-w-0 gap-app-gap overflow-y-auto py-2"
+        className="-mx-1.5 grid min-h-0 min-w-0 gap-app-gap overflow-y-auto px-1.5 py-2"
       >
         <fieldset className="@container grid min-w-0 gap-3" disabled={disabled}>
           <div className="relative">

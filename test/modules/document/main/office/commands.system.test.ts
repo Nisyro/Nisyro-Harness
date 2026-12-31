@@ -52,19 +52,31 @@ vi.mock('../../../../../src/modules/document/main/office/raster', () => ({
       dataUrl: 'data:image/png;base64,AAAA',
     })),
   })),
-  readPdfDocument: vi.fn(async ({ input }: { input: { outline: boolean; page?: number } }) => ({
-    scope: input.outline ? 'PDF bookmarks.' : 'PDF text.',
-    pages: 3,
-    items: [
-      {
-        id: input.outline ? 'outline1' : 'page' + (input.page ?? 1),
-        text: input.outline ? 'Chapter 1' : 'Hello PDF',
-        ...(input.outline ? { level: 1 } : { page: input.page ?? 1 }),
-      },
-    ],
-    total: 1,
-    nextOffset: null,
+  rasterizeMedia: vi.fn(async ({ media }: { media: { path: string }[] }) => ({
+    totalPages: media.length,
+    images: media.map((item, i) => ({
+      page: i + 1,
+      label: item.path,
+      width: 100,
+      height: 100,
+      dataUrl: 'data:image/png;base64,AAAA',
+    })),
   })),
+  readPdfDocument: vi.fn(
+    async ({ input }: { input: { outline: boolean; page?: number; part?: string } }) => ({
+      scope: input.outline ? 'PDF bookmarks.' : 'PDF text.',
+      pages: 3,
+      items: [
+        {
+          id: input.outline ? 'outline1' : 'page' + (input.page ?? 1),
+          text: input.outline ? 'Chapter 1' : input.part === 'fields' ? 'name: Tx' : 'Hello PDF',
+          ...(input.outline ? { level: 1 } : { page: input.page ?? 1 }),
+        },
+      ],
+      total: 1,
+      nextOffset: null,
+    }),
+  ),
   checkPdfDocument: vi.fn(async () => ({
     opened: true,
     pages: 3,
@@ -91,7 +103,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-it('exposes exactly three read-only commands even in plan mode without MinerU', async () => {
+it('exposes exactly three read-only commands even in plan mode', async () => {
   state.mode = 'plan';
   const result = await call('help', { domain: 'office', view: 'summary' });
   expect(Object.keys(officeDomain.commands).sort()).toEqual([
@@ -175,6 +187,17 @@ it('rejects unsupported extensions, unscoped sessions, links, sensitive and outs
   linkSync(file, join(folder, 'link.docx'));
   await expect(call('office_render', { path })).rejects.toThrow(/regular files|links/);
   expect(processOffice).not.toHaveBeenCalled();
+});
+
+it('accepts extended template extensions like .dotx and supports office_read(part=package)', async () => {
+  const dotx = join(folder, 'template.dotx');
+  writeFileSync(dotx, Buffer.from(docx, 'base64'));
+  await expect(
+    call('office_read', { path: 'template.dotx', part: 'package' }),
+  ).resolves.toMatchObject({
+    format: 'docx',
+    extension: 'dotx',
+  });
 });
 
 it('propagates cancellation into a running worker before starting the renderer', async () => {

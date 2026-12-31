@@ -234,6 +234,8 @@ export function projectMessages(
             ? (message.details as
                 | {
                     previews?: Record<string, string>;
+                    callInputs?: Record<string, Record<string, unknown>>;
+                    editContexts?: Record<string, Record<string, unknown>>;
                     siteDeployments?: unknown[];
                     todoResult?: unknown;
                   }
@@ -247,6 +249,8 @@ export function projectMessages(
                 ...message.nestedCalls,
                 ...(program && {
                   previews: program.previews,
+                  ...(program.callInputs && { callInputs: program.callInputs }),
+                  ...(program.editContexts && { editContexts: program.editContexts }),
                   siteDeployments: program.siteDeployments,
                   ...(program.todoResult !== undefined && { todoResult: program.todoResult }),
                 }),
@@ -254,6 +258,8 @@ export function projectMessages(
             }),
           ...(message.isError ? { isError: true } : {}),
         };
+        if (message.durationMs !== undefined)
+          step.startedAt = message.timestamp - Math.max(0, message.durationMs);
         step.finishedAt = message.timestamp;
       }
       if (entryId && reply) reply.entryId = entryId;

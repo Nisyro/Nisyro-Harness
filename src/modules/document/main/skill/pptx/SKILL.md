@@ -6,7 +6,7 @@ description: Create, read, inspect, edit, combine, or split PowerPoint presentat
 # PPTX in Nisyro
 
 - **Privacy vs share:** Never save previews, rendered slide images, thumbnails, preview PDFs, unpacked directories, or temporary scripts in `chat-share` (shared deliverables). Put all previews and scratch files in `chat-sessions` (private working directory). Put only finished deliverables in `chat-share` or the project directory.
-- **Built-in local tools:** Prefer `nisyro` `office_read` (outline, `slide`, `query`, shapes, tables, chart summaries, speaker notes, slide comments, hidden slides), `office_check` (omit `slide` for deck-wide `slidesWithOutsideObjects` scan + slide 1 bounds & text previews; pass `slide` for single-slide bounds), and `office_render` (up to 4 one-based slides incl. hidden per call + `totalPages`, no upload, no preview files written). Max 32 MiB.
+- **Built-in local tools:** Prefer `nisyro` `office_read` (outline, `slide`/`slides`/`slideRange`, `part`, `partPath` XML, `regex`/`maxChars`), `office_check` (bounds, `overlaps`, `smallFonts`, `placeholderLeftovers`, `chartIssues`, `slidesWithAnimations`), and `office_render` (up to 16 slides, `pageRange`, `includeNotes`, `region` crop, `media` images). `.pptx`/`.potx`/`.ppsx`/`.pptm` up to 512 MiB.
 - **Environment & shell:** Run code via `command` matching the active shell (PowerShell 5.1, cmd, or Bash). Third-party packages and CLIs (`pptxgenjs`, `python-pptx`, `defusedxml`, `react-icons`, `sharp`, LibreOffice) are NOT preinstalled — check availability before use. On Windows, use Python `zipfile` instead of POSIX `zip`/`unzip`.
 - **Starter files, co-editing & uploads:** Before creating a new file in `chat-share`, check whether a starter or referenced `.pptx` already exists there (e.g. `新演示文稿.pptx` / `New presentation.pptx`). Update or overwrite it in place (atomically) instead of creating a second file, and if it still has a default placeholder name, you may rename it in place to a fitting `.pptx` name. Preserve untouched XML parts when editing an existing deck so Nisyro's live Office editor merges cleanly. Copy read-only uploads before editing.
 - **Navigation:** Use `read_skill` with `outline: true`, then `section` to jump straight to a section below.
@@ -17,8 +17,8 @@ A `.pptx` is a ZIP archive of XML parts. Choose your approach by task:
 
 | Task                                     | Approach                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Read & diagnose**                      | `nisyro` `office_read` + `office_check` (use `document-reading` / `prepare_document` only when the user authorizes uploading to MinerU)                                                                                                                                                    |
-| **Visual QA / pick template layouts**    | `nisyro` `office_render` (up to 4 one-based slides per call, returns `totalPages`) — skip PDF/`pdftoppm`/`thumbnail.py`                                                                                                                                                                    |
+| **Read & diagnose**                      | `nisyro` `office_read` + `office_check` (or `document-reading` / `prepare_document` for local Markdown + image extraction)                                                                                                                                                                 |
+| **Visual QA / pick template layouts**    | `nisyro` `office_render` (up to 16 one-based slides per call, `pageRange`, `includeNotes`, `region` crop, `media` images, returns `totalPages`) — skip PDF/`pdftoppm`/`thumbnail.py`                                                                                                       |
 | **Create new deck / fill blank starter** | Write a `pptxgenjs` script (check `node -e "require('pptxgenjs')"` first) and build as a [Structured deck](#structured-decks) unless the user asks for a quick throwaway; overwrite an existing blank starter `.pptx` in `chat-share` in place (and rename if it still has a default name) |
 | **Edit existing deck / template**        | Unpack to `chat-sessions/unpacked/` with Python `zipfile` → structural slide ops → edit `ppt/slides/slideN.xml` → clean orphans → repack                                                                                                                                                   |
 
@@ -63,7 +63,7 @@ A deck built on a theme, layouts, placeholders, and sections can be restyled in 
 
 ## Editing existing decks and templates (OOXML)
 
-1. **Inspect layouts first:** call `nisyro` `office_read` (`outline: true`) and `nisyro` `office_render` in batches of 4 slides to map content sections onto varied template slides. Never put every section on the same title-and-bullets layout.
+1. **Inspect layouts first:** call `nisyro` `office_read` (`outline: true`) and `nisyro` `office_render` in batches of up to 16 slides (or `pageRange`) to map content sections onto varied template slides. Never put every section on the same title-and-bullets layout.
 2. **Safe unpack & repack (cross-platform Python):** unpack into `chat-sessions/unpacked/` with Python `zipfile` (skip directory entries and reject path traversal) and repack atomically without directory entries. Never use POSIX `unzip` (symlinks) and never pretty-print untouched XML parts.
 3. **Do ALL structural work — add, delete, reorder — before editing any slide's content:**
    - **Reorder / delete:** edit `<p:sldIdLst>` in `ppt/presentation.xml`.
@@ -173,11 +173,11 @@ Run `nisyro` `office_read` across the deck to check missing content, typos, slid
 
 ### File QA
 
-Run `nisyro` `office_check` with `{"path":"file.pptx"}` (omitting `slide`) to verify ZIP/OPC/XML validity, slide 1 details, and the deck-wide `slidesWithOutsideObjects` scan. Inspect any flagged slide specifically with `{"path":"file.pptx","slide":N}`. Confirm no chart XML errors (stacked `outEnd`, missing combo axis pairs) and no orphaned `<p:timing>` references remain.
+Run `nisyro` `office_check` with `{"path":"file.pptx"}` (omitting `slide`) to verify ZIP/OPC/XML validity, `slidesWithOutsideObjects`, `overlaps`, `smallFonts`, `placeholderLeftovers`, `chartIssues` (stacked `outEnd`, undeclared combo axes), `slidesWithAnimations`, `notesCoverage`, and `brokenRefs`. Inspect any flagged slide specifically with `{"path":"file.pptx","slide":N}` or `slideRange`.
 
 ### Visual QA
 
-Inspect every slide with `nisyro` `office_render` (batches of 4 one-based slides, using `totalPages` from the result). Look fresh for user-visible defects:
+Inspect every slide with `nisyro` `office_render` (batches of up to 16 one-based slides or `pageRange`, plus `includeNotes: true` or `region` zoom crops as needed, using `totalPages` from the result). Look fresh for user-visible defects:
 
 - **Text overflow or cut-off at a box or slide boundary — check this first.** (For QA-unreliable fonts, trust your ~10% slack.)
 - Overlapping elements (text through shapes, lines through words, stacked elements)

@@ -4,14 +4,23 @@ import { z } from 'zod';
 import { documentJobsDirectory } from '../../../core/capabilities/documents';
 import type { ResourceRef } from '../../workspace/contract';
 import { withResourceFile } from '../../workspace';
-import { documentToken, parseDocument } from './mineru';
+import { parseDocumentLocally, type LocalParseOptions } from './local-parse';
 
 const jobIdSchema = z.string().regex(/^job-[A-Za-z0-9]{6}$/);
 
-export async function prepareDocumentResource(ref: ResourceRef, sessionId?: string) {
+export type PrepareDocumentOptions = LocalParseOptions;
+
+export async function prepareDocumentResource(
+  ref: ResourceRef,
+  sessionId?: string,
+  options?: PrepareDocumentOptions,
+  signal?: AbortSignal,
+) {
   return prepareDocumentFile(
     (input) => withResourceFile(ref, (path) => copyFile(path, input), sessionId),
     sessionId,
+    signal,
+    options,
   );
 }
 
@@ -19,9 +28,9 @@ export async function prepareDocumentFile(
   writeInput: (path: string) => Promise<void>,
   sessionId?: string,
   signal?: AbortSignal,
+  options?: PrepareDocumentOptions,
 ) {
   signal?.throwIfAborted();
-  const token = documentToken();
   const root = documentJobsDirectory(sessionId);
   await mkdir(root, { recursive: true });
   const directories = [documentJobsDirectory()];
@@ -44,7 +53,7 @@ export async function prepareDocumentFile(
     signal?.throwIfAborted();
     return {
       jobId: basename(job),
-      ...(await parseDocument(token, input, join(job, 'output'), signal)),
+      ...(await parseDocumentLocally(input, join(job, 'output'), options, signal)),
     };
   } catch (error) {
     await rm(job, { recursive: true, force: true });

@@ -37,7 +37,7 @@ export function WizardShell({
       data-density="product"
     >
       <OnboardingWindowBar>
-        {stepCount > 0 && (
+        {stepCount > 1 && (
           <div
             aria-label={i18nT('onboarding.step_of', {
               value0: step + 1,

@@ -5,7 +5,6 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   root: '',
-  missing: false,
   disabled: false,
   sessions: [] as { file: string }[],
   pending: [] as { payload: string }[],
@@ -38,15 +37,12 @@ beforeEach(() => {
         }),
       }) as never,
   });
-  state.missing = false;
   state.disabled = false;
   state.sessions = [];
   state.pending = [];
 });
 registerDocumentReader({
   skill: 'document-reading',
-  dependency: () => ({ status: state.missing ? 'missing' : 'ready' }),
-  verify: async () => {},
   prepare: async () => {
     throw new Error('用例不准备文档');
   },
@@ -76,14 +72,11 @@ it('stages documents as files, retains sent files referenced by sessions, and co
   expect(existsSync(attachment.path)).toBe(false);
 });
 
-it('keeps text attachments in memory and checks missing or disabled document dependencies', () => {
+it('keeps text attachments in memory and checks disabled document skill', () => {
   const view = stageChatMedia('notes.txt', Buffer.from('正文'));
   expect(readChatAttachment(view.id)).toEqual({ name: 'notes.txt', bytes: Buffer.from('正文') });
   releaseChatAttachments([view.id]);
   expect(() => readChatAttachment(view.id)).toThrow('不存在');
-  state.missing = true;
-  expect(() => stageChatMedia('file.pdf', Buffer.from('%PDF-'))).toThrow('MinerU Token');
-  state.missing = false;
   state.disabled = true;
   expect(() => stageChatMedia('file.pptx', Buffer.from('PK'))).toThrow('启用');
 });

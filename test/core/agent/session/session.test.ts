@@ -198,8 +198,6 @@ const shareOf = (privateDirectory: string) =>
 
 registerDocumentReader({
   skill: 'document-reading',
-  dependency: () => ({ status: 'ready' }),
-  verify: async () => {},
   prepare: async () => {
     throw new Error('用例不准备文档');
   },

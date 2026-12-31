@@ -319,3 +319,85 @@ it('shows a conversation whose stored messages have no content', () => {
   ]);
   expect(replayToolHistory(restored)).toHaveLength(3);
 });
+
+it('derives tool step startedAt from persisted durationMs and keeps nested call durationMs', () => {
+  const usage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  const messages: AgentMessage[] = [
+    { role: 'user', content: 'run', timestamp: 1_000 },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'toolCall', id: 'c1', name: 'command', arguments: { command: 'echo ok' } },
+        { type: 'toolCall', id: 'p1', name: 'run_code', arguments: { code: 'run' } },
+      ],
+      api: 'openai-completions',
+      provider: 'nisyro',
+      model: 'm',
+      usage,
+      stopReason: 'toolUse',
+      timestamp: 2_000,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'c1',
+      toolName: 'command',
+      content: [{ type: 'text', text: '{"exitCode":0}' }],
+      details: {},
+      isError: false,
+      durationMs: 2_300,
+      timestamp: 10_000,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'p1',
+      toolName: 'run_code',
+      content: [{ type: 'text', text: '' }],
+      details: {
+        callInputs: {
+          'p1/1': { path: 'big.py', content: 'print(1)' },
+        },
+        editContexts: {
+          'p1/2': { startLine: 9, oldLines: 7, newLines: 7 },
+        },
+      },
+      isError: false,
+      durationMs: 5_000,
+      timestamp: 15_000,
+      nestedCalls: {
+        calls: [
+          {
+            id: 'p1/1',
+            name: 'command',
+            arguments: { command: 'echo nested' },
+            status: 'ok',
+            durationMs: 1_200,
+          },
+        ],
+        complete: true,
+      },
+    },
+  ];
+  const [, reply] = projectMessages(messages);
+  const [commandStep, programStep] = reply!.toolResults!;
+  expect(commandStep).toMatchObject({ startedAt: 7_700, finishedAt: 10_000 });
+  expect(programStep).toMatchObject({ startedAt: 10_000, finishedAt: 15_000 });
+  const programDetails = programStep!.output?.details as {
+    calls?: { durationMs?: number }[];
+    callInputs?: Record<string, Record<string, unknown>>;
+    editContexts?: Record<string, Record<string, unknown>>;
+  };
+  expect(programDetails.calls?.[0]?.durationMs).toBe(1_200);
+  expect(programDetails.callInputs?.['p1/1']).toEqual({ path: 'big.py', content: 'print(1)' });
+  expect(programDetails.editContexts?.['p1/2']).toEqual({
+    startLine: 9,
+    oldLines: 7,
+    newLines: 7,
+  });
+});

@@ -146,7 +146,7 @@ export function DomainDialog({ site, onClose }: { site: DeployedSite; onClose: (
         <DialogDescription className="sr-only">
           {i18nT(providerNames[site.provider])} · {siteTitle(site)}
         </DialogDescription>
-        <div className="-mx-6 min-h-0 overflow-y-auto px-6">
+        <div className="-mx-5 min-h-0 overflow-y-auto px-5">
           {options.error && <ErrorText className="mt-3">{errorMessage(options.error)}</ErrorText>}
           {!data && !options.error && (
             <p className="mt-3 text-ui-callout text-ink-2">

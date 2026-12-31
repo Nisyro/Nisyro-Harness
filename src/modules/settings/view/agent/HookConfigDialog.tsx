@@ -150,7 +150,7 @@ export function HookConfigDialog(
         if (!open && !busy) close();
       }}
     >
-      <DialogContent ref={setDialogBoundary} className="flex min-h-80 flex-col">
+      <DialogContent compact ref={setDialogBoundary} className="flex min-h-80 flex-col">
         <DialogHeader>
           <DialogTitle className="min-w-0 truncate" title={transferring ? undefined : scopeLabel}>
             {title}

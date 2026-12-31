@@ -6,7 +6,7 @@ description: Create, read, inspect, edit, or redline Word documents (.docx) and 
 # DOCX in Nisyro
 
 - **Privacy vs share:** Never save previews, rendered images, PDFs, thumbnails, unpacked directories, or temporary scripts in `chat-share` (shared deliverables). Put all previews and scratch files in `chat-sessions` (private working directory). Put only finished deliverables in `chat-share` or the project directory.
-- **Built-in local tools:** Prefer `nisyro` `office_read` (outline, query, tables, headers/footers, notes, comments, `trackedChanges`), `office_check` (package/XML validation, page setup, header/footer/comment/revision counts), and `office_render` (up to 4 one-based page images per call + `totalPages`, no upload, no preview files written). Max 32 MiB.
+- **Built-in local tools:** Prefer `nisyro` `office_read` (outline, `part`, `table`, `includeDeleted`, `partPath` raw XML, `regex`/`maxChars`), `office_check` (XML/package, `brokenRefs`, `checkLayout: true`, comments/revisions), and `office_render` (up to 16 pages, `pageRange`, `region` crop, `media` images). `.docx`/`.dotx`/`.docm` up to 512 MiB.
 - **Environment & shell:** Run code via `command` matching the active shell (PowerShell 5.1, cmd, or Bash). Third-party packages and CLIs (`docx`, `pandoc`, LibreOffice) are NOT preinstalled — check availability before use. On Windows, use Python `zipfile` instead of POSIX `zip`/`unzip`.
 - **Starter files, co-editing & uploads:** Before creating a new file in `chat-share`, check whether a starter or referenced `.docx` already exists there (e.g. `新文档.docx` / `New document.docx`). Update or overwrite it in place (atomically) instead of creating a second file, and if it still has a default placeholder name, you may rename it in place to a fitting `.docx` name. Preserve untouched XML parts when editing an existing document so Nisyro's live Office editor merges cleanly. Copy read-only uploads before editing.
 - **Navigation:** Use `read_skill` with `outline: true`, then `section` to jump straight to a workflow below.
@@ -15,12 +15,12 @@ description: Create, read, inspect, edit, or redline Word documents (.docx) and 
 
 A `.docx` is a ZIP archive of XML parts. Choose your approach by task:
 
-| Task                                | Approach                                                                                                                                                                                             |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Read & diagnose**                 | `nisyro` `office_read` + `office_check` (use `document-reading` / `prepare_document` only when the user authorizes uploading to MinerU; `pandoc -t markdown file.docx` only if installed and needed) |
-| **Visual QA**                       | `nisyro` `office_render` (up to 4 one-based pages per call, returns `totalPages`)                                                                                                                    |
-| **Create new / fill blank starter** | Write a `docx` (docx-js) Node script (check `node -e "require('docx')"` first); overwrite an existing blank starter `.docx` in `chat-share` in place (and rename if it still has a default name)     |
-| **Edit existing / template**        | Unpack to `chat-sessions/unpacked/` with Python `zipfile` → edit `word/document.xml` in place → repack without directory entries (docx-js cannot open existing files)                                |
+| Task                                | Approach                                                                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Read & diagnose**                 | `nisyro` `office_read` + `office_check` (or `document-reading` / `prepare_document` for local Markdown + image extraction; `pandoc -t markdown file.docx` only if installed and needed)          |
+| **Visual QA**                       | `nisyro` `office_render` (up to 16 one-based pages per call, `pageRange`, `region` crop, `media` images, returns `totalPages`)                                                                   |
+| **Create new / fill blank starter** | Write a `docx` (docx-js) Node script (check `node -e "require('docx')"` first); overwrite an existing blank starter `.docx` in `chat-share` in place (and rename if it still has a default name) |
+| **Edit existing / template**        | Unpack to `chat-sessions/unpacked/` with Python `zipfile` → edit `word/document.xml` in place → repack without directory entries (docx-js cannot open existing files)                            |
 
 ## Creating with docx-js — gotchas
 
@@ -160,7 +160,7 @@ Pick `w:id` strictly greater than any existing comment ID. Verify new comments a
 
 ## Verification (Required)
 
-1. **Structural & content check:** run `nisyro` `office_check` with `{"path":"file.docx"}` to verify the ZIP/OPC package, XML validity, relationships, page setup, header/footer presence, comment counts, and tracked-change counts. Run `nisyro` `office_read` (`outline: true`, `query`, or full read) to verify edited wording, tables, headers/footers, footnotes, endnotes, and comments.
-2. **Visual check:** call `nisyro` `office_render` with `{"command":"office_render","input":{"path":"file.docx","pages":[1,2]}}` (1-based, up to 4 pages per call; use the returned `totalPages`). Inspect every changed page and adjacent page breaks for overflow, clipping, orphan headings, broken tables, and spacing.
+1. **Structural & content check:** run `nisyro` `office_check` with `{"path":"file.docx","checkLayout":true}` to verify the ZIP/OPC package, XML validity, relationships (`brokenRefs`), page setup, `totalPages`, header/footer presence, comment counts, images missing alt text, and tracked-change counts. Run `nisyro` `office_read` (`outline: true`, `part: "tables"` / `"comments"` / `"trackedChanges"` / `"links"`, `partPath`, or `query`/`regex`) to verify edited wording, tables, headers/footers, footnotes, endnotes, and comments.
+2. **Visual check:** call `nisyro` `office_render` with `{"command":"office_render","input":{"path":"file.docx","pages":[1,2]}}` (1-based, up to 16 pages per call, or `pageRange`/`region` for zoom crops; use the returned `totalPages`). Inspect every changed page and adjacent page breaks for overflow, clipping, orphan headings, broken tables, and spacing.
 3. **Skip external preview pipelines:** do NOT convert to PDF or run `pdftoppm` just for QA. Pagination depends on installed fonts (check any CJK font warnings from `office_render`). If you ever generate intermediate PDFs or images, keep them strictly in `chat-sessions`, never `chat-share`.
 4. Report any remaining verification gaps honestly (for example, fonts not installed locally or Word-only field updates).
