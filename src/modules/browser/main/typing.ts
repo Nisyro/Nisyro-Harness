@@ -1,4 +1,24 @@
 import { z } from 'zod';
+export const selectionGuard = z
+  .strictObject({
+    value: z.string().max(12000),
+    start: z.int().min(0).max(12000),
+    end: z.int().min(0).max(12000),
+  })
+  .refine(
+    ({ value, start, end }) =>
+      start <= end &&
+      end <= value.length &&
+      [start, end].every(
+        (offset) =>
+          !(
+            /[\uD800-\uDBFF]/.test(value.charAt(offset - 1)) &&
+            /[\uDC00-\uDFFF]/.test(value.charAt(offset))
+          ),
+      ),
+    'Supply a complete value and valid UTF-16 selection boundaries.',
+  );
+export type SelectionGuard = z.output<typeof selectionGuard>;
 export const rangeEdit = {
   action: z.literal('replaceText'),
   start: z.int().nonnegative().max(12000),

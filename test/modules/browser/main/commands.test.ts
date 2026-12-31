@@ -27,6 +27,37 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('requires a bound keyboard target for guarded selection edits', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  const frameId = 'a'.repeat(32);
+  const base = {
+    action: 'press',
+    key: 'Backspace',
+    requireSelection: { value: 'North Harbor', start: 6, end: 12 },
+  };
+  const target = { selector: '#story' };
+  for (const input of [
+    base,
+    { ...binding, ...base },
+    { ...base, ref: 'field' },
+    { ...binding, ...base, ref: 'field', ...target },
+  ])
+    expect(tools.browser_act.schema.safeParse(input).success).toBe(false);
+  expect(tools.browser_act.schema.safeParse({ ...binding, ...base, ...target }).success).toBe(true);
+  for (const [request, valid] of [
+    [base, false],
+    [{ ...base, target }, true],
+    [{ ...base, target, requireSelection: { value: '', start: 1, end: 1 } }, false],
+  ] as const) {
+    expect(
+      tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...request }).success,
+    ).toBe(valid);
+    for (const step of [request, { action: 'frameAct', frameId, request }])
+      expect(tools.browser_program.schema.safeParse({ ...binding, steps: [step] }).success).toBe(
+        valid,
+      );
+  }
+});
 it('binds form checks only to targeted clicks and validates direct and embedded actions', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

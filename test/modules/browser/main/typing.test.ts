@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { key, keyboardEvent, sendKey } from '../../../../src/modules/browser/main/typing';
+
+import {
+  selectionGuard,
+  key,
+  keyboardEvent,
+  sendKey,
+} from '../../../../src/modules/browser/main/typing';
 it('maps platform editing operations to native key events', () => {
   expect(keyboardEvent({ key: 'SelectAll' }, false)).toMatchObject({
     key: 'a',
@@ -43,4 +49,27 @@ it('sends one down and up pair without inserting a literal command letter', asyn
     { type: 'keyUp', code: 'KeyB' },
   ]);
   expect(JSON.stringify(sent)).not.toContain('"text"');
+});
+it('accepts complete UTF-16 ranges and rejects invalid selection preconditions', () => {
+  const value = 'A😀B';
+  for (const [start, end] of [
+    [0, 0],
+    [1, 3],
+    [0, 4],
+    [4, 4],
+  ])
+    expect(selectionGuard.safeParse({ value, start, end }).success).toBe(true);
+  for (const [start, end] of [
+    [-1, 0],
+    [0, 5],
+    [3, 1],
+    [1, 2],
+    [2, 3],
+    [2, 2],
+    [1.1, 3],
+  ])
+    expect(selectionGuard.safeParse({ value, start, end }).success).toBe(false);
+  expect(selectionGuard.safeParse({ value: 'a'.repeat(12001), start: 0, end: 1 }).success).toBe(
+    false,
+  );
 });

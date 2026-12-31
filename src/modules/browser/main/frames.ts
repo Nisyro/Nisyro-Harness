@@ -15,7 +15,7 @@ import {
   waitForOutcome,
   OutcomeMismatch,
 } from './outcomes';
-import { rangeEdit, key, sendKey, editingKey, validateEditingKey } from './typing';
+import { selectionGuard, rangeEdit, key, sendKey, editingKey, validateEditingKey } from './typing';
 import { collection, collectRows } from './collection';
 import { pagination as pagePlan, paginate } from './pagination';
 import { datasetQuery, rowQuery } from './row-query';
@@ -222,6 +222,7 @@ function inputActions<T extends z.ZodRawShape>(scope: T) {
       ...scope,
       ...binding,
       action: z.literal('press'),
+      requireSelection: selectionGuard.optional(),
       verify,
       key,
       shift: z.boolean().optional(),
@@ -734,7 +735,10 @@ export async function visitFrame(
       } else if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
         await verifyDocument();
         if (act.action === 'press') validateEditingKey(act.key, act.shift);
-        const edit = act.action === 'press' && editingKey(act.key) ? act.key : undefined;
+        const edit =
+          act.action === 'press' && (act.requireSelection || editingKey(act.key))
+            ? act.key
+            : undefined;
         const target = { ref: boundRef, documentOnly: true, guardPoint: point, edit };
         const request =
           act.action === 'replaceText'
@@ -762,7 +766,7 @@ export async function visitFrame(
           act.action === 'fill'
             ? { ...target, action: 'verifyFocus', richValue: focused.richValue, append: act.append }
             : act.action === 'press'
-              ? { ...target, action: 'keyboard' }
+              ? { ...target, action: 'keyboard', requireSelection: act.requireSelection }
               : { ...request, action: 'verifyRange' },
         );
         check();

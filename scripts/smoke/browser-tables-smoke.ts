@@ -231,9 +231,31 @@ async function run() {
       await press('DocumentEnd');
       await press('WordLeft', true);
       assert.deepEqual(await story(), { value: 'North Harbor', start: 6, end: 12 });
+      const selectedWord = { value: 'North Harbor', start: 6, end: 12 };
+      const guardedDelete = { action: 'press', key: 'Backspace', requireSelection: selectedWord };
+      await assert.rejects(
+        runBrowser('browser_act', {
+          ...binding,
+          ...guardedDelete,
+          selector: '#story',
+          requireSelection: { ...selectedWord, value: 'South Harbor' },
+        }),
+        /selection changed/i,
+      );
+      assert.deepEqual(await story(), selectedWord);
       await press('SelectAll');
+      await assert.rejects(
+        runBrowser('browser_act', { ...binding, ...guardedDelete, selector: '#story' }),
+        /selection changed/i,
+      );
+      await stopped({ ...guardedDelete, target: { selector: '#story' } });
       assert.deepEqual(await story(), { value: 'North Harbor', start: 0, end: 12 });
-      await press('Backspace');
+      await runBrowser('browser_act', {
+        ...binding,
+        ...guardedDelete,
+        selector: '#story',
+        requireSelection: { ...selectedWord, start: 0 },
+      });
       assert.equal((await story()).value, '');
       await press('Undo');
       assert.equal((await story()).value, 'North Harbor');
@@ -241,7 +263,23 @@ async function run() {
       assert.equal((await story()).value, '');
       await press('Undo');
       await press('SelectAll', false, '#articleEdit');
-      await press('Bold', false, '#articleEdit');
+      await assert.rejects(
+        runBrowser('browser_act', {
+          ...binding,
+          action: 'press',
+          key: 'Bold',
+          selector: '#articleEdit',
+          requireSelection: { value: 'Plain', start: 0, end: 2 },
+        }),
+        /selection changed/i,
+      );
+      await runBrowser('browser_act', {
+        ...binding,
+        action: 'press',
+        key: 'Bold',
+        selector: '#articleEdit',
+        requireSelection: { value: 'Plain', start: 0, end: 5 },
+      });
       const rich = await runBrowser('browser_selection', { ...binding, selector: '#articleEdit' });
       z.object({
         untrusted: z.object({
@@ -407,6 +445,29 @@ async function run() {
           ],
         });
         const storyTarget = { selector: '#story' };
+        const guardedWordDelete = {
+          action: 'press',
+          target: storyTarget,
+          key: 'Backspace',
+          requireSelection: { value: 'North Harbor', start: 6, end: 12 },
+        };
+        await act({ action: 'press', target: storyTarget, key: 'SelectAll' });
+        await assert.rejects(act(guardedWordDelete), /selection changed/i);
+        const refused = await runBrowser('browser_program', {
+          ...binding,
+          steps: [write(guardedWordDelete)],
+        });
+        const refusedPlan = z
+          .object({
+            ok: z.literal(false),
+            stoppedAt: z.literal(0),
+            programId: z.uuid(),
+            error: z.string().regex(/selection changed/i),
+          })
+          .parse(refused);
+        z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+          await runBrowser('browser_program_status', { programId: refusedPlan.programId }),
+        );
         const storyPress = (key: string, shift = false) =>
           write({ action: 'press', target: storyTarget, key, shift });
         const storyRead = inFrame({ action: 'selection', target: storyTarget });
@@ -416,7 +477,7 @@ async function run() {
             storyPress('DocumentEnd'),
             storyPress('WordLeft', true),
             storyRead,
-            storyPress('Backspace'),
+            write(guardedWordDelete),
             storyRead,
             storyPress('Undo'),
             storyRead,

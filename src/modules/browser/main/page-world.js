@@ -2377,6 +2377,18 @@ export default function pageAction(input, nonce, generation) {
     const active = focusedElement();
     if (input.ref && target() !== active) throw Error('Keyboard focus changed. No key sent.');
     verifyEditingTarget(active);
+    if (input.requireSelection) {
+      const expected = input.requireSelection;
+      const current = selectionInfo(active);
+      if (
+        current.value !== expected.value ||
+        current.start !== expected.start ||
+        current.end !== expected.end
+      )
+        throw Error(
+          'Editable value or selection changed. No key sent. Inspect the selection again.',
+        );
+    }
     return { ref: reference(active) };
   }
   if (input.action === 'visualViewport') {

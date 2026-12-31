@@ -1,5 +1,19 @@
 # Controls
 
+## Keep a key bound to the intended selection
+
+For a selection-dependent press use requireSelection with the complete value and the start and end from browser_selection. Supply tabId, revision and one explicit ref or selector for browser_act. For a program use a target. Offsets are UTF-16 code units with an exclusive end. Equal offsets check a caret. The browser reads the focused control again before dispatch. If the value or range changed, inspect the original control again. Never infer that the same text at another position is the intended selection. This check does not confirm the result of the key. Read the updated value and formatting afterwards.
+
+```js
+const target = { selector: 'textarea' };
+const requireSelection = { value: 'North Harbor', start: 6, end: 12 };
+const steps = [
+  { action: 'press', target, key: 'Backspace', requireSelection },
+  { action: 'selection', target },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
 ## Edit a selection with keyboard commands
 
 Use press with a specific ref, selector or program target for SelectAll, Undo, Redo, WordLeft, WordRight, DocumentStart and DocumentEnd. Add shift:true to movement keys to extend the selection. Bold, Italic and Underline require a rich editor. Read the value and UTF-16 range with browser_selection before editing. Inspect the resulting selection and formatting after each change. Undo and Redo operate on the editor history and may affect earlier user input. Use them only when the intended edit is known. A site can intercept the command. Avoid repeating it when the result is unclear.

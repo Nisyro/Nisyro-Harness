@@ -2,7 +2,7 @@ import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
 import { preparedSelection, type SelectValue } from './select-options';
 import { inspectionGeneration } from './pending-write';
-import { sendKey, editingKey, validateEditingKey } from './typing';
+import { sendKey, editingKey, validateEditingKey, type SelectionGuard } from './typing';
 import { visualPoint, visualViewport, rememberCapture, mapCapture } from './visual-target';
 import { waitForPaint } from './paint';
 import type { requestWait } from './network';
@@ -239,6 +239,7 @@ type Interaction = Target & {
   end?: number;
   expected?: string;
   checked?: boolean;
+  requireSelection?: SelectionGuard;
   shift?: boolean;
   key?: string;
   text?: string;
@@ -300,6 +301,7 @@ export async function interact(
   const debug = tab.contents.debugger;
   if (debug.isAttached()) throw new Error('Close developer tools to resume browser input.');
   debug.attach('1.3');
+  let focusedRef: string | undefined;
   const send = async (method: string, args: object) => {
     check();
     if (tab.revision !== revision)
@@ -312,6 +314,17 @@ export async function interact(
         await validate();
         check();
         if (tab.revision !== revision) throw new Error('Page changed before input. Inspect again.');
+      }
+      if (focusedRef && input.requireSelection) {
+        await page(tab, {
+          action: 'keyboard',
+          ref: focusedRef,
+          edit: input.key,
+          requireSelection: input.requireSelection,
+        });
+        check();
+        if (tab.revision !== revision)
+          throw new Error('Page changed before sending key. Inspect again.');
       }
       dispatched?.();
     }
@@ -327,14 +340,15 @@ export async function interact(
       const focus = z.object({ ref: z.string() }).parse(
         await page(tab, {
           action: input.ref || input.selector ? 'keyboardFocus' : 'keyboard',
-          edit,
+          edit: input.requireSelection ? input.key : edit,
           ref: input.ref,
           selector: input.selector,
         }),
       );
       await waitForPaint(tab.contents);
       check();
-      await page(tab, { action: 'keyboard', ref: focus.ref, edit });
+      focusedRef = focus.ref;
+      if (!input.requireSelection) await page(tab, { action: 'keyboard', ref: focus.ref, edit });
       await sendKey({ key: input.key, shift: input.shift }, send);
       return;
     }
