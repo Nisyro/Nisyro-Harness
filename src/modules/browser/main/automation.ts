@@ -2,7 +2,7 @@ import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
 import { preparedSelection, type SelectValue } from './select-options';
 import { inspectionGeneration } from './pending-write';
-import { sendKey } from './typing';
+import { sendKey, editingKey, validateEditingKey } from './typing';
 import { visualPoint, visualViewport, rememberCapture, mapCapture } from './visual-target';
 import { waitForPaint } from './paint';
 import type { requestWait } from './network';
@@ -319,17 +319,22 @@ export async function interact(
   };
   try {
     if (input.action === 'press' && input.key) {
+      validateEditingKey(input.key, input.shift);
+      const edit = editingKey(input.key) ? input.key : undefined;
+      if (edit && !input.selector && !input.ref)
+        throw new Error('Supply an explicit editable target for editing shortcuts.');
       if (input.ref && input.selector) throw new Error('Specify one keyboard target.');
       const focus = z.object({ ref: z.string() }).parse(
         await page(tab, {
           action: input.ref || input.selector ? 'keyboardFocus' : 'keyboard',
+          edit,
           ref: input.ref,
           selector: input.selector,
         }),
       );
       await waitForPaint(tab.contents);
       check();
-      await page(tab, { action: 'keyboard', ref: focus.ref });
+      await page(tab, { action: 'keyboard', ref: focus.ref, edit });
       await sendKey({ key: input.key, shift: input.shift }, send);
       return;
     }

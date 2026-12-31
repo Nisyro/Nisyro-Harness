@@ -15,7 +15,7 @@ import {
   waitForOutcome,
   OutcomeMismatch,
 } from './outcomes';
-import { rangeEdit, key, sendKey } from './typing';
+import { rangeEdit, key, sendKey, editingKey, validateEditingKey } from './typing';
 import { collection, collectRows } from './collection';
 import { pagination as pagePlan, paginate } from './pagination';
 import { datasetQuery, rowQuery } from './row-query';
@@ -733,7 +733,9 @@ export async function visitFrame(
         );
       } else if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
         await verifyDocument();
-        const target = { ref: boundRef, documentOnly: true, guardPoint: point };
+        if (act.action === 'press') validateEditingKey(act.key, act.shift);
+        const edit = act.action === 'press' && editingKey(act.key) ? act.key : undefined;
+        const target = { ref: boundRef, documentOnly: true, guardPoint: point, edit };
         const request =
           act.action === 'replaceText'
             ? { ...target, expected: act.expected, start: act.start, end: act.end }

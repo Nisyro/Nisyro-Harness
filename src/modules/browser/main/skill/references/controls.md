@@ -1,5 +1,19 @@
 # Controls
 
+## Edit a selection with keyboard commands
+
+Use press with a specific ref, selector or program target for SelectAll, Undo, Redo, WordLeft, WordRight, DocumentStart and DocumentEnd. Add shift:true to movement keys to extend the selection. Bold, Italic and Underline require a rich editor. Read the value and UTF-16 range with browser_selection before editing. Inspect the resulting selection and formatting after each change. Undo and Redo operate on the editor history and may affect earlier user input. Use them only when the intended edit is known. A site can intercept the command. Avoid repeating it when the result is unclear.
+
+```js
+const target = { selector: 'textarea' };
+const steps = [
+  { action: 'press', target, key: 'DocumentEnd' },
+  { action: 'press', target, key: 'WordLeft', shift: true },
+  { action: 'selection', target },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
 ## Recheck fields at click time
 
 Use requireForm on a click when a later change could invalidate the intended submission. Supply the same array of up to 20 distinct {target, expected} entries as the fields of assertForm. The browser checks the current document before preparing the click and again after hover. A resumed click runs these checks again. Use a ref or selector with tabId and revision for browser_act, or a target for a program step. A frame click checks fields in that frame only. Use an immediate target without waitMs for each required field. Check the outcome separately with verify. A website can change state during a click or after dispatch. Inspect an uncertain write before further input.

@@ -2337,9 +2337,46 @@ export default function pageAction(input, nonce, generation) {
       throw Error('Focus or selection changed. No text entered.');
     return true;
   }
+  function verifyEditingTarget(node) {
+    if (!input.edit) return;
+    if (
+      !node ||
+      !connected(node) ||
+      !visible(node) ||
+      sensitive(node) ||
+      node.readOnly ||
+      node.matches(':disabled') ||
+      node.closest('[inert],[aria-disabled=true],[aria-readonly=true]')
+    )
+      throw Error('Editing shortcuts require an ordinary editable control.');
+    const rich = node.isContentEditable;
+    if (
+      !rich &&
+      !node.matches(
+        'textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=tel]',
+      )
+    )
+      throw Error('Editing shortcuts require a text input, textarea or rich editor.');
+    if (
+      ['Bold', 'Italic', 'Underline'].includes(input.edit) &&
+      (!rich || node.closest('[contenteditable=plaintext-only]'))
+    )
+      throw Error('Formatting requires a rich editor.');
+    if (rich && input.edit !== 'SelectAll' && input.action === 'keyboard') {
+      const selection = node.ownerDocument.getSelection();
+      if (
+        !selection ||
+        !selection.rangeCount ||
+        !node.contains(selection.anchorNode) ||
+        !node.contains(selection.focusNode)
+      )
+        throw Error('Editor selection changed. Inspect again.');
+    }
+  }
   if (input.action === 'keyboard') {
     const active = focusedElement();
     if (input.ref && target() !== active) throw Error('Keyboard focus changed. No key sent.');
+    verifyEditingTarget(active);
     return { ref: reference(active) };
   }
   if (input.action === 'visualViewport') {
@@ -2427,6 +2464,7 @@ export default function pageAction(input, nonce, generation) {
   ensureOrdinaryField(el);
   ensureOrdinaryField(hit(x, y));
   if (input.action === 'keyboardFocus' || input.action === 'selectRange') {
+    verifyEditingTarget(el);
     if (input.action === 'selectRange') verifyRange(el);
     el.focus({ preventScroll: true });
     if (focusedElement() !== el) throw Error('Keyboard focus changed. No key sent.');

@@ -26,7 +26,7 @@ async function run() {
   const site = createServer((request, response) => {
     if (request.url === '/orders') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
-      response.end(`<!doctype html><main></main><output>Idle</output><div><input id="guardField" value="ready"><button id="guardSave" onmouseenter="document.getElementById('guardField').value='changed'" onclick="document.querySelector('output').textContent='Wrong'">Submit</button><button id="restore" onclick="document.getElementById('guardField').value='ready'">Restore</button></div><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
+      response.end(`<!doctype html><main></main><output>Idle</output><div><textarea id="story">North Harbor</textarea><input id="redirectFocus" onfocus="document.getElementById('story').focus()"><div contenteditable="true" id="articleEdit">Plain</div></div><div><input id="guardField" value="ready"><button id="guardSave" onmouseenter="document.getElementById('guardField').value='changed'" onclick="document.querySelector('output').textContent='Wrong'">Submit</button><button id="restore" onclick="document.getElementById('guardField').value='ready'">Restore</button></div><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
         const main=document.querySelector('main');
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
@@ -213,6 +213,43 @@ async function run() {
           .parse(await runBrowser('browser_text', { ...binding, selector: 'output' })).untrusted
           .text;
       assert.equal(await output(), 'Idle');
+      const press = (key: string, shift = false, selector = '#story') =>
+        runBrowser('browser_act', { ...binding, action: 'press', key, selector, shift });
+      const story = async () =>
+        z
+          .object({
+            untrusted: z.object({ start: z.number(), end: z.number(), value: z.string() }),
+          })
+          .parse(await runBrowser('browser_selection', { ...binding, selector: '#story' }))
+          .untrusted;
+      await assert.rejects(
+        runBrowser('browser_act', { ...binding, action: 'press', key: 'Undo' }),
+        /explicit editable/i,
+      );
+      await assert.rejects(press('Bold'), /rich editor/i);
+      await assert.rejects(press('Undo', false, '#redirectFocus'), /focus/i);
+      await press('DocumentEnd');
+      await press('WordLeft', true);
+      assert.deepEqual(await story(), { value: 'North Harbor', start: 6, end: 12 });
+      await press('SelectAll');
+      assert.deepEqual(await story(), { value: 'North Harbor', start: 0, end: 12 });
+      await press('Backspace');
+      assert.equal((await story()).value, '');
+      await press('Undo');
+      assert.equal((await story()).value, 'North Harbor');
+      await press('Redo');
+      assert.equal((await story()).value, '');
+      await press('Undo');
+      await press('SelectAll', false, '#articleEdit');
+      await press('Bold', false, '#articleEdit');
+      const rich = await runBrowser('browser_selection', { ...binding, selector: '#articleEdit' });
+      z.object({
+        untrusted: z.object({
+          value: z.literal('Plain'),
+          spans: z.array(z.object({ marks: z.array(z.string()) })),
+        }),
+      }).parse(rich);
+      assert.match(JSON.stringify(rich), /"b"|"strong"/);
       const requireForm = [{ target: { selector: '#guardField' }, expected: { value: 'ready' } }];
       const guarded = { action: 'click', target: { selector: '#guardSave' }, requireForm };
       await assert.rejects(
@@ -369,6 +406,36 @@ async function run() {
             { target: region, expected: { selected } },
           ],
         });
+        const storyTarget = { selector: '#story' };
+        const storyPress = (key: string, shift = false) =>
+          write({ action: 'press', target: storyTarget, key, shift });
+        const storyRead = inFrame({ action: 'selection', target: storyTarget });
+        const keys = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            storyPress('DocumentEnd'),
+            storyPress('WordLeft', true),
+            storyRead,
+            storyPress('Backspace'),
+            storyRead,
+            storyPress('Undo'),
+            storyRead,
+          ],
+        });
+        const keyTrace = z
+          .object({ complete: z.literal(true), trace: z.array(z.unknown()) })
+          .parse(keys).trace;
+        const selection = (index: number) =>
+          z
+            .object({
+              untrusted: z.object({
+                untrusted: z.object({ value: z.string(), start: z.number(), end: z.number() }),
+              }),
+            })
+            .parse(keyTrace[index]).untrusted.untrusted;
+        assert.deepEqual(selection(2), { value: 'North Harbor', start: 6, end: 12 });
+        assert.equal(selection(4).value, 'North ');
+        assert.equal(selection(6).value, 'North Harbor');
         const save = write({
           ...click('Save', within),
           requireForm: formCheck('Reviewed', 'South').fields,

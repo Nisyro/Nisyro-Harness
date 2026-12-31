@@ -7,7 +7,28 @@ export const rangeEdit = {
   text: z.string().min(1).max(10000),
 };
 
+const editingKeys = [
+  'SelectAll',
+  'Undo',
+  'Redo',
+  'Bold',
+  'Italic',
+  'Underline',
+  'WordLeft',
+  'WordRight',
+  'DocumentStart',
+  'DocumentEnd',
+] as const;
+export function editingKey(value: string) {
+  return editingKeys.some((key) => key === value);
+}
+export function validateEditingKey(value: string, shift?: boolean) {
+  if (!editingKey(value)) return;
+  if (shift && !['WordLeft', 'WordRight', 'DocumentStart', 'DocumentEnd'].includes(value))
+    throw new Error('Use shift only for movement and ordinary keys.');
+}
 export const key = z.enum([
+  ...editingKeys,
   'Enter',
   'Tab',
   'Escape',
@@ -23,11 +44,41 @@ export const key = z.enum([
   'PageDown',
   'Space',
 ]);
-export async function sendKey(
+export function keyboardEvent(
   input: { key: string; shift?: boolean },
-  send: (method: string, args: object) => Promise<unknown>,
+  mac = process.platform === 'darwin',
 ) {
-  const key = input.key;
+  validateEditingKey(input.key, input.shift);
+  const primary = mac ? 4 : 2;
+  const shift = input.shift ? 8 : 0;
+  const letter = (key: string, modifiers = primary) => ({
+    key: modifiers & 8 ? key.toUpperCase() : key,
+    code: 'Key' + key.toUpperCase(),
+    modifiers,
+    windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0),
+  });
+  switch (input.key) {
+    case 'SelectAll':
+      return letter('a');
+    case 'Undo':
+      return letter('z');
+    case 'Redo':
+      return mac ? letter('z', primary | 8) : letter('y');
+    case 'Bold':
+      return letter('b');
+    case 'Italic':
+      return letter('i');
+    case 'Underline':
+      return letter('u');
+  }
+  const movement: Record<string, string> = {
+    WordLeft: 'ArrowLeft',
+    WordRight: 'ArrowRight',
+    DocumentStart: mac ? 'ArrowUp' : 'Home',
+    DocumentEnd: mac ? 'ArrowDown' : 'End',
+  };
+  const key = Object.hasOwn(movement, input.key) ? movement[input.key]! : input.key;
+  const modifier = key === input.key ? 0 : mac && input.key.startsWith('Word') ? 1 : primary;
   const keys: Record<string, number> = {
     Enter: 13,
     Tab: 9,
@@ -44,12 +95,20 @@ export async function sendKey(
     PageDown: 34,
     Space: 32,
   };
-  const event = {
+  if (!Object.hasOwn(keys, key)) throw new Error('Unsupported browser key.');
+  return {
     key: key === 'Space' ? ' ' : key,
     code: key,
-    modifiers: input.shift ? 8 : 0,
+    modifiers: shift | modifier,
     windowsVirtualKeyCode: keys[key],
   };
+}
+export async function sendKey(
+  input: { key: string; shift?: boolean },
+  send: (method: string, args: object) => Promise<unknown>,
+) {
+  const event = keyboardEvent(input);
+  const key = input.key;
   await send('dispatchKeyEvent', {
     ...event,
     type: 'keyDown',
