@@ -1,3 +1,4 @@
+import { locatorFilter, filtered } from './locator-filter';
 import { selectValue, optionQuery } from './select-options';
 import {
   resultRequest,
@@ -324,10 +325,11 @@ const interaction = z
     'For verification supply tabId and revision on a non-hover input.',
   );
 const scopeQuery = z.union([
-  z.strictObject({ role: text, name: text, exact: z.boolean().default(true) }),
-  z.strictObject({ selector }),
+  z.strictObject({ role: text, name: text, exact: z.boolean().default(true), ...locatorFilter }),
+  z.strictObject({ selector, ...locatorFilter }),
 ]);
 const scopedTarget = {
+  ...locatorFilter,
   within: z.union([ref, scopeQuery]).optional(),
   waitMs: z.int().min(0).max(15000).default(0),
 };
@@ -552,6 +554,12 @@ const targetMatches = z.object({
   total: z.int().nonnegative(),
   matches: z.array(z.object({ ref: z.string() })),
 });
+function filteredTarget(target: z.output<typeof programTarget>) {
+  return (
+    filtered(target) ||
+    ('within' in target && typeof target.within === 'object' && filtered(target.within))
+  );
+}
 async function resolveTarget(
   tab: Tab,
   target: z.output<typeof programTarget>,
@@ -688,8 +696,10 @@ async function followPopup(
   goal: z.output<typeof destination>,
   check: () => void,
   dispatch: () => void,
+  validate?: () => Promise<void>,
 ) {
   const verify = async () => {
+    await validate?.();
     check();
     await page(opener, { action: 'verifyPopupLink', ref, url, button: goal.popupButton });
     check();
@@ -1071,10 +1081,24 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
             attempt.dispatched();
             started = true;
           };
+          const recheck = async (
+            target: z.output<typeof programTarget>,
+            expected: string | undefined,
+          ) => {
+            if (!filteredTarget(target) || 'ref' in target) return;
+            const current = await resolveTarget(tab, { ...target, waitMs: 0 }, ctx, check);
+            if (current !== expected)
+              throw new Error('Filtered target changed before input. Inspect again.');
+          };
+          const originalTarget = step.target;
+          const validate =
+            originalTarget && filteredTarget(originalTarget)
+              ? () => recheck(originalTarget, ref)
+              : undefined;
           if (goal?.newTab && url && ref) {
             const previousTabId = tab.id;
             const previousRevision = revision;
-            const popup = await followPopup(ctx, tab, ref, url, goal, check, dispatch);
+            const popup = await followPopup(ctx, tab, ref, url, goal, check, dispatch, validate);
             tab = popup.child;
             revision = popup.revision;
             reviewDestination = popup.crossOrigin;
@@ -1088,12 +1112,14 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
               crossOrigin: reviewDestination,
             };
           } else {
+            const drop =
+              step.action === 'drag' ? await resolveTarget(tab, step.to, ctx, check) : undefined;
             const gesture =
               step.action === 'drag'
                 ? {
                     action: step.action,
                     ref,
-                    to: { ref: await resolveTarget(tab, step.to, ctx, check) },
+                    to: { ref: drop },
                   }
                 : { ...step, ref };
             const interaction = await interact(
@@ -1107,6 +1133,12 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
                 ? verification?.preflight
                 : undefined,
               dispatch,
+              step.action === 'drag' && filteredTarget(step.to)
+                ? async () => {
+                    await validate?.();
+                    await recheck(step.to, drop);
+                  }
+                : validate,
             );
             if (interaction) result = interaction;
             if (verification) {
@@ -1407,7 +1439,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps starting on the visible active tab. Use browser_guide with command browser_program and action for one step schema. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Use options with target, selectedOnly and offset for native options. For select, value accepts an exact value string, {label,group?,value?} or a replacement array of these choices for a multiple select. Use [] to clear. Use drag with target and to for two unique visible endpoints in the same viewport. Add verify to confirm the drop before continuing. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Add saveAs to read for short non-sensitive plain text. Fetch with browser_program_results for ten minutes. Use compareText with target, name and expect same, different or contains to guard later steps against saved text. Optional fromProgramId reads another program in this chat. Use frameRead or frameAct with a verified frameId and request matching browser_frame_read or browser_frame_act without tabId, revision or frameId. Reinspect after frame navigation. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use find with query and optional target for text matches. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
+      'Run up to 25 sequential steps starting on the visible active tab. Use browser_guide with command browser_program and action for one step schema. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Targets and regions accept hasText, hasNotText, has and hasNot as in browser_locate. Regions are resolved afresh for every step. Use options with target, selectedOnly and offset for native options. For select, value accepts an exact value string, {label,group?,value?} or a replacement array of these choices for a multiple select. Use [] to clear. Use drag with target and to for two unique visible endpoints in the same viewport. Add verify to confirm the drop before continuing. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Add saveAs to read for short non-sensitive plain text. Fetch with browser_program_results for ten minutes. Use compareText with target, name and expect same, different or contains to guard later steps against saved text. Optional fromProgramId reads another program in this chat. Use frameRead or frameAct with a verified frameId and request matching browser_frame_read or browser_frame_act without tabId, revision or frameId. Reinspect after frame navigation. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use find with query and optional target for text matches. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
       program,
       runProgram,
       120000,
@@ -1737,11 +1769,12 @@ export const browserDomain = {
     ),
     browser_locate: command(
       'read',
-      'Find a visible control by accessible role and name, optionally within a container ref. Or diagnose all matches of a CSS selector or the state of one ref. Returns bounds, blockers and reasons. Never assume the first of multiple matches is correct.',
+      'Find a visible control by accessible role and name, optionally within a container ref. Use hasText or hasNotText for case-insensitive visible text fragments. Use has or hasNot with {selector?,role?,name?,text?,exact?} for a visible descendant. Match child name and text exactly unless exact:false. Or diagnose all matches of a CSS selector or the state of one ref. Returns bounds, blockers and reasons. Never assume the first of multiple matches is correct.',
       z
         .strictObject({
           ...versioned,
           ...target,
+          ...locatorFilter,
           role: text.optional(),
           name: text.optional(),
           exact: z.boolean().default(true),
@@ -1753,7 +1786,14 @@ export const browserDomain = {
         .refine(
           (value) =>
             value.ref
-              ? !(value.selector || value.name || value.role || value.within || value.inViewport)
+              ? !(
+                  filtered(value) ||
+                  value.selector ||
+                  value.name ||
+                  value.role ||
+                  value.within ||
+                  value.inViewport
+                )
               : !!(value.selector || value.name || value.role),
           'Supply a single ref or use selector, role or name.',
         ),

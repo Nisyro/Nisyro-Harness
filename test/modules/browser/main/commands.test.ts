@@ -27,6 +27,36 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('shares bounded descendant filters across program targets, regions and location previews', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 1 };
+  for (const [filter, valid] of [
+    [
+      {
+        hasText: 'Active',
+        hasNotText: 'Expired',
+        has: { selector: 'b', text: '107' },
+        hasNot: { role: 'button', name: 'Remove' },
+      },
+      true,
+    ],
+    [{ has: { text: 'a' } }, false],
+    [{ hasText: '  ' }, false],
+    [{ hasNot: { selector: 'div', has: { selector: 'b' } } }, false],
+    [{ has: { selector: 'li', exact: 'false' } }, false],
+    [{ hasNotText: 'a'.repeat(513) }, false],
+  ] as const) {
+    const region = { selector: 'article', ...filter };
+    expect(tools.browser_locate.schema.safeParse({ ...binding, ...region }).success).toBe(valid);
+    expect(
+      tools.browser_locate.schema.safeParse({ ...binding, ref: 'item', ...filter }).success,
+    ).toBe(false);
+    for (const target of [region, { role: 'button', name: 'Save', within: region }])
+      expect(
+        tools.browser_program.schema.safeParse({ ...binding, steps: [{ action: 'click', target }] })
+          .success,
+      ).toBe(valid);
+  }
+});
 afterEach(async () => {
   await clearBrowsers();
   vi.clearAllMocks();

@@ -1,5 +1,29 @@
 # Programs
 
+## Choose a row by its contents
+
+Use browser_locate to check the number of matching rows. Use hasText and hasNotText to include or exclude visible text fragments. Matching ignores case and collapses whitespace. For identifiers such as 107 and 1070, prefer has with a child selector and exact text. Use hasNot to exclude a visible descendant. A child can match selector, role or name with optional text. Name and text match exactly unless exact is false. All filters apply together. Check the document and avoid ordinal positions when lists can reorder.
+
+```js
+const within = {
+  selector: 'article',
+  has: { selector: 'strong', text: 'North 107' },
+  hasNotText: 'Archived',
+};
+const rows = await tools.nisyro({
+  command: 'browser_locate',
+  input: { tabId, revision, ...within },
+});
+if (rows.isError || rows.data.untrusted.total !== 1) return rows;
+const target = { role: 'button', name: 'Review', within };
+return await tools.nisyro({
+  command: 'browser_program',
+  input: { tabId, revision, steps: [{ action: 'click', target }] },
+});
+```
+
+Each step resolves the region again. If the row loses its identifying text, disappears or becomes ambiguous during input preparation, inspect the current page before continuing.
+
 ## Drag between two visible controls
 
 Use drag for a pointer gesture with both endpoints in the current viewport. Inspect the source and destination first. Use within to distinguish repeated cards and columns. For a canvas use browser_act with two image points from the same screenshot. Neither command scrolls between endpoints. If hovering moves a control, changes its hit target or covers the drop zone, inspect again. Confirm the page changed before continuing.

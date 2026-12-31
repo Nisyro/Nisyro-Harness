@@ -24,6 +24,16 @@ async function run() {
   const runBrowser = (name: string, input: object = {}) =>
     executeDomainCommand(name, input, undefined, session);
   const site = createServer((request, response) => {
+    if (request.url === '/orders') {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(`<!doctype html><main></main><output>Idle</output><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
+        const main=document.querySelector('main');
+        const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
+        function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button>';main.append(row);const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
+        render();
+      </script>`);
+      return;
+    }
     if (request.url === '/choices' || request.url === '/choices?again') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(`<!doctype html><div><button id="delayedSwitch" type="button" role="switch" aria-checked="false" onclick="this.textContent+='!';setTimeout(()=>this.setAttribute('aria-checked','true'),300)">Delay</button><button id="rollbackSwitch" type="button" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked','true');setTimeout(()=>this.setAttribute('aria-checked','false'),75)">Rollback</button>
@@ -148,6 +158,66 @@ async function run() {
     const address = site.address();
     assert.ok(address && typeof address !== 'string');
     const url = 'http://127.0.0.1:' + address.port;
+    {
+      const opened = z
+        .object({ tabId: z.uuid() })
+        .parse(await runBrowser('browser_open', { url: new URL('/orders', url).href }));
+      await browserModule.ipc!.call('placement', {
+        id: opened.tabId,
+        lease: randomUUID(),
+        bounds: { x: 0, y: 0, width: 720, height: 500 },
+      });
+      await runBrowser('browser_wait', { ...opened, selector: 'article' });
+      const binding = z
+        .object({ tabId: z.uuid(), revision: z.number() })
+        .parse(await runBrowser('browser_inspect', opened));
+      const find = async (filter: object) =>
+        z
+          .object({ untrusted: z.object({ total: z.number() }) })
+          .parse(await runBrowser('browser_locate', { ...binding, selector: 'article', ...filter }))
+          .untrusted.total;
+      const has = { selector: 'strong', text: 'North 107' };
+      const within = { selector: 'article', has, hasNotText: 'ARCHIVED' };
+      assert.equal(await find({ hasText: 'north   107' }), 3);
+      assert.equal(await find({ has }), 2);
+      assert.equal(await find(within), 1);
+      assert.equal(await find({ hasText: 'Removed' }), 0);
+      assert.equal(await find({ hasNot: { role: 'button', name: 'Review' } }), 0);
+      assert.equal(await find({ has: { selector: 'strong', text: 'North 107', exact: false } }), 3);
+      const click = (name: string, region: object) => ({
+        action: 'click',
+        target: { role: 'button', name, within: region },
+      });
+      const plan = (...steps: object[]) => runBrowser('browser_program', { ...binding, steps });
+      const stopped = async (step: object) => {
+        const programId = randomUUID();
+        const status = await runBrowser('browser_program', {
+          ...binding,
+          programId,
+          steps: [step],
+        });
+        z.object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(0),
+          trace: z.tuple([z.object({ status: z.literal('failed') })]),
+        }).parse(status);
+        z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+          await runBrowser('browser_program_status', { programId }),
+        );
+      };
+      await stopped(click('Save', { selector: 'article', has }));
+      await stopped(click('Confirm', { selector: '#unstable', hasText: 'Before' }));
+      const output = async () =>
+        z
+          .object({ untrusted: z.object({ text: z.string() }) })
+          .parse(await runBrowser('browser_text', { ...binding, selector: 'output' })).untrusted
+          .text;
+      assert.equal(await output(), 'Idle');
+      const executed = await plan(click('Review', within), click('Save', within));
+      z.object({ complete: z.literal(true) }).parse(executed);
+      assert.equal(await output(), 'Review North 107 Open / Save North 107 Open');
+      await runBrowser('browser_tab', { ...opened, action: 'close' });
+    }
     {
       const opened = z
         .object({ tabId: z.uuid() })

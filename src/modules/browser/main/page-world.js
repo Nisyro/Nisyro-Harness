@@ -241,7 +241,45 @@ export default function pageAction(input, nonce, generation) {
     if (!connected(element)) throw Error('Stale element. Inspect the page again.');
     return element;
   }
+  function normalized(value) {
+    return value.replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+  function matchesText(value, query, exact) {
+    const term = normalized(query);
+    const content = normalized(value);
+    return exact ? content === term : content.includes(term);
+  }
+  function matchesFilters(filter) {
+    const cache = new Map();
+    function hasChild(el, child) {
+      if (!cache.has(child)) {
+        const ancestors = new Set();
+        for (const match of findSemantic(child)) {
+          if (child.text && !matchesText(rendered(match), child.text, child.exact !== false))
+            continue;
+          let parent = match.parentElement ?? match.getRootNode().host;
+          while (parent && !ancestors.has(parent)) {
+            ancestors.add(parent);
+            parent = parent.parentElement ?? parent.getRootNode().host;
+          }
+        }
+        cache.set(child, ancestors);
+      }
+      return cache.get(child).has(el);
+    }
+    return (el) => {
+      if (filter.hasText || filter.hasNotText) {
+        const text = rendered(el);
+        if (filter.hasText && !matchesText(text, filter.hasText, false)) return false;
+        if (filter.hasNotText && matchesText(text, filter.hasNotText, false)) return false;
+      }
+      if (filter.has && !hasChild(el, filter.has)) return false;
+      if (filter.hasNot && hasChild(el, filter.hasNot)) return false;
+      return true;
+    };
+  }
   function* findSemantic(filter = input) {
+    const accepts = matchesFilters(filter);
     const scope = filter.within ? resolveRef(filter.within) : null;
     const selector =
       filter.selector ||
@@ -263,6 +301,7 @@ export default function pageAction(input, nonce, generation) {
         if (filter.exact !== false ? term !== name : !name.includes(term)) continue;
       }
       if (filter.inViewport && describe(el).offscreen) continue;
+      if (!accepts(el)) continue;
       yield el;
     }
   }
@@ -514,7 +553,14 @@ export default function pageAction(input, nonce, generation) {
   if (input.action === 'locateAll') {
     const matches = input.ref
       ? [target()]
-      : input.role || input.name || input.within || input.inViewport
+      : input.role ||
+          input.name ||
+          input.within ||
+          input.inViewport ||
+          input.hasText ||
+          input.hasNotText ||
+          input.has ||
+          input.hasNot
         ? findSemantic()
         : query(input.selector);
     return snapshot(matches, 'matches');

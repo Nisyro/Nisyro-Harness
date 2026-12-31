@@ -293,6 +293,7 @@ export async function interact(
   check: () => void,
   beforePress?: () => Promise<void>,
   dispatched?: () => void,
+  validate?: () => Promise<void>,
 ) {
   check();
   const revision = tab.revision;
@@ -306,8 +307,14 @@ export async function interact(
     if (
       method === 'insertText' ||
       ('type' in args && (args.type === 'keyDown' || args.type === 'mousePressed'))
-    )
+    ) {
+      if (validate) {
+        await validate();
+        check();
+        if (tab.revision !== revision) throw new Error('Page changed before input. Inspect again.');
+      }
       dispatched?.();
+    }
     await debug.sendCommand('Input.' + method, args);
   };
   try {
@@ -359,6 +366,10 @@ export async function interact(
       );
       check();
       if (tab.revision !== revision) throw new Error('The page changed. Inspect the select again.');
+      if (validate) {
+        await validate();
+        check();
+      }
       dispatched?.();
       await page(tab, { action: 'select', ...prepared, value: input.value });
       await confirmControlState(async () => {
@@ -437,11 +448,12 @@ export async function interact(
       await beforePress?.();
       await drag.verify();
     } else if (input.imagePoint) await verifyHit(input.imagePoint, start);
-    if (!drag && beforePress) {
+    if (!drag && validate) await waitForPaint(tab.contents);
+    if (!drag && (beforePress || validate)) {
       const current = await locate(tab, input);
       if (current.x !== start.x || current.y !== start.y)
         throw new Error('Control moved before click. Inspect the page again.');
-      await beforePress();
+      await beforePress?.();
     }
     await mouse('mousePressed', start, 1);
     if (input.action === 'drag') {
