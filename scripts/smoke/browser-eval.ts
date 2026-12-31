@@ -1,3 +1,4 @@
+import { revisionDecision, checkRevisionScore } from './browser-eval-revision';
 import { routingDecision, checkRoutingScore } from './browser-eval-routing';
 import { recoverDecision, recoveryScenario } from './browser-eval-recovery';
 import { app, BrowserWindow, nativeImage } from 'electron';
@@ -89,6 +90,8 @@ const local = async () => {
         let output: Decision;
         const step = (messages.length - 2) / 2;
         if (step === 0) output = { command: 'browser_inspect', input: binding };
+        else if (first.task.startsWith('Order desk.'))
+          output = revisionDecision(first.task, first.frameOrigin, binding, step, latest);
         else if (first.task.startsWith('Route planner.')) {
           output = routingDecision(first.task, binding, step, latest);
         } else if (first.task.startsWith('Receipt register.')) {
@@ -680,6 +683,7 @@ async function main() {
       guardedStop.safeParse({ ok: false, outcome: { status: 'matched', label: 'manual' } }).success,
       false,
     );
+    checkRevisionScore();
     checkRoutingScore();
     const research = scenario('research', 0);
     research.events.push('North');
@@ -757,7 +761,7 @@ async function main() {
         assert.equal(result.guardedStops, task === 'frame-review' ? 1 : 0);
         assert.equal(result.errors, 0);
       }
-      if (fixture && task === 'routing') assert.equal(result.errors, 0);
+      if (fixture && (task === 'routing' || task === 'revision')) assert.equal(result.errors, 0);
       if (fixture && task === 'recovery') {
         assert.equal(result.errors, 0);
         assert.deepEqual(result.recovery, {
@@ -772,7 +776,7 @@ async function main() {
       console.log(JSON.stringify(result));
     }
     const report = {
-      version: 7,
+      version: 8,
       vision,
       mode: fixture ? 'fixture' : 'local-model',
       seed,

@@ -1,3 +1,4 @@
+import { revisionScenario } from './browser-eval-revision';
 import { routingScenario } from './browser-eval-routing';
 import { recoveryScenario } from './browser-eval-recovery';
 import { randomUUID } from 'node:crypto';
@@ -91,6 +92,7 @@ export function endpoint(value: string | undefined) {
   return url.href;
 }
 export const tasks = [
+  'revision',
   'routing',
   'recovery',
   'research',
@@ -229,6 +231,7 @@ function researchScenario(seed: number) {
   return { random, task: 'research' as const, html, prompt, events, score, pageFor };
 }
 export function scenario(task: Task, seed: number) {
+  if (task === 'revision') return revisionScenario(seed);
   if (task === 'routing') return routingScenario(seed);
   if (task === 'recovery') return recoveryScenario(seed);
   if (task === 'research') return researchScenario(seed);
