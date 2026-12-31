@@ -603,6 +603,120 @@ export default function pageAction(input, nonce, generation) {
     }
     return selected.size === proof.options.length;
   }
+  function resolveChoices(el, values, writing) {
+    const byValue = new Map();
+    const byLabel = new Map();
+    const add = (map, key, index) => {
+      const entries = map.get(key) ?? [];
+      entries.push(index);
+      map.set(key, entries);
+    };
+    values.forEach((item, index) => {
+      if (typeof item === 'string') add(byValue, item, index);
+      else add(byLabel, optionText(item.label), index);
+    });
+    const selected = Array.from({ length: values.length }, () => null);
+    for (const option of el.options) {
+      const disabled = option.matches(':disabled') || option.closest('[aria-disabled=true]');
+      if (writing && el.multiple && option.selected && disabled)
+        throw Error('Cannot change a disabled option.');
+      const matches = byValue.get(option.value) ?? [];
+      const labels = byLabel.size ? (byLabel.get(optionText(option.label)) ?? []) : [];
+      for (const index of [...matches, ...labels]) {
+        const item = values[index];
+        if (typeof item !== 'string') {
+          if (item.value !== undefined && item.value !== option.value) continue;
+          if (item.group !== undefined && optionText(item.group) !== optionGroup(option)) continue;
+        }
+        if (selected[index])
+          throw Error(
+            'Ambiguous option. Inspect browser_options and specify a unique label, group or value.',
+          );
+        selected[index] = option;
+      }
+    }
+    if (selected.some((item) => !item)) throw Error('Option unavailable. Inspect browser_options.');
+    if (new Set(selected).size !== selected.length)
+      throw Error('Choose distinct options. Two choices resolve to the same option.');
+    if (
+      writing &&
+      selected.some(
+        (option) => option.matches(':disabled') || option.closest('[aria-disabled=true]'),
+      )
+    )
+      throw Error('Cannot change a disabled option.');
+
+    return selected;
+  }
+  function uniqueField(spec) {
+    if (spec.ref) return target(spec);
+    const unique = (query, kind) => {
+      let found;
+      for (const candidate of findSemantic(query)) {
+        if (found) throw Error('Ambiguous ' + kind + '.');
+        found = candidate;
+      }
+      if (!found) throw Error('Missing ' + kind + '.');
+      return found;
+    };
+    const within =
+      typeof spec.within === 'object' ? reference(unique(spec.within, 'region')) : spec.within;
+    if (within && resolveRef(within).ownerDocument !== document)
+      throw Error('Region belongs to another document.');
+    return unique({ ...spec, within }, 'control');
+  }
+  if (input.action === 'assertForm') {
+    const seen = new Set();
+    for (const [index, field] of input.fields.entries()) {
+      try {
+        const control = uniqueField(field.target);
+        if (control.ownerDocument !== document || !visible(control))
+          throw Error('Expected a visible control in this document.');
+        if (seen.has(control)) throw Error('Duplicate control.');
+        seen.add(control);
+        if (sensitive(control)) throw Error('Cannot check sensitive controls.');
+        ensureOrdinaryField(control);
+        const expected = field.expected;
+        if ('checked' in expected) {
+          if (
+            !control.matches(
+              'input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]',
+            )
+          )
+            throw Error('Expected a checkbox, switch or radio.');
+          if (String(checkedState(control)) !== String(expected.checked))
+            throw Error('Checked state did not match.');
+        } else if ('selected' in expected) {
+          if (control.localName !== 'select') throw Error('Expected a native select.');
+          const choices = expected.selected;
+          if (Array.isArray(choices) && !control.multiple)
+            throw Error('Arrays require a multiple select.');
+          const resolved = resolveChoices(
+            control,
+            Array.isArray(choices) ? choices : [choices],
+            false,
+          );
+          if (
+            control.selectedOptions.length !== resolved.length ||
+            resolved.some((option) => !option.selected)
+          )
+            throw Error('Selection did not match.');
+        } else {
+          if (
+            !control.matches('input,textarea') ||
+            control.matches(
+              'input[type=checkbox],input[type=radio],input[type=button],input[type=submit],input[type=reset],input[type=image]',
+            )
+          )
+            throw Error('Expected an ordinary text or value field.');
+          if (control.value !== expected.value) throw Error('Value did not match.');
+        }
+      } catch (error) {
+        throw Error('Form check ' + (index + 1) + ' failed. ' + error.message);
+      }
+    }
+    return { matched: true, checked: seen.size };
+  }
   if (input.action === 'options') {
     const field = target();
     if (field.localName !== 'select' || !visible(field))
@@ -2406,46 +2520,7 @@ export default function pageAction(input, nonce, generation) {
     if (Array.isArray(input.value) && !el.multiple)
       throw Error('Arrays require a multiple select.');
     const values = Array.isArray(input.value) ? input.value : [input.value];
-    const byValue = new Map();
-    const byLabel = new Map();
-    const add = (map, key, index) => {
-      const entries = map.get(key) ?? [];
-      entries.push(index);
-      map.set(key, entries);
-    };
-    values.forEach((item, index) => {
-      if (typeof item === 'string') add(byValue, item, index);
-      else add(byLabel, optionText(item.label), index);
-    });
-    const selected = Array.from({ length: values.length }, () => null);
-    for (const option of el.options) {
-      const disabled = option.matches(':disabled') || option.closest('[aria-disabled=true]');
-      if (el.multiple && option.selected && disabled)
-        throw Error('Cannot change a disabled option.');
-      const matches = byValue.get(option.value) ?? [];
-      const labels = byLabel.size ? (byLabel.get(optionText(option.label)) ?? []) : [];
-      for (const index of [...matches, ...labels]) {
-        const item = values[index];
-        if (typeof item !== 'string') {
-          if (item.value !== undefined && item.value !== option.value) continue;
-          if (item.group !== undefined && optionText(item.group) !== optionGroup(option)) continue;
-        }
-        if (selected[index])
-          throw Error(
-            'Ambiguous option. Inspect browser_options and specify a unique label, group or value.',
-          );
-        selected[index] = option;
-      }
-    }
-    if (selected.some((item) => !item)) throw Error('Option unavailable. Inspect browser_options.');
-    if (new Set(selected).size !== selected.length)
-      throw Error('Choose distinct options. Two choices resolve to the same option.');
-    if (
-      selected.some(
-        (option) => option.matches(':disabled') || option.closest('[aria-disabled=true]'),
-      )
-    )
-      throw Error('Cannot change a disabled option.');
+    const selected = resolveChoices(el, values, true);
     const expected = selected.map(optionSignature);
     const options = selected.map(reference);
     if (input.action === 'prepareSelect') {

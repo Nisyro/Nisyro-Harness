@@ -19,6 +19,11 @@ const stepTarget = z.strictObject({
   exact: z.boolean().default(true),
   ...scopedTarget,
 });
+export const immediateTarget = z.union([
+  stepTarget.omit({ waitMs: true }),
+  z.strictObject({ ref }),
+  z.strictObject({ selector, ...locatorFilter, within: scopedTarget.within }),
+]);
 export const programTarget = z.union([
   stepTarget,
   z.strictObject({ ref }),

@@ -36,7 +36,7 @@ async function run() {
     }
     if (request.url === '/choices' || request.url === '/choices?again') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
-      response.end(`<!doctype html><div><button id="delayedSwitch" type="button" role="switch" aria-checked="false" onclick="this.textContent+='!';setTimeout(()=>this.setAttribute('aria-checked','true'),300)">Delay</button><button id="rollbackSwitch" type="button" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked','true');setTimeout(()=>this.setAttribute('aria-checked','false'),75)">Rollback</button>
+      response.end(`<!doctype html><div><input type="password" id="secretField"><input id="linked"><select id="linkedSelect" onchange="document.getElementById('linked').value='reset'"><option>old</option><option>new</option></select></div><div><button id="delayedSwitch" type="button" role="switch" aria-checked="false" onclick="this.textContent+='!';setTimeout(()=>this.setAttribute('aria-checked','true'),300)">Delay</button><button id="rollbackSwitch" type="button" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked','true');setTimeout(()=>this.setAttribute('aria-checked','false'),75)">Rollback</button>
 <select id="rollbackSelect" onchange="setTimeout(()=>this.selectedIndex=0,75)"><option>First</option><option>Second</option></select>
 <select id="renamedSelect" onchange="setTimeout(()=>this.options[1].label='Updated',75)"><option value="a">First</option><option value="b">Second</option></select></div><div><input type="checkbox" aria-label="Notify" id="notify" onchange="this.nextElementSibling.textContent+='!'"/><span>Changes</span><input id="hoverToggle" type="checkbox" onmouseenter="this.checked=true" onclick="this.previousElementSibling.textContent='Unexpected'"/><input type="radio" checked id="radio"/><input id="partial" type="checkbox"/><button type="button" id="switcher" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')==='true'?'false':'true')">Display</button><input id="revert" type="checkbox" onclick="event.preventDefault()"/></div><script>document.getElementById('partial').indeterminate=true</script><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
       <select id="one" required><option value="" disabled selected>Choose</option><option value="x">X</option><option value="y">Y</option></select>
@@ -296,6 +296,26 @@ async function run() {
         const write = (request: object) => ({ action: 'frameAct', frameId, request });
         const gate = { action: 'assertText', target: status, expected: 'Open' };
         const save = write(click('Save', within));
+        const formCheck = (value: string, selected: string) => ({
+          action: 'assertForm',
+          fields: [
+            { target: note, expected: { value } },
+            { target: region, expected: { selected } },
+          ],
+        });
+        z.object({
+          untrusted: z.object({ matched: z.literal(true), checked: z.literal(2) }),
+        }).parse(await read(formCheck('North 107 Open', 'North')));
+        const mismatch = await runBrowser('browser_program', {
+          ...binding,
+          steps: [inFrame(formCheck('North 107 Open', 'South')), save],
+        });
+        z.object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(0),
+          error: z.string().regex(/form check 2 failed/i),
+        }).parse(mismatch);
+        assert.equal(await output(), 'Idle');
         const denied = await runBrowser('browser_program', {
           ...binding,
           steps: [inFrame({ ...gate, expected: 'Closed' }), save],
@@ -326,6 +346,7 @@ async function run() {
           write({ action: 'select', target: region, value: 'South' }),
           inFrame({ action: 'options', target: region, selectedOnly: true }),
           inFrame({ action: 'text', target: status }),
+          inFrame(formCheck('Reviewed', 'South')),
           save,
         ];
         const executed = await runBrowser('browser_program', { ...binding, steps });
@@ -476,6 +497,80 @@ async function run() {
       const binding = z
         .object({ tabId: z.uuid(), revision: z.number() })
         .parse(await runBrowser('browser_inspect', opened));
+      const assertFields = (...fields: object[]) => ({ action: 'assertForm', fields });
+      const expectField = (selector: string, expected: object) => ({
+        target: { selector },
+        expected,
+      });
+      const blocked = async (step: object, reason: RegExp) => {
+        const outcome = await runBrowser('browser_program', {
+          ...binding,
+          steps: [step, { action: 'check', target: { selector: '#notify' }, checked: true }],
+        });
+        const { programId } = z
+          .object({
+            programId: z.uuid(),
+            ok: z.literal(false),
+            stoppedAt: z.literal(0),
+            error: z.string().regex(reason),
+          })
+          .parse(outcome);
+        z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+          await runBrowser('browser_program_status', { programId }),
+        );
+        assert.ok(!JSON.stringify(outcome).includes('PRIVATE_EXPECTATION'));
+      };
+      const notifyField = expectField('#notify', { checked: false });
+      await blocked(assertFields(notifyField, notifyField), /duplicate control/i);
+      await blocked(
+        assertFields(expectField('#partial', { checked: false })),
+        /checked state did not match/i,
+      );
+      await blocked(
+        assertFields(expectField('#secretField', { value: 'PRIVATE_EXPECTATION' })),
+        /sensitive/i,
+      );
+      await blocked(assertFields(expectField('#routes', { selected: 'shared' })), /ambiguous/i);
+      await blocked(
+        assertFields(expectField('#linked', { value: 'before' })),
+        /value did not match/i,
+      );
+      const changed = await runBrowser('browser_program', {
+        ...binding,
+        steps: [
+          { action: 'fill', target: { selector: '#linked' }, text: 'before' },
+          { action: 'select', target: { selector: '#linkedSelect' }, value: 'new' },
+          assertFields(
+            expectField('#linkedSelect', { selected: 'new' }),
+            expectField('#linked', { value: 'before' }),
+          ),
+          { action: 'check', target: { selector: '#notify' }, checked: true },
+        ],
+      });
+      const stopped = z
+        .object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(2),
+          error: z.string().regex(/form check 2 failed/i),
+          programId: z.uuid(),
+        })
+        .parse(changed);
+      z.object({ writes: z.array(z.unknown()).length(2) }).parse(
+        await runBrowser('browser_program_status', { programId: stopped.programId }),
+      );
+      z.object({ complete: z.literal(true) }).parse(
+        await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            assertFields(
+              notifyField,
+              expectField('#linked', { value: 'reset' }),
+              expectField('#routes', { selected: [] }),
+              expectField('#many', { selected: ['a'] }),
+            ),
+          ],
+        }),
+      );
       const setChecked = (selector: string, checked: boolean) =>
         runBrowser('browser_act', { ...binding, action: 'check', selector, checked });
       const stateOf = async (selector: string) =>
@@ -604,6 +699,18 @@ async function run() {
           ).untrusted.options;
       const south = { label: 'Central', group: 'South' };
       await routes([south, { label: 'Port' }, 'north']);
+      await blocked(
+        assertFields(expectField('#routes', { selected: [south, 'north'] })),
+        /selection did not match/i,
+      );
+      z.object({ complete: z.literal(true) }).parse(
+        await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            assertFields(expectField('#routes', { selected: ['north', { label: 'Port' }, south] })),
+          ],
+        }),
+      );
       const expectedRoutes = [
         { index: 1, value: 'north', label: 'Harbor', group: 'North' },
         { index: 2, value: 'shared', label: 'Central', group: 'South' },

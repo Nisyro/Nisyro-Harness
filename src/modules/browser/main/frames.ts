@@ -1,3 +1,4 @@
+import { formAssertion } from './form-assertion';
 import { programTarget, resolveLocator } from './locator';
 import { locatorFilter } from './locator-filter';
 import { confirmControlState } from './control-state';
@@ -75,6 +76,7 @@ function validReadScope(input: object) {
 }
 function readActions<T extends z.ZodRawShape>(scope: T) {
   return [
+    z.strictObject({ ...scope, ...formAssertion }),
     z
       .strictObject({ ...scope, action: z.literal('find'), ...findOptions, ...findScope })
       .refine((value) => oneScope(value), 'Use one search region.'),
@@ -513,6 +515,7 @@ export async function visitFrame(
       );
       return outcome;
     };
+    if (input.action === 'assertForm') return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'locate')
       return { ...info, untrusted: await readDocument({ ...input, action: 'locateAll' }) };
     if (

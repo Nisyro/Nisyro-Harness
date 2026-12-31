@@ -1,5 +1,27 @@
 # Programs
 
+## Check a complete form before saving
+
+Place assertForm immediately before a dependent action. All checks run in a single read of the current document. Use up to 20 distinct visible controls, each with an immediate target and one expectation. Omit waitMs and use a separate wait or outcome for asynchronous updates. A mismatch, missing field, ambiguous choice or sensitive field stops the plan. The error identifies the one-based check number. Inspect the current form before continuing.
+
+```js
+const fields = [
+  { target: { role: 'textbox', name: 'City' }, expected: { value: 'Oslo' } },
+  { target: { selector: '#notify' }, expected: { checked: true } },
+  {
+    target: { selector: '#routes' },
+    expected: { selected: [{ group: 'North', label: 'Central' }, 'port'] },
+  },
+];
+const steps = [
+  { action: 'assertForm', fields },
+  { action: 'click', target: { role: 'button', name: 'Save' } },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
+Value compares the entire ordinary input or textarea value including whitespace. Checked requires a definite boolean state. Selected uses the same choice syntax as select and compares the entire selected set regardless of order. An empty array expects a cleared multiple select. These checks do not submit the form or wait for the server. Verify the save outcome separately.
+
 ## Choose a row by its contents
 
 Use browser_locate to check the number of matching rows. Use hasText and hasNotText to include or exclude visible text fragments. Matching ignores case and collapses whitespace. For identifiers such as 107 and 1070, prefer has with a child selector and exact text. Use hasNot to exclude a visible descendant. A child can match selector, role or name with optional text. Name and text match exactly unless exact is false. All filters apply together. Check the document and avoid ordinal positions when lists can reorder.

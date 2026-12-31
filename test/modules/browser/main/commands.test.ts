@@ -27,6 +27,49 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('requires bounded immediate form checks on pages and in frames', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  const frameId = 'a'.repeat(32);
+  const target = {
+    role: 'textbox',
+    name: 'Note',
+    within: { selector: 'article', has: { selector: 'strong', text: 'Order' } },
+  };
+  const field = { target, expected: { value: '' } };
+  const check = (fields: unknown[], valid: boolean) => {
+    const request = { action: 'assertForm', fields };
+    for (const step of [request, { action: 'frameRead', frameId, request }])
+      expect(tools.browser_program.schema.safeParse({ ...binding, steps: [step] }).success).toBe(
+        valid,
+      );
+    expect(
+      tools.browser_frame_read.schema.safeParse({ ...binding, frameId, ...request }).success,
+    ).toBe(valid);
+  };
+  check(
+    [
+      field,
+      { target: { ref: 'box' }, expected: { checked: false } },
+      {
+        target: { selector: 'select' },
+        expected: { selected: [{ group: 'North', label: 'Central' }, 'b'] },
+      },
+    ],
+    true,
+  );
+  check([], false);
+  check(Array(21).fill(field), false);
+  check([{ ...field, target: { ...target, waitMs: 100 } }], false);
+  for (const expected of [
+    {},
+    { value: 1 },
+    { checked: 'true' },
+    { value: 'x', checked: true },
+    { selected: ['a', 'a'] },
+    { value: 'z'.repeat(4001) },
+  ])
+    check([{ target, expected }], false);
+});
 it('uses exactly one frame-local locator or pinned ref for direct and planned frame input', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

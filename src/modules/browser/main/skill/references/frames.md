@@ -27,6 +27,10 @@ return await tools.nisyro({ command: 'browser_program', input: { tabId, revision
 
 A missing region can be awaited. Multiple matches stop immediately. If a hover or focus changes which row matches, inspect again. A replaced document always requires a fresh frame list.
 
+## Check fields together before a frame action
+
+Use browser_frame_read with action assertForm or a frameRead request with that action and fields as in the programs guide. All controls must belong to the same inspected frame. For a row identified by within, use a separate target for each field. Use expected.value for an ordinary input or textarea, expected.checked for a checkbox or switch and expected.selected for the entire selection. A mismatch stops a plan before it sends the next input. Wait for any asynchronous page update first.
+
 ## Read the same row after it moves
 
 For text and form use a target or a unique selector. For inspect use target to scope the results and selector or role to filter controls inside it. For selection and options choose either a target or a frame ref. After the page rebuilds a list, use the original identifying fields to locate the row again. The browser checks that the target still resolves to the same element after each read. A different document requires a fresh frame list.
