@@ -184,7 +184,7 @@ export function SiteSettingsDialog({
             {title}
             {i18nT('deploy.name_domain_name_and')}
           </DialogDescription>
-          <div className="-mx-6 mt-5 min-h-0 flex-1 overflow-y-auto px-6">
+          <div className="-mx-5 mt-5 min-h-0 flex-1 overflow-y-auto px-5">
             <div className="grid gap-2 rounded-card bg-inset p-3">
               <div className="flex min-w-0 items-center gap-4">
                 <SiteThumbnail className="w-36" site={site} />

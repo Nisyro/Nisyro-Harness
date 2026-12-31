@@ -123,6 +123,7 @@ export function McpFormDialog({
   return (
     <Dialog onOpenChange={(open) => !open && !busy && onClose()} open>
       <DialogContent
+        compact
         className="flex flex-col overflow-hidden"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -151,7 +152,7 @@ export function McpFormDialog({
             void submit();
           }}
         >
-          <div className="min-h-0 overflow-y-auto">
+          <div className="-mx-1.5 min-h-0 overflow-y-auto px-1.5">
             <fieldset className="grid min-w-0 gap-4 pt-2 pb-4" disabled={busy}>
               <Field label={i18nT('connectors.name')}>
                 <Input

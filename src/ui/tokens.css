@@ -484,6 +484,7 @@
   --spacing-dialog-width: min(37.5rem, 100% - var(--spacing-app) * 2);
   --spacing-sheet-width: calc(100% - var(--spacing-app-inset) * 2);
   --spacing-dialog-compact: 30rem;
+  --spacing-dialog-narrow: 22.5rem;
   --spacing-dialog-inset: 1.25rem;
   --spacing-dialog: 85dvh;
   --spacing-permission-options: 12rem;

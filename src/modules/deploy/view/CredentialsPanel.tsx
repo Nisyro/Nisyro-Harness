@@ -300,7 +300,7 @@ function CredentialDialog({ provider, onClose }: { provider: SiteProvider; onClo
               });
           }}
         >
-          <div className="-mx-6 grid min-h-0 gap-4 overflow-y-auto px-6 pt-4 pb-1">
+          <div className="-mx-5 grid min-h-0 gap-4 overflow-y-auto px-5 pt-4 pb-1">
             <div className="grid gap-2">
               <div className="flex flex-wrap items-center justify-between gap-x-2">
                 <label className="text-ui-body" htmlFor={tokenId}>
@@ -606,7 +606,7 @@ function CertificateKeyDialog({
                 });
             }}
           >
-            <div className="-mx-6 grid min-h-0 gap-4 overflow-y-auto px-6 pt-4 pb-1">
+            <div className="-mx-5 grid min-h-0 gap-4 overflow-y-auto px-5 pt-4 pb-1">
               <Field label="SecretId">
                 <Input
                   aria-label={`${name} SecretId`}

@@ -27,7 +27,7 @@ export function UpdatePrompt() {
   return (
     <Dialog onOpenChange={(open) => !busy && !open && dismiss()} open>
       <DialogContent
-        compact
+        narrow
         onEscapeKeyDown={(event) => {
           if (busy) event.preventDefault();
         }}

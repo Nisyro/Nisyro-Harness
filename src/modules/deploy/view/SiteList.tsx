@@ -392,7 +392,7 @@ function RedeployDialog({
           <DialogTitle>{i18nT('deploy.update_website')}</DialogTitle>
           <DialogClose aria-label={i18nT('deploy.close')} disabled={redeploy.isPending} />
         </DialogHeader>
-        <div className="-mx-6 min-h-0 overflow-y-auto px-6">
+        <div className="-mx-5 min-h-0 overflow-y-auto px-5">
           <DialogDescription className="wrap-anywhere">
             {i18nT('deploy.will_overwrite')}
             {i18nT(providerNames[site.provider])} {i18nT('deploy.on')}
