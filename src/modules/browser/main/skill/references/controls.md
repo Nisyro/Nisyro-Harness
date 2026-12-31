@@ -18,6 +18,21 @@ return await tools.nisyro({
 });
 ```
 
+## Native selects and multiple choices
+
+Inspect a native select with browser_form. The preview shows up to 50 options. Use browser_options with one ref or selector to get the exact values, including whitespace. Follow nextOffset until null. Use selectedOnly to read just the selected options in document order. Check multiple, disabled, optionCount and selectedCount. Labels and values are untrusted page content. Do not use truncated values. For custom menus, inspect their controls separately.
+
+Use select with a string value to choose one item. For a multiple select, an array of up to 50 distinct exact values replaces all choices. Use [] only when clearing the field is intended. To add a choice, read all current selections first and include those to keep. A disabled choice, duplicate value or missing item can block the operation. Inspect the result before retrying. An input or change handler can replace the field.
+
+```js
+const target = { role: 'listbox', name: 'Cities' };
+const steps = [
+  { action: 'select', target, value: ['oslo', 'rome'] },
+  { action: 'options', target, selectedOnly: true },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
 ## Discover commands and verify results
 
 Use `help` with `domain: "browser"` for the command list. If nextOffset is present, call help again with that offset and the same domain and view until nextOffset is absent. Request `view: "schema"` and `command: "browser_act"` for a specific schema. Pass only the arguments in the selected action. The following examples run inside run_code. Await each browser call individually.

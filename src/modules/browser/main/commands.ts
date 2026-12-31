@@ -254,6 +254,18 @@ const verify = z
   })
   .refine(validTiming, 'Verification timeout must exceed stableMs.')
   .optional();
+const selectValue = z.union([
+  z.string().max(1000),
+  z
+    .array(z.string().max(1000))
+    .max(50)
+    .refine((values) => new Set(values).size === values.length, 'Choose distinct option values.'),
+]);
+const optionQuery = {
+  offset,
+  limit: z.int().positive().max(50).default(25),
+  selectedOnly: z.boolean().default(false),
+};
 const interaction = z
   .discriminatedUnion('action', [
     z.strictObject({
@@ -290,7 +302,7 @@ const interaction = z
       ...guarded,
       verify,
       ...target,
-      value: z.string().max(1000),
+      value: selectValue,
     }),
     z.strictObject({
       action: z.literal('check'),
@@ -395,6 +407,7 @@ const programStep = z.discriminatedUnion('action', [
     ),
   z.strictObject({ when, action: z.literal('probe'), tests: z.array(pageTest).min(1).max(20) }),
   z.strictObject({ when, action: z.literal('selection'), target: programTarget }),
+  z.strictObject({ when, action: z.literal('options'), target: programTarget, ...optionQuery }),
   z.strictObject({
     when,
     action: z.literal('datasets'),
@@ -506,7 +519,7 @@ const programStep = z.discriminatedUnion('action', [
     verify,
     action: z.literal('select'),
     target: programTarget,
-    value: z.string().max(1000),
+    value: selectValue,
   }),
   z.strictObject({
     when,
@@ -1017,6 +1030,10 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         const ref = step.target ? await resolveTarget(tab, step.target, ctx, check) : undefined;
         check();
         result = await page(tab, { ...step, ref, documentOnly: true });
+      } else if (step.action === 'options') {
+        const ref = await resolveTarget(tab, step.target, ctx, check);
+        check();
+        result = await page(tab, { ...step, ref });
       } else if (step.action === 'selection') {
         const ref = await resolveTarget(tab, step.target, ctx, check);
         check();
@@ -1397,7 +1414,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps starting on the visible active tab. Use browser_guide with command browser_program and action for one step schema. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Use drag with target and to for two unique visible endpoints in the same viewport. Add verify to confirm the drop before continuing. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Add saveAs to read for short non-sensitive plain text. Fetch with browser_program_results for ten minutes. Use compareText with target, name and expect same, different or contains to guard later steps against saved text. Optional fromProgramId reads another program in this chat. Use frameRead or frameAct with a verified frameId and request matching browser_frame_read or browser_frame_act without tabId, revision or frameId. Reinspect after frame navigation. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use find with query and optional target for text matches. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
+      'Run up to 25 sequential steps starting on the visible active tab. Use browser_guide with command browser_program and action for one step schema. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name} or {selector} with optional within (region ref, {selector} or {role,name,exact?}) and waitMs up to 15000 for missing elements. Regions are resolved afresh for every step. Use options with target, selectedOnly and offset for native options. For select, value accepts one exact string or a replacement array for a multiple select. Use [] to clear. Use drag with target and to for two unique visible endpoints in the same viewport. Add verify to confirm the drop before continuing. Ambiguity stops immediately. Direct {ref} is strict. Use wait, read, inspect, form, scroll, rows and assert between interactions. Add saveAs to read for short non-sensitive plain text. Fetch with browser_program_results for ten minutes. Use compareText with target, name and expect same, different or contains to guard later steps against saved text. Optional fromProgramId reads another program in this chat. Use frameRead or frameAct with a verified frameId and request matching browser_frame_read or browser_frame_act without tabId, revision or frameId. Reinspect after frame navigation. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use find with query and optional target for text matches. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
       program,
       runProgram,
       120000,
@@ -1755,9 +1772,27 @@ export const browserDomain = {
         return { ...summary(tab), untrusted };
       },
     ),
+    browser_options: command(
+      'read',
+      'Read exact values, labels, disabled and selected states of one visible native select by ref or unique selector. Use selectedOnly to check the entire selection, including items beyond the form preview. Follow nextOffset. Values marked tooLong cannot be sent to select.',
+      z
+        .strictObject({ ...versioned, ...target, ...optionQuery })
+        .refine(
+          (input) => Boolean(input.ref) !== Boolean(input.selector),
+          'Choose one ref or selector.',
+        ),
+      async (input, ctx) => {
+        const tab = checkedTab(ctx, input);
+        const revision = tab.revision;
+        const untrusted = await page(tab, { ...input, action: 'options' });
+        if (tab.revision !== revision || ctx.owner.tabs.get(tab.id) !== tab)
+          throw new Error('Page changed. Inspect options again.');
+        return { tabId: tab.id, revision, untrusted };
+      },
+    ),
     browser_form: command(
       'read',
-      'Read visible fields, current values, required, invalid, checked and selected states. Optionally scope to one form or control. Sensitive values are omitted.',
+      'Read visible fields, current values, required, invalid, checked and selected states. Use browser_options for the full native option list or selectedOnly for all selections. Optionally scope to one form or control. Sensitive values are omitted.',
       z.strictObject({
         ...versioned,
         ...target,
@@ -2115,7 +2150,7 @@ export const browserDomain = {
     ),
     browser_act: command(
       'restrictedWrite',
-      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. Use verify {condition, stableMs?, timeout?, network?} with tabId and revision for a new in-page result. Network requires method and pathIncludes. A stable stopOn condition stops verification even without network evidence. Read outcome.label and tests. A preexisting condition prevents dispatch. If verified is false, inspect the original tab before proceeding. Observe optionally reads the page after verification. Use tabId and revision from inspection to prevent stale actions. Press can target a ref or selector and otherwise uses current focus. For replaceText pass tabId, revision, ref, expected (the full value from browser_selection), UTF-16 start and exclusive end, and nonempty text. Verify the resulting value. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
+      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. For select pass value as one exact string or an array of up to 50 distinct values for a multiple select. An array replaces the entire selection. Use [] to clear. Inspect browser_options first. Use verify {condition, stableMs?, timeout?, network?} with tabId and revision for a new in-page result. Network requires method and pathIncludes. A stable stopOn condition stops verification even without network evidence. Read outcome.label and tests. A preexisting condition prevents dispatch. If verified is false, inspect the original tab before proceeding. Observe optionally reads the page after verification. Use tabId and revision from inspection to prevent stale actions. Press can target a ref or selector and otherwise uses current focus. For replaceText pass tabId, revision, ref, expected (the full value from browser_selection), UTF-16 start and exclusive end, and nonempty text. Verify the resulting value. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
       interaction,
       async (input, ctx) => {
         const tab = ctx.tab(input.tabId);

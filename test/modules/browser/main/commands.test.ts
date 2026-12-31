@@ -194,6 +194,52 @@ it('exposes scoped drag endpoints with optional verification in browser programs
     tools.browser_guide.execute({ command: 'browser_program', action: 'drag' }, session),
   ).resolves.toMatchObject({ required: expect.arrayContaining(['action', 'target', 'to']) });
 });
+it('bounds exact option arrays consistently in programs and direct select requests', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  for (const value of [
+    'one',
+    [],
+    ['  exact ', 'one', ''],
+    Array.from({ length: 50 }, (_, i) => String(i)),
+  ]) {
+    expect(tools.browser_act.schema.safeParse({ action: 'select', ref: 'r', value }).success).toBe(
+      true,
+    );
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [
+          { action: 'select', target: { ref: 'r' }, value },
+          { action: 'options', target: { ref: 'r' }, selectedOnly: true },
+        ],
+      }).success,
+    ).toBe(true);
+  }
+  for (const value of [
+    ['same', 'same'],
+    ['x'.repeat(1001)],
+    Array.from({ length: 51 }, (_, i) => String(i)),
+    [false],
+  ]) {
+    expect(tools.browser_act.schema.safeParse({ action: 'select', ref: 'r', value }).success).toBe(
+      false,
+    );
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [{ action: 'select', target: { ref: 'r' }, value }],
+      }).success,
+    ).toBe(false);
+  }
+  expect(tools.browser_options.effect).toBe('read');
+  for (const input of [
+    {},
+    { ref: 'x', selector: 'select' },
+    { ref: 'x', limit: 51 },
+    { ref: 'x', offset: -1 },
+  ])
+    expect(tools.browser_options.schema.safeParse(input).success).toBe(false);
+});
 it('rejects ambiguous program proof requests before dispatch', () => {
   const scope = { tabId: crypto.randomUUID(), revision: 1 };
   const step = { action: 'click', target: { selector: 'button' } };

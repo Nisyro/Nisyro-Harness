@@ -24,6 +24,22 @@ async function run() {
   const runBrowser = (name: string, input: object = {}) =>
     executeDomainCommand(name, input, undefined, session);
   const site = createServer((request, response) => {
+    if (request.url === '/choices') {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(`<!doctype html><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
+      <select id="one" required><option value="" disabled selected>Choose</option><option value="x">X</option><option value="y">Y</option></select>
+      <select id="locked" multiple><option selected disabled value="locked">Locked</option><option value="free">Free</option></select>
+      <select id="reset"><option value="x">X</option><option value="y">Y</option></select>
+      <output>Idle</output><script>
+      const many=document.querySelector('#many');let inputs=0,changes=0;
+      for(let i=0;i<65;i++)many.add(new Option('City '+i,'city '+i));
+      many.add(new Option('Space','  padded   value '));
+      many.addEventListener('input',()=>inputs++);
+      many.addEventListener('change',()=>{changes++;document.querySelector('output').textContent='Events '+inputs+' '+changes+' '+(Array.from(many.selectedOptions,o=>o.value).join(',')||'empty')});
+      document.querySelector('#reset').onchange=e=>{e.target.value='x'};
+      </script>`);
+      return;
+    }
     if (request.url === '/board') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(`<!doctype html><style>body{margin:24px}section{display:flex;gap:80px;margin-bottom:32px}button{width:100px;height:60px;touch-action:none}#far{margin-top:1200px}</style>
@@ -230,6 +246,128 @@ async function run() {
         /UNVERIFIED_WRITE_RETRY/,
       );
       await runBrowser('browser_wait', { ...opened, selector: 'p', text: 'Press 2', timeout: 500 });
+      await runBrowser('browser_inspect', opened);
+      await runBrowser('browser_tab', { ...opened, action: 'close' });
+    }
+    {
+      const opened = z
+        .object({ tabId: z.uuid() })
+        .parse(await runBrowser('browser_open', { url: new URL('/choices', url).href }));
+      await browserModule.ipc!.call('placement', {
+        id: opened.tabId,
+        lease: randomUUID(),
+        bounds: { x: 0, y: 0, width: 720, height: 500 },
+      });
+      await runBrowser('browser_wait', { ...opened, selector: '#many' });
+      const binding = z
+        .object({ tabId: z.uuid(), revision: z.number() })
+        .parse(await runBrowser('browser_inspect', opened));
+      const pick = (selector: string, value: string | string[]) =>
+        runBrowser('browser_act', { ...binding, action: 'select', selector, value });
+      await assert.rejects(
+        pick('#many', 'dup'),
+        /ambiguous/i,
+        'Duplicate values were silently resolved',
+      );
+      await assert.rejects(pick('#many', ['b', 'c']), /disabled/i);
+      await assert.rejects(pick('#many', ['b', 'unknown']), /unavailable/i);
+      await assert.rejects(pick('#one', ['x', 'y']), /multiple/i);
+      await assert.rejects(pick('#locked', []), /disabled/i);
+      const options = (extra: object = {}) =>
+        runBrowser('browser_options', { ...binding, selector: '#many', ...extra });
+      const first = z
+        .object({
+          untrusted: z.object({
+            multiple: z.literal(true),
+            total: z.literal(71),
+            selectedCount: z.literal(1),
+            nextOffset: z.literal(5),
+            options: z.array(
+              z.object({ value: z.string(), selected: z.boolean(), disabled: z.boolean() }),
+            ),
+          }),
+        })
+        .parse(await options({ limit: 5 }));
+      assert.equal(first.untrusted.options[0]?.selected, true);
+      assert.equal(first.untrusted.options[2]?.disabled, true);
+      const results = await options({ offset: 69 });
+      z.object({
+        untrusted: z.object({
+          nextOffset: z.null(),
+          options: z.tuple([
+            z.object({ value: z.literal('city 64') }),
+            z.object({ value: z.literal('  padded   value ') }),
+          ]),
+        }),
+      }).parse(results);
+      const selected = ['city 64', 'b'];
+      const target = { role: 'listbox', name: 'Cities' };
+      const invalid = randomUUID();
+      const failed = await runBrowser('browser_program', {
+        ...binding,
+        programId: invalid,
+        steps: [{ action: 'select', target, value: ['b', 'dup'] }],
+      });
+      z.object({ ok: z.literal(false), resumeFrom: z.literal(0) }).parse(failed);
+      z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+        await runBrowser('browser_program_status', { programId: invalid }),
+      );
+      const progress = await runBrowser('browser_program', {
+        ...binding,
+        steps: [
+          {
+            action: 'select',
+            target,
+            value: selected,
+            verify: { condition: { selector: 'output', text: 'Events 1 1 b,city 64' } },
+          },
+          { action: 'options', target, selectedOnly: true },
+        ],
+      });
+      z.object({
+        complete: z.literal(true),
+        trace: z.tuple([
+          z.object({ untrusted: z.object({ verified: z.literal(true) }) }),
+          z.object({
+            untrusted: z.object({
+              selectedCount: z.literal(2),
+              options: z.tuple([
+                z.object({ value: z.literal('b') }),
+                z.object({ value: z.literal('city 64') }),
+              ]),
+            }),
+          }),
+        ]),
+      }).parse(progress);
+      z.object({
+        untrusted: z.object({
+          fields: z.tuple([
+            z.object({
+              multiple: z.literal(true),
+              selectedCount: z.literal(2),
+              optionCount: z.literal(71),
+              optionsTruncated: z.literal(true),
+            }),
+          ]),
+        }),
+      }).parse(await runBrowser('browser_form', { ...binding, selector: '#many' }));
+      await pick('#many', []);
+      await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Events 2 2 empty' });
+      await pick('#many', ['  padded   value ']);
+      z.object({
+        untrusted: z.object({
+          options: z.tuple([z.object({ value: z.literal('  padded   value ') })]),
+        }),
+      }).parse(await options({ selectedOnly: true }));
+      await assert.rejects(pick('#one', ''), /disabled/i);
+      await pick('#one', 'y');
+      z.object({
+        untrusted: z.object({ options: z.tuple([z.object({ value: z.literal('y') })]) }),
+      }).parse(
+        await runBrowser('browser_options', { ...binding, selector: '#one', selectedOnly: true }),
+      );
+      await assert.rejects(pick('#reset', 'y'), /selection changed/i);
+      await assert.rejects(pick('#one', 'x'), /UNVERIFIED_WRITE_RETRY/);
       await runBrowser('browser_inspect', opened);
       await runBrowser('browser_tab', { ...opened, action: 'close' });
     }

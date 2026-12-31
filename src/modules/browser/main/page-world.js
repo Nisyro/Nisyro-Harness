@@ -153,6 +153,21 @@ export default function pageAction(input, nonce, generation) {
     };
     return roles[el.localName] ?? el.localName;
   }
+  function optionInfo(option, preview = false) {
+    const tooLong = option.value.length > (preview ? 200 : 1000);
+    return {
+      index: option.index,
+      value: tooLong ? null : option.value,
+      tooLong: tooLong || undefined,
+      label: compact(option.label),
+      selected: option.selected,
+      disabled: option.matches(':disabled') || !!option.closest('[aria-disabled=true]'),
+      group:
+        option.parentElement?.localName === 'optgroup'
+          ? compact(option.parentElement.label)
+          : undefined,
+    };
+  }
   function describe(el) {
     const ids = el.getAttribute('aria-labelledby')?.split(/\s+/) ?? [];
     const labels =
@@ -192,16 +207,17 @@ export default function pageAction(input, nonce, generation) {
         rect.left > innerWidth ||
         rect.top > innerHeight ||
         undefined,
-      options:
-        el.localName === 'select'
-          ? Array.from(el.options)
-              .slice(0, 50)
-              .map((o) => ({
-                value: compact(o.value),
-                label: compact(o.label),
-                selected: o.selected,
-              }))
-          : undefined,
+      ...(el.localName === 'select' && !sensitive(el)
+        ? {
+            multiple: el.multiple,
+            optionCount: el.options.length,
+            selectedCount: el.selectedOptions.length,
+            optionsTruncated: el.options.length > 50,
+            options: Array.from({ length: Math.min(50, el.options.length) }, (_, i) =>
+              optionInfo(el.options[i], true),
+            ),
+          }
+        : {}),
     };
   }
   const controls =
@@ -488,6 +504,32 @@ export default function pageAction(input, nonce, generation) {
         ? findSemantic()
         : query(input.selector);
     return snapshot(matches, 'matches');
+  }
+  if (input.action === 'options') {
+    const field = target();
+    if (field.localName !== 'select' || !visible(field))
+      throw Error('Choose one visible native select.');
+    ensureOrdinaryField(field);
+    const source = input.selectedOnly ? field.selectedOptions : field.options;
+    const options = [];
+    let size = 0;
+    for (let i = input.offset; i < source.length && options.length < input.limit; i++) {
+      const item = optionInfo(source[i]);
+      size += JSON.stringify(item).length;
+      if (size > 18000) break;
+      options.push(item);
+    }
+    const end = input.offset + options.length;
+    return {
+      ref: reference(field),
+      multiple: field.multiple,
+      disabled: field.matches(':disabled,[aria-disabled=true]'),
+      selectedCount: field.selectedOptions.length,
+      optionCount: field.options.length,
+      total: source.length,
+      options,
+      nextOffset: end < source.length ? end : null,
+    };
   }
   if (input.action === 'form') {
     const scope = input.ref || input.selector ? target() : null;
@@ -2254,15 +2296,49 @@ export default function pageAction(input, nonce, generation) {
     else if (el.selectionEnd !== null) el.setSelectionRange(el.value.length, el.value.length);
     return { ref: reference(el) };
   }
-  if (input.action === 'select') {
+  if (input.action === 'prepareSelect' || input.action === 'select') {
     if (el.localName !== 'select') throw Error('Expected a select element');
-    const option = Array.from(el.options).find(
-      (o) => o.value === input.value && !o.matches(':disabled'),
-    );
-    if (!option) throw Error('Option unavailable');
-    el.value = option.value;
-    el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (el.closest('[aria-disabled=true],[aria-readonly=true]'))
+      throw Error('Select is disabled or read only.');
+    if (Array.isArray(input.value) && !el.multiple)
+      throw Error('Arrays require a multiple select.');
+    const values = Array.isArray(input.value) ? input.value : [input.value];
+    const wanted = new Set(values);
+    const found = new Map();
+    for (const option of el.options) {
+      const match = wanted.has(option.value);
+      if (match && found.has(option.value))
+        throw Error('Ambiguous option value. Inspect browser_options.');
+      if (
+        (match || (el.multiple && option.selected)) &&
+        (option.matches(':disabled') || option.closest('[aria-disabled=true]'))
+      )
+        throw Error('Cannot change a disabled option.');
+      if (match) found.set(option.value, option);
+    }
+    if (found.size !== wanted.size) throw Error('Option unavailable. Inspect browser_options.');
+    const selected = values.map((value) => found.get(value));
+    const options = selected.map(reference);
+    if (input.action === 'prepareSelect')
+      return { ref: reference(el), multiple: el.multiple, options };
+    if (el.multiple !== input.multiple || options.some((id, i) => id !== input.options[i]))
+      throw Error('Options changed before selection. Inspect the field again.');
+    const chosen = new Set(selected);
+    if (el.multiple) {
+      for (const option of el.options) option.selected = chosen.has(option);
+    } else el.selectedIndex = selected[0].index;
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (
+      !connected(el) ||
+      el.multiple !== input.multiple ||
+      el.selectedOptions.length !== selected.length ||
+      selected.some(
+        (option, i) =>
+          !option.selected || option.value !== values[i] || option.closest('select') !== el,
+      )
+    )
+      throw Error('Selection changed during input. Inspect the page before continuing.');
   }
   return { x, y };
 }
