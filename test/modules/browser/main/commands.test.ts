@@ -271,6 +271,38 @@ it('keeps option reads and selection writes bound to a frame ref across direct a
     expect(supported('frameAct', { action: 'select', ref: 'choice', value })).toBe(false);
   expect(supported('frameAct', { action: 'select', selector: 'select', value: 'one' })).toBe(false);
 });
+it('validates labeled choices across native and embedded selects', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  const frameId = 'b'.repeat(32);
+  const valid = (value: unknown, expected: boolean) => {
+    const action = { action: 'select', ref: 'field', value };
+    expect(tools.browser_act.schema.safeParse(action).success).toBe(expected);
+    expect(
+      tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...action }).success,
+    ).toBe(expected);
+    for (const step of [
+      { action: 'select', target: { ref: 'field' }, value },
+      { action: 'frameAct', frameId, request: action },
+    ])
+      expect(tools.browser_program.schema.safeParse({ ...binding, steps: [step] }).success).toBe(
+        expected,
+      );
+  };
+  valid({ label: 'Central', group: 'South', value: '  exact  ' }, true);
+  valid(['X', { label: 'Central', group: 'North' }, { group: 'South', label: 'Central' }], true);
+  for (const item of [
+    { label: ' ' },
+    { group: 'South' },
+    { label: 'Central', group: '' },
+    { label: 'Central', index: 2 },
+    { label: 'x'.repeat(201) },
+    [
+      { label: 'A', group: 'X' },
+      { group: 'X', label: 'A' },
+    ],
+  ])
+    valid(item, false);
+});
 it('rejects ambiguous program proof requests before dispatch', () => {
   const scope = { tabId: crypto.randomUUID(), revision: 1 };
   const step = { action: 'click', target: { selector: 'button' } };

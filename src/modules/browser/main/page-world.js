@@ -153,6 +153,14 @@ export default function pageAction(input, nonce, generation) {
     };
     return roles[el.localName] ?? el.localName;
   }
+  function optionText(text) {
+    return text.replace(/\s+/g, ' ').trim();
+  }
+  function optionGroup(option) {
+    return option.parentElement?.localName === 'optgroup'
+      ? optionText(option.parentElement.label)
+      : undefined;
+  }
   function optionInfo(option, preview = false) {
     const tooLong = option.value.length > (preview ? 200 : 1000);
     return {
@@ -160,6 +168,8 @@ export default function pageAction(input, nonce, generation) {
       value: tooLong ? null : option.value,
       tooLong: tooLong || undefined,
       label: compact(option.label),
+      labelTruncated: optionText(option.label).length > 200 || undefined,
+      groupTruncated: (optionGroup(option)?.length ?? 0) > 200 || undefined,
       selected: option.selected,
       disabled: option.matches(':disabled') || !!option.closest('[aria-disabled=true]'),
       group:
@@ -2305,21 +2315,48 @@ export default function pageAction(input, nonce, generation) {
     if (Array.isArray(input.value) && !el.multiple)
       throw Error('Arrays require a multiple select.');
     const values = Array.isArray(input.value) ? input.value : [input.value];
-    const wanted = new Set(values);
-    const found = new Map();
+    const byValue = new Map();
+    const byLabel = new Map();
+    const add = (map, key, index) => {
+      const entries = map.get(key) ?? [];
+      entries.push(index);
+      map.set(key, entries);
+    };
+    values.forEach((item, index) => {
+      if (typeof item === 'string') add(byValue, item, index);
+      else add(byLabel, optionText(item.label), index);
+    });
+    const selected = Array.from({ length: values.length }, () => null);
     for (const option of el.options) {
-      const match = wanted.has(option.value);
-      if (match && found.has(option.value))
-        throw Error('Ambiguous option value. Inspect browser_options.');
-      if (
-        (match || (el.multiple && option.selected)) &&
-        (option.matches(':disabled') || option.closest('[aria-disabled=true]'))
-      )
+      const disabled = option.matches(':disabled') || option.closest('[aria-disabled=true]');
+      if (el.multiple && option.selected && disabled)
         throw Error('Cannot change a disabled option.');
-      if (match) found.set(option.value, option);
+      const matches = byValue.get(option.value) ?? [];
+      const labels = byLabel.size ? (byLabel.get(optionText(option.label)) ?? []) : [];
+      for (const index of [...matches, ...labels]) {
+        const item = values[index];
+        if (typeof item !== 'string') {
+          if (item.value !== undefined && item.value !== option.value) continue;
+          if (item.group !== undefined && optionText(item.group) !== optionGroup(option)) continue;
+        }
+        if (selected[index])
+          throw Error(
+            'Ambiguous option. Inspect browser_options and specify a unique label, group or value.',
+          );
+        selected[index] = option;
+      }
     }
-    if (found.size !== wanted.size) throw Error('Option unavailable. Inspect browser_options.');
-    const selected = values.map((value) => found.get(value));
+    if (selected.some((item) => !item)) throw Error('Option unavailable. Inspect browser_options.');
+    if (new Set(selected).size !== selected.length)
+      throw Error('Choose distinct options. Two choices resolve to the same option.');
+    if (
+      selected.some(
+        (option) => option.matches(':disabled') || option.closest('[aria-disabled=true]'),
+      )
+    )
+      throw Error('Cannot change a disabled option.');
+    const signature = (option) => [option.value, optionText(option.label), optionGroup(option)];
+    const expected = selected.map((option) => JSON.stringify(signature(option)));
     const options = selected.map(reference);
     if (input.action === 'prepareSelect')
       return { ref: reference(el), multiple: el.multiple, options };
@@ -2337,7 +2374,9 @@ export default function pageAction(input, nonce, generation) {
       el.selectedOptions.length !== selected.length ||
       selected.some(
         (option, i) =>
-          !option.selected || option.value !== values[i] || option.closest('select') !== el,
+          !option.selected ||
+          JSON.stringify(signature(option)) !== expected[i] ||
+          option.closest('select') !== el,
       )
     )
       throw Error('Selection changed during input. Inspect the page before continuing.');

@@ -29,7 +29,7 @@ async function run() {
       response.end(`<!doctype html><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
       <select id="one" required><option value="" disabled selected>Choose</option><option value="x">X</option><option value="y">Y</option></select>
       <select id="locked" multiple><option selected disabled value="locked">Locked</option><option value="free">Free</option></select>
-      <select id="reset"><option value="x">X</option><option value="y">Y</option></select>
+      <select id="routes" multiple aria-label="Routes" size="4"><optgroup label="North"><option value="shared">Central</option><option value="north">Harbor</option></optgroup><optgroup label="South"><option value="shared">Central</option><option value="shared">Port</option><option value="disabled" disabled>Closed</option></optgroup></select><select id="reset"><option value="x">X</option><option value="y">Y</option></select>
       <output>Idle</output><script>
       const many=document.querySelector('#many');let inputs=0,changes=0;
       for(let i=0;i<65;i++)many.add(new Option('City '+i,'city '+i));
@@ -300,6 +300,69 @@ async function run() {
           ]),
         }),
       }).parse(results);
+      const routes = (value: unknown) =>
+        runBrowser('browser_act', { ...binding, action: 'select', selector: '#routes', value });
+      const selectedRoutes = async () =>
+        z
+          .object({
+            untrusted: z.object({
+              options: z.array(
+                z.object({
+                  index: z.number(),
+                  value: z.string(),
+                  label: z.string(),
+                  group: z.string(),
+                }),
+              ),
+            }),
+          })
+          .parse(
+            await runBrowser('browser_options', {
+              ...binding,
+              selector: '#routes',
+              selectedOnly: true,
+            }),
+          ).untrusted.options;
+      const south = { label: 'Central', group: 'South' };
+      await routes([south, { label: 'Port' }, 'north']);
+      const expectedRoutes = [
+        { index: 1, value: 'north', label: 'Harbor', group: 'North' },
+        { index: 2, value: 'shared', label: 'Central', group: 'South' },
+        { index: 3, value: 'shared', label: 'Port', group: 'South' },
+      ];
+      assert.deepEqual(await selectedRoutes(), expectedRoutes);
+      await assert.rejects(routes({ label: 'Central' }), /ambiguous/i);
+      await assert.rejects(
+        routes({ label: 'Central', group: 'South', value: 'north' }),
+        /unavailable/i,
+      );
+      await assert.rejects(routes([south, { label: 'Closed' }]), /disabled/i);
+      await assert.rejects(routes(['north', { label: 'Harbor' }]), /distinct/i);
+      await assert.rejects(routes('shared'), /ambiguous/i);
+      assert.deepEqual(await selectedRoutes(), expectedRoutes);
+      const routeTarget = { role: 'listbox', name: 'Routes' };
+      const routed = await runBrowser('browser_program', {
+        ...binding,
+        steps: [
+          {
+            action: 'select',
+            target: routeTarget,
+            value: { label: 'Central', value: 'shared', group: 'North' },
+          },
+          { action: 'options', target: routeTarget, selectedOnly: true },
+        ],
+      });
+      z.object({
+        complete: z.literal(true),
+        trace: z.tuple([
+          z.object({ status: z.literal('ok') }),
+          z.object({
+            untrusted: z.object({
+              options: z.tuple([z.object({ index: z.literal(0), group: z.literal('North') })]),
+            }),
+          }),
+        ]),
+      }).parse(routed);
       const selected = ['city 64', 'b'];
       const target = { role: 'listbox', name: 'Cities' };
       const invalid = randomUUID();
@@ -419,6 +482,44 @@ async function run() {
             .parse(await read({ frameId: id, action: 'form', selector: '#many' })).untrusted
             .fields[0].ref;
         const ref = await inspect(frameId);
+        const routeRef = z
+          .object({ untrusted: z.object({ fields: z.tuple([z.object({ ref: z.string() })]) }) })
+          .parse(await read({ action: 'form', selector: '#routes' })).untrusted.fields[0].ref;
+        await assert.rejects(
+          act({ action: 'select', ref: routeRef, value: { label: 'Central' } }),
+          /ambiguous/i,
+        );
+        const routeProgram = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            {
+              action: 'frameAct',
+              frameId,
+              request: {
+                action: 'select',
+                ref: routeRef,
+                value: [
+                  { label: 'Central', group: 'North' },
+                  { label: 'Central', group: 'South' },
+                ],
+              },
+            },
+            {
+              action: 'frameRead',
+              frameId,
+              request: { action: 'options', ref: routeRef, selectedOnly: true },
+            },
+          ],
+        });
+        z.object({ complete: z.literal(true) }).parse(routeProgram);
+        z.object({
+          untrusted: z.object({
+            options: z.tuple([
+              z.object({ index: z.literal(0) }),
+              z.object({ index: z.literal(2) }),
+            ]),
+          }),
+        }).parse(await read({ action: 'options', ref: routeRef, selectedOnly: true }));
         const pick = {
           action: 'select',
           ref,

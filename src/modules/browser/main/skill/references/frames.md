@@ -6,7 +6,7 @@ Use browser_frames first. When an embedded document is marked inaccessible, use 
 
 ## Read and change a native select in a frame
 
-Confirm the frame origin and ancestors. Use browser_frame_read with action form and a unique selector to obtain the control ref. Call options with that ref in the same frame. Follow nextOffset, and check all existing selections with selectedOnly before replacing a set. Use an exact value string for one choice or an array for a multiple select. An empty array clears the selection. Only use frame-local refs. Inspect again after any frame navigation.
+Confirm the frame origin and ancestors. Use browser_frame_read with action form and a unique selector to obtain the control ref. Call options with that ref in the same frame. Follow nextOffset, and check all existing selections with selectedOnly before replacing a set. Use an exact value string or {label, group?, value?} for one choice. For a multiple select supply an array of distinct choices. Read back the selected labels and group names to distinguish duplicate values. An empty array clears the selection. Only use frame-local refs. Inspect again after any frame navigation.
 
 ```js
 const steps = [

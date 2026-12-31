@@ -1,4 +1,4 @@
-import { preparedSelection } from './select-options';
+import { preparedSelection, type SelectValue } from './select-options';
 import { inspectionGeneration } from './pending-write';
 import { sendKey } from './typing';
 import { visualPoint, visualViewport, rememberCapture, mapCapture } from './visual-target';
@@ -242,7 +242,7 @@ type Interaction = Target & {
   text?: string;
   append?: boolean;
   to?: Target;
-  value?: string | string[];
+  value?: SelectValue;
 };
 async function locate(tab: VisibleTab, target: Target) {
   if (target.imagePoint) {
