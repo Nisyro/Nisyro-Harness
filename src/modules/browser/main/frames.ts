@@ -1,3 +1,4 @@
+import { preparedSelection, selectValue, optionQuery } from './select-options';
 import { inspectionGeneration } from './pending-write';
 import { findOptions, findScope, oneScope } from './find-text';
 import {
@@ -71,6 +72,7 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
     z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
     z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
     z.strictObject({ ...scope, action: z.literal('selection'), ref }),
+    z.strictObject({ ...scope, action: z.literal('options'), ref, ...optionQuery }),
     z.strictObject({
       ...scope,
       action: z.literal('wait'),
@@ -136,6 +138,7 @@ export const embeddedRead = z.discriminatedUnion('action', [
 function inputActions<T extends z.ZodRawShape>(scope: T) {
   return [
     z.strictObject({ ...scope, ref, action: z.literal('hover') }),
+    z.strictObject({ ...scope, ref, action: z.literal('select'), value: selectValue, verify }),
     z.strictObject({ ...scope, ref, action: z.literal('click'), verify }),
     z.strictObject({
       ...scope,
@@ -436,6 +439,7 @@ export async function visitFrame(
       );
       return outcome;
     };
+    if (input.action === 'options') return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'find') return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'probe')
       return { ...info, untrusted: { tests: await probe(input.tests) } };
@@ -532,7 +536,7 @@ export async function visitFrame(
     };
     await preflight();
     const response = await perform(input);
-    if (options.requireSameDocument || proof) await verifyDocument();
+    if (options.requireSameDocument || proof || input.action === 'select') await verifyDocument();
     if (!proof) return response;
     const outcome = await wait({ outcomes, timeout: proof.timeout, stableMs: proof.stableMs });
     if (outcome.status !== 'matched' || outcome.label !== 'success')
@@ -571,7 +575,19 @@ export async function visitFrame(
         throw new Error('Target moved before act. Inspect again.');
       const before = await bounds(point);
       if (!before.exposed) throw new Error('The target is obscured by the containing page.');
-      if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
+      if (act.action === 'select') {
+        const target = { documentOnly: true, ref: act.ref, value: act.value, guardPoint: point };
+        const prepared = preparedSelection.parse(
+          await readDocument({ ...target, action: 'prepareSelect' }),
+        );
+        await preflight();
+        const after = await bounds(point);
+        if (!after.exposed || after.x !== before.x || after.y !== before.y)
+          throw new Error('Frame position or visibility changed before selection. Inspect again.');
+        check();
+        dispatched?.();
+        await evaluate({ ...target, ...prepared, action: 'select' });
+      } else if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
         await verifyDocument();
         const target = { ref: act.ref, documentOnly: true, guardPoint: point };
         const request =

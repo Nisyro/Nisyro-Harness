@@ -2,7 +2,28 @@
 
 ## Cross-origin embedded pages
 
-Use browser_frames first. When an embedded document is marked inaccessible, use browser_frame_read with action list, tabId and revision for the visible active tab. Check the returned ancestors, origin and title against the user's intended destination. With the returned frameId, call browser_frame_read with inspect, form or text. The controls, positions and refs are scoped to that frame. Use browser_frame_act with the same tabId, revision, frameId and an inspected ref for click, hover, fill, press or replaceText. For targeted keys send the exact ref, key and optional shift. For partial edits use browser_frame_read with action selection and a ref from that exact frame. Use the entire untrusted.value as expected, UTF-16 start and exclusive end, and nonempty text in browser_frame_act. Read the selection again to confirm the change. For rich editors check the surrounding formatting. Input requires a focused, exposed chain of frames. A nested document needs its own frameId and refs. If an operation is interrupted, inspect the original tab, list the frames again and verify the field before further input. For ordinary buttons, checkboxes and radio buttons, click uses the control's built-in activation after checking the target. Sites requiring a trusted pointer event may ignore this activation. Check the result and ask the user to take over if needed. For asynchronous changes use browser_frame_read with action wait, a selector, optional text or state and a timeout in milliseconds, then read the changed region. If it times out, verify before retrying. A frame navigation invalidates its handle even if the surrounding page did not change. List again and inspect the destination. Never send passwords, verification codes or payment details. HTTP(S) frame chains up to eight levels are supported. Every ancestor must expose the target. If truncated is true, the list is incomplete. After any ancestor reloads, refresh the list before acting. Two-dimensional translation, scaling, rotation and skew are supported. Leave hidden, perspective, three-dimensional or ambiguous frames to the user.
+Use browser_frames first. When an embedded document is marked inaccessible, use browser_frame_read with action list, tabId and revision for the visible active tab. Check the returned ancestors, origin and title against the user's intended destination. With the returned frameId, call browser_frame_read with inspect, form or text. The controls, positions and refs are scoped to that frame. Use browser_frame_act with the same tabId, revision, frameId and an inspected ref for click, hover, fill, select, press or replaceText. For targeted keys send the exact ref, key and optional shift. For partial edits use browser_frame_read with action selection and a ref from that exact frame. Use the entire untrusted.value as expected, UTF-16 start and exclusive end, and nonempty text in browser_frame_act. Read the selection again to confirm the change. For rich editors check the surrounding formatting. Input requires a focused, exposed chain of frames. A nested document needs its own frameId and refs. If an operation is interrupted, inspect the original tab, list the frames again and verify the field before further input. For ordinary buttons, checkboxes and radio buttons, click uses the control's built-in activation after checking the target. Sites requiring a trusted pointer event may ignore this activation. Check the result and ask the user to take over if needed. For asynchronous changes use browser_frame_read with action wait, a selector, optional text or state and a timeout in milliseconds, then read the changed region. If it times out, verify before retrying. A frame navigation invalidates its handle even if the surrounding page did not change. List again and inspect the destination. Never send passwords, verification codes or payment details. HTTP(S) frame chains up to eight levels are supported. Every ancestor must expose the target. If truncated is true, the list is incomplete. After any ancestor reloads, refresh the list before acting. Two-dimensional translation, scaling, rotation and skew are supported. Leave hidden, perspective, three-dimensional or ambiguous frames to the user.
+
+## Read and change a native select in a frame
+
+Confirm the frame origin and ancestors. Use browser_frame_read with action form and a unique selector to obtain the control ref. Call options with that ref in the same frame. Follow nextOffset, and check all existing selections with selectedOnly before replacing a set. Use an exact value string for one choice or an array for a multiple select. An empty array clears the selection. Only use frame-local refs. Inspect again after any frame navigation.
+
+```js
+const steps = [
+  {
+    action: 'frameAct',
+    frameId,
+    request: {
+      action: 'select',
+      ref,
+      value: ['oslo', 'rome'],
+      verify: { condition: { selector: 'output', text: '2 cities' } },
+    },
+  },
+  { action: 'frameRead', frameId, request: { action: 'options', ref, selectedOnly: true } },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
 
 ## Work inside an embedded page in a program
 
@@ -23,7 +44,7 @@ List embedded pages with browser_frame_read first. Verify the origin and ancesto
 ]
 ```
 
-For a result inside the same frame use verify on click, press, fill or replaceText in browser_frame_act or inside the frameAct request. Supply condition and optional stopOn, timeout and stableMs as for browser_act. Use only page conditions here. A matching request elsewhere in a tab cannot establish the result of a frame operation. If the frame disappears after input, check browser_tabs and inspect the original tab and the new frame list. Do not submit again.
+For a result inside the same frame use verify on click, press, fill, select or replaceText in browser_frame_act or inside the frameAct request. Supply condition and optional stopOn, timeout and stableMs as for browser_act. Use only page conditions here. A matching request elsewhere in a tab cannot establish the result of a frame operation. If the frame disappears after input, check browser_tabs and inspect the original tab and the new frame list. Do not submit again.
 
 Use browser_frame_read with action probe and tests for immediate checks or outcome with labeled outcomes for a stable decision in this frame. In a frameRead program request add expect to outcome. Only the expected result lets the plan continue. For example, after inspecting the correct frame and its Update button, a frameAct request can be
 

@@ -1,3 +1,4 @@
+import { preparedSelection } from './select-options';
 import { inspectionGeneration } from './pending-write';
 import { sendKey } from './typing';
 import { visualPoint, visualViewport, rememberCapture, mapCapture } from './visual-target';
@@ -346,16 +347,14 @@ export async function interact(
       return;
     }
     if (input.action === 'select') {
-      const prepared = z
-        .object({ ref: z.string(), multiple: z.boolean(), options: z.array(z.string()).max(50) })
-        .parse(
-          await page(tab, {
-            action: 'prepareSelect',
-            selector: input.selector,
-            ref: input.ref,
-            value: input.value,
-          }),
-        );
+      const prepared = preparedSelection.parse(
+        await page(tab, {
+          action: 'prepareSelect',
+          selector: input.selector,
+          ref: input.ref,
+          value: input.value,
+        }),
+      );
       check();
       if (tab.revision !== revision) throw new Error('The page changed. Inspect the select again.');
       dispatched?.();

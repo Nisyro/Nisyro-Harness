@@ -240,6 +240,37 @@ it('bounds exact option arrays consistently in programs and direct select reques
   ])
     expect(tools.browser_options.schema.safeParse(input).success).toBe(false);
 });
+it('keeps option reads and selection writes bound to a frame ref across direct and program calls', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 2 };
+  const frameId = 'a'.repeat(32);
+  const direct = { ...binding, frameId };
+  const supported = (action: 'frameRead' | 'frameAct', request: object) => {
+    const tool = action === 'frameRead' ? tools.browser_frame_read : tools.browser_frame_act;
+    const valid = tool.schema.safeParse({ ...direct, ...request }).success;
+    expect(
+      tools.browser_program.schema.safeParse({ ...binding, steps: [{ action, frameId, request }] })
+        .success,
+    ).toBe(valid);
+    return valid;
+  };
+  expect(
+    supported('frameRead', { action: 'options', ref: 'choice', selectedOnly: true, offset: 1 }),
+  ).toBe(true);
+  expect(supported('frameRead', { action: 'options', selector: 'select' })).toBe(false);
+  expect(supported('frameRead', { action: 'options', ref: 'choice', limit: 51 })).toBe(false);
+  for (const value of [[], ['one', 'two'], 'one'])
+    expect(
+      supported('frameAct', {
+        action: 'select',
+        ref: 'choice',
+        value,
+        verify: { condition: { selector: 'output', text: 'saved' } },
+      }),
+    ).toBe(true);
+  for (const value of [['one', 'one'], Array.from({ length: 51 }, (_, i) => String(i)), [null]])
+    expect(supported('frameAct', { action: 'select', ref: 'choice', value })).toBe(false);
+  expect(supported('frameAct', { action: 'select', selector: 'select', value: 'one' })).toBe(false);
+});
 it('rejects ambiguous program proof requests before dispatch', () => {
   const scope = { tabId: crypto.randomUUID(), revision: 1 };
   const step = { action: 'click', target: { selector: 'button' } };

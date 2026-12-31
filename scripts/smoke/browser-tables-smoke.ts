@@ -24,7 +24,7 @@ async function run() {
   const runBrowser = (name: string, input: object = {}) =>
     executeDomainCommand(name, input, undefined, session);
   const site = createServer((request, response) => {
-    if (request.url === '/choices') {
+    if (request.url === '/choices' || request.url === '/choices?again') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(`<!doctype html><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
       <select id="one" required><option value="" disabled selected>Choose</option><option value="x">X</option><option value="y">Y</option></select>
@@ -370,6 +370,134 @@ async function run() {
       await assert.rejects(pick('#one', 'x'), /UNVERIFIED_WRITE_RETRY/);
       await runBrowser('browser_inspect', opened);
       await runBrowser('browser_tab', { ...opened, action: 'close' });
+    }
+    {
+      const fixture = createServer((_request, response) => {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(
+          `<!doctype html><button id="cover" onclick="document.querySelector('aside').hidden=false">Cover</button><button id="reload" onclick="document.querySelector('iframe').src+='?again'">Reload</button><output>Events 1 1 b,city 64</output><br><iframe title="Choices" width="640" height="350" src="${url}/choices"></iframe><aside hidden style="position:fixed;inset:40px 0 0;background:white"></aside>`,
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        fixture.on('error', reject);
+        fixture.listen(0, '127.0.0.1', resolve);
+      });
+      try {
+        const port = fixture.address();
+        assert.ok(port && typeof port !== 'string');
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(
+            await runBrowser('browser_open', { url: 'http://127.0.0.1:' + port.port + '/host' }),
+          );
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: 'iframe' });
+        const binding = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', opened));
+        const list = async () =>
+          z
+            .object({
+              untrusted: z.object({
+                frames: z.tuple([z.object({ frameId: z.string(), origin: z.literal(url) })]),
+              }),
+            })
+            .parse(await runBrowser('browser_frame_read', { ...binding, action: 'list' })).untrusted
+            .frames[0];
+        const { frameId } = await list();
+        const read = (request: object) =>
+          runBrowser('browser_frame_read', { ...binding, frameId, ...request });
+        const act = (request: object) =>
+          runBrowser('browser_frame_act', { ...binding, frameId, ...request });
+        const inspect = async (id: string) =>
+          z
+            .object({ untrusted: z.object({ fields: z.tuple([z.object({ ref: z.string() })]) }) })
+            .parse(await read({ frameId: id, action: 'form', selector: '#many' })).untrusted
+            .fields[0].ref;
+        const ref = await inspect(frameId);
+        const pick = {
+          action: 'select',
+          ref,
+          value: ['city 64', 'b'],
+          verify: {
+            condition: { selector: 'output', text: 'Events 1 1 b,city 64' },
+            timeout: 2000,
+          },
+        };
+        const choices = { action: 'options', ref, selectedOnly: true };
+        z.object({
+          untrusted: z.object({
+            total: z.literal(71),
+            options: z.tuple([
+              z.object({ value: z.literal('city 64') }),
+              z.object({ value: z.literal('  padded   value ') }),
+            ]),
+          }),
+        }).parse(await read({ action: 'options', ref, offset: 69 }));
+        await assert.rejects(act({ ...pick, value: ['b', 'c'] }), /disabled/i);
+        await assert.rejects(act({ ...pick, value: 'dup' }), /ambiguous/i);
+        z.object({ verified: z.literal(true), dispatched: z.literal(true) }).parse(await act(pick));
+        z.object({
+          untrusted: z.object({
+            selectedCount: z.literal(2),
+            options: z.tuple([
+              z.object({ value: z.literal('b') }),
+              z.object({ value: z.literal('city 64') }),
+            ]),
+          }),
+        }).parse(await read(choices));
+        const programId = randomUUID();
+        const result = await runBrowser('browser_program', {
+          ...binding,
+          programId,
+          steps: [
+            {
+              action: 'frameAct',
+              frameId,
+              request: {
+                action: 'select',
+                ref,
+                value: [],
+                verify: { condition: { selector: 'output', text: 'Events 2 2 empty' } },
+              },
+            },
+            { action: 'frameRead', frameId, request: choices },
+          ],
+        });
+        z.object({
+          complete: z.literal(true),
+          trace: z.tuple([
+            z.object({ status: z.literal('ok') }),
+            z.object({ status: z.literal('ok') }),
+          ]),
+        }).parse(result);
+        z.object({
+          untrusted: z.object({ options: z.tuple([]), selectedCount: z.literal(0) }),
+        }).parse(await read(choices));
+        z.object({ writes: z.tuple([z.object({ verified: z.literal(true) })]) }).parse(
+          await runBrowser('browser_program_status', { programId }),
+        );
+        await runBrowser('browser_act', { ...binding, selector: '#reload', action: 'click' });
+        await assert.rejects(read(choices), /Frame changed/i);
+        await assert.rejects(act(pick), /Frame changed/i);
+        const replacement = (await list()).frameId;
+        assert.notEqual(replacement, frameId);
+        await assert.rejects(read({ ...choices, frameId: replacement }), /stale/i);
+        const fresh = await inspect(replacement);
+        await runBrowser('browser_act', { ...binding, selector: '#cover', action: 'click' });
+        await assert.rejects(read({ ...choices, frameId: replacement, ref: fresh }), /obscured/i);
+        await assert.rejects(
+          act({ action: 'select', frameId: replacement, ref: fresh, value: 'b' }),
+          /obscured/i,
+        );
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
+      } finally {
+        fixture.close();
+      }
     }
     const listPage = z
       .object({ tabId: z.uuid() })

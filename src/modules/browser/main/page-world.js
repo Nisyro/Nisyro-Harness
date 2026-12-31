@@ -2297,6 +2297,8 @@ export default function pageAction(input, nonce, generation) {
     return { ref: reference(el) };
   }
   if (input.action === 'prepareSelect' || input.action === 'select') {
+    if (input.guardPoint && (x !== input.guardPoint.x || y !== input.guardPoint.y))
+      throw Error('Select moved before input. Inspect the frame again.');
     if (el.localName !== 'select') throw Error('Expected a select element');
     if (el.closest('[aria-disabled=true],[aria-readonly=true]'))
       throw Error('Select is disabled or read only.');
