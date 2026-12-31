@@ -1096,17 +1096,21 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
                     to: { ref: await resolveTarget(tab, step.to, ctx, check) },
                   }
                 : { ...step, ref };
-            await interact(
+            const interaction = await interact(
               tab,
               gesture,
               check,
-              step.action === 'click' || step.action === 'doubleClick' || step.action === 'drag'
+              step.action === 'click' ||
+                step.action === 'doubleClick' ||
+                step.action === 'drag' ||
+                step.action === 'check'
                 ? verification?.preflight
                 : undefined,
               dispatch,
             );
+            if (interaction) result = interaction;
             if (verification) {
-              result = await verification.confirm();
+              result = { ...interaction, ...(await verification.confirm()) };
               verified = true;
             }
             if (goal && url) {
@@ -1422,7 +1426,7 @@ export const browserDomain = {
     ),
     browser_frame_act: command(
       'restrictedWrite',
-      'Click, hover, fill, press a key or replaceText in an inspected control inside a visible cross-origin web frame. Supply tabId, revision, frameId and ref from browser_frame_read. Verify the origin before entering text. Use select with an exact string value, {label,group?,value?} or a complete array of choices for a native multiple select. Read options first. Use selection in browser_frame_read for expected, start and exclusive end in UTF-16 units. Press requires a ref and key. Except for hover, use verify {condition, stopOn?, stableMs?, timeout?} for a new result inside this frame. On uncertainWrite inspect the tab and frame before any further input. Never enter sensitive data.',
+      'Click, hover, fill, press a key or replaceText in an inspected control inside a visible cross-origin web frame. Supply tabId, revision, frameId and ref from browser_frame_read. Verify the origin before entering text. Use check with checked:true or false to set and read back a checkbox, radio or switch. A matching state returns dispatched:false. Use select with an exact string value, {label,group?,value?} or a complete array of choices for a native multiple select. Read options first. Use selection in browser_frame_read for expected, start and exclusive end in UTF-16 units. Press requires a ref and key. Except for hover, use verify {condition, stopOn?, stableMs?, timeout?} for a new result inside this frame. On uncertainWrite inspect the tab and frame before any further input. Never enter sensitive data.',
       frameAct,
       async (input, ctx) => {
         const tab = checkedTab(ctx, input);
@@ -1818,14 +1822,19 @@ export const browserDomain = {
       'read',
       'Read rendered text, optionally within a ref or a unique CSS selector. Continue with nextOffset.',
       z.strictObject({
-        ...current,
+        ...versioned,
         ...target,
         offset,
         limit: z.int().positive().max(20000).default(8000),
       }),
-      async (input, ctx) => ({
-        untrusted: await page(ctx.tab(input.tabId), { ...input, action: 'text' }),
-      }),
+      async (input, ctx) => {
+        const tab = checkedTab(ctx, input);
+        const revision = tab.revision;
+        const untrusted = await page(tab, { ...input, action: 'text' });
+        if (tab.revision !== revision || ctx.owner.tabs.get(tab.id) !== tab)
+          throw new Error('Page changed. Inspect before reading text again.');
+        return { ...summary(tab), untrusted };
+      },
     ),
     browser_paginate: command(
       'restrictedWrite',
@@ -2139,7 +2148,7 @@ export const browserDomain = {
     ),
     browser_act: command(
       'restrictedWrite',
-      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired state. For select pass value as an exact value string or {label,group?,value?}. Labels and option group names match exactly after whitespace normalization. Use an array of up to 50 distinct choices for a multiple select. An array replaces the entire selection. Use [] to clear. Inspect browser_options first. Use verify {condition, stableMs?, timeout?, network?} with tabId and revision for a new in-page result. Network requires method and pathIncludes. A stable stopOn condition stops verification even without network evidence. Read outcome.label and tests. A preexisting condition prevents dispatch. If verified is false, inspect the original tab before proceeding. Observe optionally reads the page after verification. Use tabId and revision from inspection to prevent stale actions. Press can target a ref or selector and otherwise uses current focus. For replaceText pass tabId, revision, ref, expected (the full value from browser_selection), UTF-16 start and exclusive end, and nonempty text. Verify the resulting value. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
+      'Interact with the active tab using an inspected ref, unique CSS selector, viewport CSS point x,y or imagePoint {captureId,unit,x,y} from a viewport or cropped screenshot. Use unit pixel or fraction. For visual drag use imagePoint and to.imagePoint from the same capture. Fill and paste replace text unless append. Check sets a desired boolean checked state and reads it back. An already matching control returns dispatched:false without a click. Mixed states and clearing a selected radio are rejected. For select pass value as an exact value string or {label,group?,value?}. Labels and option group names match exactly after whitespace normalization. Use an array of up to 50 distinct choices for a multiple select. An array replaces the entire selection. Use [] to clear. Inspect browser_options first. Use verify {condition, stableMs?, timeout?, network?} with tabId and revision for a new in-page result. Network requires method and pathIncludes. A stable stopOn condition stops verification even without network evidence. Read outcome.label and tests. A preexisting condition prevents dispatch. If verified is false, inspect the original tab before proceeding. Observe optionally reads the page after verification. Use tabId and revision from inspection to prevent stale actions. Press can target a ref or selector and otherwise uses current focus. For replaceText pass tabId, revision, ref, expected (the full value from browser_selection), UTF-16 start and exclusive end, and nonempty text. Verify the resulting value. If uncertainWrite is returned, use browser_inspect on this tab and verify the outcome before sending further input.',
       interaction,
       async (input, ctx) => {
         const tab = ctx.tab(input.tabId);
@@ -2168,11 +2177,14 @@ export const browserDomain = {
         try {
           const verification = inputVerification(tab, input.verify, ctx, check);
           await verification?.preflight();
-          await interact(
+          const interaction = await interact(
             tab,
             input,
             check,
-            input.action === 'click' || input.action === 'doubleClick' || input.action === 'drag'
+            input.action === 'click' ||
+              input.action === 'doubleClick' ||
+              input.action === 'drag' ||
+              input.action === 'check'
               ? verification?.preflight
               : undefined,
             () => {
@@ -2207,7 +2219,14 @@ export const browserDomain = {
           if (!result.observation || result.observation.ok) write.complete();
           const uncertainWrite = unverifiedWrite(tab);
           finish(uncertainWrite ? 'verify' : 'ok');
-          return { ...active(ctx.owner), dispatched: true, ...evidence, ...result, uncertainWrite };
+          return {
+            ...active(ctx.owner),
+            dispatched: true,
+            ...interaction,
+            ...evidence,
+            ...result,
+            uncertainWrite,
+          };
         } catch (error) {
           finish(unverifiedWrite(tab) ? 'verify' : 'failed');
           throw error;

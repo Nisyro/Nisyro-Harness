@@ -178,6 +178,11 @@ export default function pageAction(input, nonce, generation) {
           : undefined,
     };
   }
+  function checkedState(el) {
+    if (el.matches('input[type=checkbox],input[type=radio]'))
+      return el.type === 'checkbox' && el.indeterminate ? 'mixed' : el.checked;
+    return el.getAttribute('aria-checked') ?? undefined;
+  }
   function describe(el) {
     const ids = el.getAttribute('aria-labelledby')?.split(/\s+/) ?? [];
     const labels =
@@ -203,9 +208,7 @@ export default function pageAction(input, nonce, generation) {
       invalid: el.matches(':invalid,[aria-invalid=true]') || undefined,
       sensitive: sensitive(el) || undefined,
       disabled: el.matches(':disabled,[aria-disabled=true]') || undefined,
-      checked: el.matches('[type=radio],[type=checkbox]')
-        ? el.checked
-        : (el.getAttribute('aria-checked') ?? undefined),
+      checked: checkedState(el),
       expanded: el.getAttribute('aria-expanded') ?? undefined,
       selected: el.getAttribute('aria-selected') ?? undefined,
       href: el.localName === 'a' && /^https?:/.test(el.href) ? el.href.slice(0, 1024) : undefined,
@@ -544,7 +547,7 @@ export default function pageAction(input, nonce, generation) {
   if (input.action === 'form') {
     const scope = input.ref || input.selector ? target() : null;
     const fields =
-      'input:not([type=hidden]),textarea,select,[role=checkbox],[role=radio],[contenteditable=true]';
+      'input:not([type=hidden]),textarea,select,[role=checkbox],[role=radio],[role=switch],[contenteditable=true]';
     const matches = scope
       ? scope.matches(fields)
         ? [scope]
@@ -745,17 +748,15 @@ export default function pageAction(input, nonce, generation) {
       if (!element || !visible(element)) continue;
       if (test.text && !rendered(element).includes(test.text)) continue;
       if (test.state === 'enabled' && element.matches(':disabled,[aria-disabled=true]')) continue;
-      if (test.state === 'checked' && !element.matches(':checked,[aria-checked=true]')) continue;
-      if (test.state === 'focused' && element.getRootNode().activeElement !== element) continue;
-      if (test.state === 'disabled' && !element.matches(':disabled,[aria-disabled=true]')) continue;
       if (
-        test.state === 'unchecked' &&
-        (!element.matches('input[type=checkbox],input[type=radio],[aria-checked]') ||
-          !element.matches(
-            'input:enabled:not(:checked),input:disabled:not(:checked),[aria-checked=false]',
-          ))
+        test.state === 'checked' &&
+        !element.matches('option:checked') &&
+        String(checkedState(element)) !== 'true'
       )
         continue;
+      if (test.state === 'focused' && element.getRootNode().activeElement !== element) continue;
+      if (test.state === 'disabled' && !element.matches(':disabled,[aria-disabled=true]')) continue;
+      if (test.state === 'unchecked' && String(checkedState(element)) !== 'false') continue;
       if (test.state === 'expanded' && !element.matches('details[open],[aria-expanded=true]'))
         continue;
       if (
@@ -2275,12 +2276,17 @@ export default function pageAction(input, nonce, generation) {
       )
     )
       throw Error('Expected a checkbox, switch or radio.');
-    const checked = describe(el).checked;
-    if (checked === undefined) throw Error('Control has no checked state.');
-    if ((checked === true || checked === 'true') === input.checked && checked !== 'mixed')
-      return { x, y, skip: true };
-    if (!input.checked && el.matches('input[type=radio],[role=radio]'))
+    const state = checkedState(el);
+    if (state === 'mixed')
+      throw Error('Mixed checked state. Inspect the control before proceeding.');
+    if (![true, false, 'true', 'false'].includes(state))
+      throw Error('Control has no boolean checked state.');
+    const checked = String(state) === 'true';
+    if (checked !== input.checked && !input.checked && el.matches('input[type=radio],[role=radio]'))
       throw Error('Select a different radio instead.');
+    if (el.closest('[inert],[aria-disabled=true],[aria-readonly=true]'))
+      throw Error('Control is disabled or read only.');
+    return { x, y, ref: reference(el), checked };
   }
   if (input.action === 'focus') {
     if (

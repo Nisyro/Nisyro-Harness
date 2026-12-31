@@ -258,6 +258,13 @@ it('keeps option reads and selection writes bound to a frame ref across direct a
   ).toBe(true);
   expect(supported('frameRead', { action: 'options', selector: 'select' })).toBe(false);
   expect(supported('frameRead', { action: 'options', ref: 'choice', limit: 51 })).toBe(false);
+  for (const checked of [true, false])
+    expect(supported('frameAct', { action: 'check', ref: 'switch', checked })).toBe(true);
+  for (const checked of [null, 1, 'false', undefined])
+    expect(supported('frameAct', { action: 'check', ref: 'switch', checked })).toBe(false);
+  expect(supported('frameAct', { action: 'check', selector: '#control', checked: true })).toBe(
+    false,
+  );
   for (const value of [[], ['one', 'two'], 'one'])
     expect(
       supported('frameAct', {

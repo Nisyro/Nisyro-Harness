@@ -44,7 +44,7 @@ List embedded pages with browser_frame_read first. Verify the origin and ancesto
 ]
 ```
 
-For a result inside the same frame use verify on click, press, fill, select or replaceText in browser_frame_act or inside the frameAct request. Supply condition and optional stopOn, timeout and stableMs as for browser_act. Use only page conditions here. A matching request elsewhere in a tab cannot establish the result of a frame operation. If the frame disappears after input, check browser_tabs and inspect the original tab and the new frame list. Do not submit again.
+For a result inside the same frame use verify on click, press, check, fill, select or replaceText in browser_frame_act or inside the frameAct request. Supply condition and optional stopOn, timeout and stableMs as for browser_act. Use only page conditions here. A matching request elsewhere in a tab cannot establish the result of a frame operation. If the frame disappears after input, check browser_tabs and inspect the original tab and the new frame list. Do not submit again.
 
 Use browser_frame_read with action probe and tests for immediate checks or outcome with labeled outcomes for a stable decision in this frame. In a frameRead program request add expect to outcome. Only the expected result lets the plan continue. For example, after inspecting the correct frame and its Update button, a frameAct request can be
 

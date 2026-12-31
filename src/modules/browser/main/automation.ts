@@ -1,3 +1,4 @@
+import { checkControl } from './check-control';
 import { preparedSelection, type SelectValue } from './select-options';
 import { inspectionGeneration } from './pending-write';
 import { sendKey } from './typing';
@@ -385,12 +386,6 @@ export async function interact(
     const drag =
       input.action === 'drag' && input.to ? await dragEndpoints(tab, input, input.to) : undefined;
     if (input.action === 'drag' && !drag) throw new Error('Supply a drag destination.');
-    const start =
-      drag?.start ??
-      (input.action === 'check'
-        ? point.extend({ skip: z.boolean().optional() }).parse(await page(tab, input))
-        : await locate(tab, input));
-    if ('skip' in start && start.skip) return;
     const mouse = (type: string, position: z.output<typeof point>, count = 0, held = false) =>
       send('dispatchMouseEvent', {
         type,
@@ -400,6 +395,24 @@ export async function interact(
         clickCount: count,
         buttons: held || type === 'mousePressed' ? 1 : 0,
       });
+    if (input.action === 'check')
+      return await checkControl(input, {
+        read: async (request) => {
+          check();
+          if (tab.revision !== revision) throw new Error('Page changed. Inspect again.');
+          return page(tab, request);
+        },
+        settle: async () => {
+          await waitForPaint(tab.contents);
+        },
+        move: (point) => mouse('mouseMoved', point),
+        press: async (point) => {
+          await mouse('mousePressed', point, 1);
+          await mouse('mouseReleased', point, 1);
+        },
+        preflight: beforePress,
+      });
+    const start = drag?.start ?? (await locate(tab, input));
     await mouse('mouseMoved', start);
     if (input.action === 'hover') return;
     const end = drag?.end ?? start;

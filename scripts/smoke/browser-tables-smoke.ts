@@ -26,7 +26,7 @@ async function run() {
   const site = createServer((request, response) => {
     if (request.url === '/choices' || request.url === '/choices?again') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
-      response.end(`<!doctype html><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
+      response.end(`<!doctype html><div><input type="checkbox" aria-label="Notify" id="notify" onchange="this.nextElementSibling.textContent+='!'"/><span>Changes</span><input id="hoverToggle" type="checkbox" onmouseenter="this.checked=true" onclick="this.previousElementSibling.textContent='Unexpected'"/><input type="radio" checked id="radio"/><input id="partial" type="checkbox"/><button type="button" id="switcher" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')==='true'?'false':'true')">Display</button><input id="revert" type="checkbox" onclick="event.preventDefault()"/></div><script>document.getElementById('partial').indeterminate=true</script><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
       <select id="one" required><option value="" disabled selected>Choose</option><option value="x">X</option><option value="y">Y</option></select>
       <select id="locked" multiple><option selected disabled value="locked">Locked</option><option value="free">Free</option></select>
       <select id="routes" multiple aria-label="Routes" size="4"><optgroup label="North"><option value="shared">Central</option><option value="north">Harbor</option></optgroup><optgroup label="South"><option value="shared">Central</option><option value="shared">Port</option><option value="disabled" disabled>Closed</option></optgroup></select><select id="reset"><option value="x">X</option><option value="y">Y</option></select>
@@ -262,6 +262,52 @@ async function run() {
       const binding = z
         .object({ tabId: z.uuid(), revision: z.number() })
         .parse(await runBrowser('browser_inspect', opened));
+      const setChecked = (selector: string, checked: boolean) =>
+        runBrowser('browser_act', { ...binding, action: 'check', selector, checked });
+      const stateOf = async (selector: string) =>
+        z
+          .object({
+            untrusted: z.object({
+              fields: z.tuple([z.object({ checked: z.union([z.boolean(), z.string()]) })]),
+            }),
+          })
+          .parse(await runBrowser('browser_form', { ...binding, selector })).untrusted.fields[0]
+          .checked;
+      await setChecked('#hoverToggle', true);
+      assert.equal(
+        await stateOf('#hoverToggle'),
+        true,
+        'hover set the desired state before the click',
+      );
+      assert.equal(await stateOf('#partial'), 'mixed');
+      await assert.rejects(setChecked('#partial', false), /mixed/i);
+      await assert.rejects(setChecked('#radio', false), /different radio/i);
+      z.object({ dispatched: z.literal(true), checked: z.literal(true) }).parse(
+        await setChecked('#notify', true),
+      );
+      z.object({ dispatched: z.literal(false), checked: z.literal(true) }).parse(
+        await setChecked('#notify', true),
+      );
+      await setChecked('#switcher', true);
+      assert.equal(await stateOf('#switcher'), 'true');
+      const checks = await runBrowser('browser_program', {
+        ...binding,
+        steps: [
+          { action: 'check', target: { selector: '#notify' }, checked: true },
+          { action: 'check', target: { selector: '#notify' }, checked: false },
+        ],
+      });
+      z.object({
+        complete: z.literal(true),
+        trace: z.tuple([
+          z.object({ untrusted: z.object({ dispatched: z.literal(false) }) }),
+          z.object({ untrusted: z.object({ dispatched: z.literal(true) }) }),
+        ]),
+      }).parse(checks);
+      assert.equal(await stateOf('#notify'), false);
+      await assert.rejects(setChecked('#revert', true), /did not retain/i);
+      await runBrowser('browser_inspect', binding);
+
       const pick = (selector: string, value: string | string[]) =>
         runBrowser('browser_act', { ...binding, action: 'select', selector, value });
       await assert.rejects(
@@ -482,6 +528,55 @@ async function run() {
             .parse(await read({ frameId: id, action: 'form', selector: '#many' })).untrusted
             .fields[0].ref;
         const ref = await inspect(frameId);
+        const checkRef = async (selector: string) =>
+          z
+            .object({ untrusted: z.object({ fields: z.tuple([z.object({ ref: z.string() })]) }) })
+            .parse(await read({ action: 'form', selector })).untrusted.fields[0].ref;
+        const notify = await checkRef('#notify');
+        const toggle = { action: 'check', ref: notify, checked: true };
+        await assert.rejects(
+          act({ ...toggle, ref: await checkRef('#radio'), checked: false }),
+          /different radio/i,
+        );
+        z.object({
+          dispatched: z.literal(true),
+          verified: z.literal(true),
+          checked: z.literal(true),
+        }).parse(
+          await act({
+            ...toggle,
+            verify: { condition: { selector: '#notify', state: 'checked' }, timeout: 2000 },
+          }),
+        );
+        z.object({ dispatched: z.literal(false), checked: z.literal(true) }).parse(
+          await act(toggle),
+        );
+        const checks = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            { action: 'frameAct', frameId, request: toggle },
+            { action: 'frameAct', frameId, request: { ...toggle, checked: false } },
+            {
+              action: 'frameAct',
+              frameId,
+              request: { ...toggle, ref: await checkRef('#switcher') },
+            },
+          ],
+        });
+        z.object({
+          complete: z.literal(true),
+          trace: z.tuple([
+            z.object({ untrusted: z.object({ dispatched: z.literal(false) }) }),
+            z.object({ untrusted: z.object({ dispatched: z.literal(true) }) }),
+            z.object({ untrusted: z.object({ dispatched: z.literal(true) }) }),
+          ]),
+        }).parse(checks);
+        z.object({
+          untrusted: z.object({ fields: z.tuple([z.object({ checked: z.literal(false) })]) }),
+        }).parse(await read({ action: 'form', selector: '#notify' }));
+        z.object({
+          untrusted: z.object({ fields: z.tuple([z.object({ checked: z.literal('true') })]) }),
+        }).parse(await read({ action: 'form', selector: '#switcher' }));
         const routeRef = z
           .object({ untrusted: z.object({ fields: z.tuple([z.object({ ref: z.string() })]) }) })
           .parse(await read({ action: 'form', selector: '#routes' })).untrusted.fields[0].ref;

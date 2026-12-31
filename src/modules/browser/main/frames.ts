@@ -1,3 +1,4 @@
+import { checkControl } from './check-control';
 import { preparedSelection, selectValue, optionQuery } from './select-options';
 import { inspectionGeneration } from './pending-write';
 import { findOptions, findScope, oneScope } from './find-text';
@@ -138,6 +139,7 @@ export const embeddedRead = z.discriminatedUnion('action', [
 function inputActions<T extends z.ZodRawShape>(scope: T) {
   return [
     z.strictObject({ ...scope, ref, action: z.literal('hover') }),
+    z.strictObject({ ...scope, ref, action: z.literal('check'), checked: z.boolean(), verify }),
     z.strictObject({ ...scope, ref, action: z.literal('select'), value: selectValue, verify }),
     z.strictObject({ ...scope, ref, action: z.literal('click'), verify }),
     z.strictObject({
@@ -536,7 +538,13 @@ export async function visitFrame(
     };
     await preflight();
     const response = await perform(input);
-    if (options.requireSameDocument || proof || input.action === 'select') await verifyDocument();
+    if (
+      options.requireSameDocument ||
+      proof ||
+      input.action === 'select' ||
+      input.action === 'check'
+    )
+      await verifyDocument();
     if (!proof) return response;
     const outcome = await wait({ outcomes, timeout: proof.timeout, stableMs: proof.stableMs });
     if (outcome.status !== 'matched' || outcome.label !== 'success')
@@ -632,6 +640,36 @@ export async function visitFrame(
             button: type === 'mouseMoved' ? 'none' : 'left',
             clickCount: type === 'mouseMoved' ? 0 : 1,
           });
+        if (act.action === 'check') {
+          const ensurePosition = async (position: { x: number; y: number }) => {
+            if (position.x !== point.x || position.y !== point.y)
+              throw new Error('Control moved in frame. Inspect again.');
+            const now = await bounds(position);
+            if (!now.exposed || now.x !== before.x || now.y !== before.y)
+              throw new Error('Frame moved or became obscured. Inspect again.');
+            check();
+          };
+          const result = await checkControl(act, {
+            read: (request) => readDocument({ ...request, documentOnly: true }),
+            move: async (position) => {
+              await ensurePosition(position);
+              await mouse('mouseMoved');
+            },
+            settle: rendered,
+            preflight,
+            press: async (position) => {
+              await ensurePosition(position);
+              dispatched?.();
+              await mouse('mousePressed');
+              await mouse('mouseReleased');
+            },
+          });
+          if (proof && !result.dispatched)
+            throw new Error(
+              'No input was dispatched. Inspect the control state before continuing.',
+            );
+          return { ...info, ...result };
+        }
         await mouse('mouseMoved');
         if (act.action === 'click') {
           if (!confirm) await preflight();
