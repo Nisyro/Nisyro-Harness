@@ -4,6 +4,7 @@ import {
   RowSummary,
   type Plan,
   summaryPlan,
+  summaryFields,
   validSummary,
   validRowLimit,
 } from './row-summary';
@@ -39,7 +40,7 @@ export const collection = z
   })
   .refine((input) => input.timeout > input.settleMs, 'timeout must exceed settleMs.')
   .refine(validRowLimit, 'Limits above 200 require summary with includeRows false.')
-  .refine(validSummary, 'Choose summary columns and groupBy from the text fields.')
+  .refine(validSummary, 'Choose numeric columns, groupBy and rank fields from the text fields.')
   .refine(
     (input) =>
       Object.keys(input.fields).length <= 12 &&
@@ -159,9 +160,7 @@ export async function collectRows(
         endMarker: input.endMarker,
         fields: input.fields,
         key: input.key,
-        summaryFields: input.summary
-          ? [...input.summary.columns, ...(input.summary.groupBy ?? [])]
-          : undefined,
+        summaryFields: input.summary ? summaryFields(input.summary) : undefined,
         containerRef,
         advance,
       }),

@@ -1,6 +1,17 @@
 import { z } from 'zod';
 
 const field = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/);
+const rankingPlan = z.strictObject({
+  by: field,
+  order: z.enum(['asc', 'desc']),
+  limit: z.int().min(1).max(20).default(5),
+  fields: z
+    .array(field)
+    .min(1)
+    .max(4)
+    .refine((names) => new Set(names).size === names.length, 'Choose distinct ranking fields.'),
+});
+type RankingPlan = z.output<typeof rankingPlan>;
 export const summaryPlan = z
   .strictObject({
     columns: z
@@ -13,8 +24,13 @@ export const summaryPlan = z
       .max(3)
       .refine((names) => new Set(names).size === names.length, 'Choose distinct grouping fields.')
       .optional(),
+    rank: rankingPlan.optional(),
     expectedRows: z.int().min(1).max(10000000).optional(),
     includeRows: z.boolean().default(false),
+  })
+  .refine((plan) => !plan.rank || plan.columns.includes(plan.rank.by), {
+    path: ['rank', 'by'],
+    message: 'Rank by one of the numeric summary columns.',
   })
   .refine((plan) => plan.columns.length > 0 || !!plan.groupBy, {
     path: ['columns'],
@@ -22,10 +38,13 @@ export const summaryPlan = z
   });
 export type Plan = z.output<typeof summaryPlan>;
 type Row = Record<string, string | boolean | null>;
+export function summaryFields(plan: Plan) {
+  return [...new Set([...plan.columns, ...(plan.groupBy ?? []), ...(plan.rank?.fields ?? [])])];
+}
 export function validSummary(input: { summary?: Plan; fields: Record<string, { read: string }> }) {
   return (
     !input.summary ||
-    [...input.summary.columns, ...(input.summary.groupBy ?? [])].every(
+    summaryFields(input.summary).every(
       (name) => Object.hasOwn(input.fields, name) && input.fields[name]?.read === 'text',
     )
   );
@@ -80,24 +99,86 @@ function accumulator() {
   return { add, result };
 }
 
+type RankedRow = { index: number; value: bigint; fields: Record<string, string | null> };
+class Ranking {
+  private candidates: RankedRow[] = [];
+  constructor(private plan: RankingPlan) {}
+  add(row: Row, index: number) {
+    const raw = row[this.plan.by];
+    const value = typeof raw === 'string' ? decimal(raw) : undefined;
+    if (value === undefined) return;
+    const position = this.candidates.findIndex((item) =>
+      this.plan.order === 'desc' ? item.value < value : item.value > value,
+    );
+    if (position < 0 && this.candidates.length > this.plan.limit) return;
+    const fields = Object.fromEntries(
+      this.plan.fields.map((name) => {
+        const text = row[name];
+        return [
+          name,
+          typeof text === 'string' && text.trim() && text.length < 200 ? text : null,
+        ] as const;
+      }),
+    );
+    this.candidates.splice(position < 0 ? this.candidates.length : position, 0, {
+      index,
+      value,
+      fields,
+    });
+    if (this.candidates.length > this.plan.limit + 1) this.candidates.pop();
+  }
+  report() {
+    const { by, order, limit } = this.plan;
+    const boundary = this.candidates[limit];
+    const tiedAtLimit = !!boundary && boundary.value === this.candidates[limit - 1]?.value;
+    const selected = this.candidates.slice(0, limit);
+    const rows = [];
+    let bytes = 2;
+    let missingFields = 0;
+    for (const item of selected) {
+      const entry = { index: item.index, value: format(item.value), fields: { ...item.fields } };
+      bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (bytes > 16000) break;
+      missingFields += Object.values(entry.fields).filter((value) => value === null).length;
+      rows.push(entry);
+    }
+    return {
+      by,
+      order,
+      limit,
+      tiedAtLimit,
+      missingFields,
+      omittedRows: selected.length - rows.length,
+      rows,
+    };
+  }
+}
 class Statistics {
+  private ranking?: Ranking;
   private fields: Map<string, ReturnType<typeof accumulator>>;
   count = 0;
-  constructor(columns: string[]) {
+  constructor(columns: string[], rank?: RankingPlan) {
+    if (rank) this.ranking = new Ranking(rank);
     this.fields = new Map(columns.map((name) => [name, accumulator()]));
   }
   add(row: Row, index: number) {
     for (const [name, stats] of this.fields) stats.add(row[name], index);
+    this.ranking?.add(row, index);
     this.count++;
   }
   report() {
     const columns = Object.fromEntries(
       Array.from(this.fields, ([name, stats]) => [name, stats.result()] as const),
     );
+    const ranking = this.ranking?.report();
     return {
       count: this.count,
       columns,
-      valid: Object.values(columns).every((item) => item.valid === this.count),
+      ...(ranking ? { ranking } : {}),
+      valid:
+        !ranking?.omittedRows &&
+        !ranking?.missingFields &&
+        Object.values(columns).every((item) => item.valid === this.count),
     };
   }
 }
@@ -111,6 +192,7 @@ class Groups {
   constructor(
     private fields: string[],
     private columns: string[],
+    private rank?: RankingPlan,
   ) {}
   add(row: Row, index: number) {
     const key: Record<string, string> = {};
@@ -132,7 +214,7 @@ class Groups {
         this.overflow++;
         return;
       }
-      entry = { key, stats: new Statistics(this.columns) };
+      entry = { key, stats: new Statistics(this.columns, this.rank) };
       this.entries.set(id, entry);
     }
     entry.stats.add(row, index);
@@ -162,8 +244,8 @@ export class RowSummary {
   private stats: Statistics | Groups;
   constructor(private plan: Plan) {
     this.stats = plan.groupBy
-      ? new Groups(plan.groupBy, plan.columns)
-      : new Statistics(plan.columns);
+      ? new Groups(plan.groupBy, plan.columns, plan.rank)
+      : new Statistics(plan.columns, plan.rank);
   }
   add(row: Row) {
     this.stats.add(row, this.count++);
@@ -184,8 +266,8 @@ export class RowSummary {
         grouping.groups.every((group) => group.valid);
       return { complete, ...coverage, ...grouping };
     }
-    const { columns, valid } = this.stats.report();
-    return { complete: covered && valid, ...coverage, columns };
+    const { columns, valid, ranking } = this.stats.report();
+    return { complete: covered && valid, ...coverage, columns, ...(ranking ? { ranking } : {}) };
   }
 }
 export function rowReport(rows: Row[], plan: Plan | undefined, reason: string, startedAt?: number) {

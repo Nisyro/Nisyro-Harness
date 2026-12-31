@@ -436,7 +436,12 @@ async function run() {
           columns: ['amount'],
           expectedRows: 10,
           includeRows: true,
-          ...(grouped ? { groupBy: ['parity'] } : {}),
+          ...(grouped
+            ? {
+                groupBy: ['parity'],
+                rank: { by: 'amount', order: 'desc', limit: 2, fields: ['sku'] },
+              }
+            : {}),
         },
       };
       const report = await runBrowser('browser_collect', plan);
@@ -459,6 +464,21 @@ async function run() {
                     groups: z.tuple([
                       z.object({
                         key: z.object({ parity: z.literal('Odd') }),
+                        ranking: z.object({
+                          tiedAtLimit: z.literal(false),
+                          rows: z.tuple([
+                            z.object({
+                              index: z.literal(8),
+                              value: z.literal('9'),
+                              fields: z.strictObject({ sku: z.literal('9') }),
+                            }),
+                            z.object({
+                              index: z.literal(6),
+                              value: z.literal('7'),
+                              fields: z.strictObject({ sku: z.literal('7') }),
+                            }),
+                          ]),
+                        }),
                         count: z.literal(5),
                         columns: z.object({
                           amount: z.object({ sum: z.literal('25'), max: z.literal('9') }),
@@ -466,6 +486,21 @@ async function run() {
                       }),
                       z.object({
                         key: z.object({ parity: z.literal('Even') }),
+                        ranking: z.object({
+                          tiedAtLimit: z.literal(false),
+                          rows: z.tuple([
+                            z.object({
+                              index: z.literal(9),
+                              value: z.literal('10'),
+                              fields: z.strictObject({ sku: z.literal('10') }),
+                            }),
+                            z.object({
+                              index: z.literal(7),
+                              value: z.literal('8'),
+                              fields: z.strictObject({ sku: z.literal('8') }),
+                            }),
+                          ]),
+                        }),
                         count: z.literal(5),
                         columns: z.object({
                           amount: z.object({ sum: z.literal('30'), max: z.literal('10') }),
@@ -579,7 +614,8 @@ async function run() {
       await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Clicks 2' });
       await runBrowser('browser_tab', { ...opened, action: 'close' });
     }
-    for (const grouped of [false, true]) {
+    for (const mode of ['total', 'grouped', 'ranked']) {
+      const grouped = mode === 'grouped';
       const opened = z
         .object({ tabId: z.uuid() })
         .parse(await runBrowser('browser_open', { url: new URL('/large-pages', url).href }));
@@ -609,6 +645,9 @@ async function run() {
           columns: ['amount'],
           expectedRows: 397,
           ...(grouped ? { groupBy: ['kind'] } : {}),
+          ...(mode === 'ranked'
+            ? { rank: { by: 'amount', order: 'asc', limit: 3, fields: ['id'] } }
+            : {}),
         },
       };
       const report = await runBrowser('browser_paginate', request);
@@ -674,7 +713,37 @@ async function run() {
           [298, 99],
         ],
       );
-      assert.doesNotMatch(JSON.stringify(report), /private-row-data|record-/);
+      if (mode === 'ranked') {
+        z.object({
+          untrusted: z.object({
+            summary: z.object({
+              ranking: z.object({
+                tiedAtLimit: z.literal(true),
+                omittedRows: z.literal(0),
+                missingFields: z.literal(0),
+                rows: z.tuple([
+                  z.object({
+                    index: z.literal(1),
+                    value: z.literal('-0.02'),
+                    fields: z.strictObject({ id: z.literal('record-1') }),
+                  }),
+                  z.object({
+                    index: z.literal(3),
+                    value: z.literal('-0.02'),
+                    fields: z.strictObject({ id: z.literal('record-3') }),
+                  }),
+                  z.object({
+                    index: z.literal(5),
+                    value: z.literal('-0.02'),
+                    fields: z.strictObject({ id: z.literal('record-5') }),
+                  }),
+                ]),
+              }),
+            }),
+          }),
+        }).parse(report);
+        assert.doesNotMatch(JSON.stringify(report), /private-row-data|record-7/);
+      } else assert.doesNotMatch(JSON.stringify(report), /private-row-data|record-/);
       await runBrowser('browser_wait', { ...opened, selector: 'output', text: 'Advances 3' });
       await runBrowser('browser_tab', { ...opened, action: 'close' });
     }

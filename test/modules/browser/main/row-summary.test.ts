@@ -328,3 +328,141 @@ it('counts categories without numeric inputs and limits output by group count an
     expect(Buffer.byteLength(JSON.stringify(result.groups))).toBeLessThanOrEqual(16000);
   }
 });
+
+const rank = { by: 'amount', order: 'desc' as const, fields: ['id'], limit: 2 };
+it('accepts only numeric sort columns and distinct projections from text fields', () => {
+  for (const [patch, ok] of [
+    [{}, true],
+    [{ limit: 0 }, false],
+    [{ limit: 21 }, false],
+    [{ by: 'id' }, false],
+    [{ order: 'up' }, false],
+    [{ fields: [] }, false],
+    [{ fields: ['id', 'id'] }, false],
+    [{ fields: ['link'] }, false],
+    [{ fields: ['other'] }, false],
+    [{ fields: ['constructor'] }, false],
+  ] as const) {
+    const request = { ...base, summary: { ...summary, rank: { ...rank, ...patch } } };
+    expect(collection.safeParse(request).success).toBe(ok);
+    expect(
+      pagination.safeParse({ ...request, next: { selector: 'button', name: 'Next' } }).success,
+    ).toBe(ok);
+  }
+});
+it('ranks exact decimals across overlapping pages and detects ties at the boundary', () => {
+  for (const includeRows of [false, true]) {
+    const rows = [
+      '-0.00',
+      '9007199254740993.000000000001',
+      '9007199254740993.000000000002',
+      '+9007199254740993.000000000001',
+      '-0.000000000001',
+    ].map((amount, i) => ({ id: String(i), amount, note: 'unrequested' }));
+    const source = new CollectedRows('id', 10, {
+      ...summary,
+      rank,
+      includeRows,
+      expectedRows: rows.length,
+    });
+    source.add(rows.slice(0, 3), 'page');
+    const first = source.report('page-limit');
+    source.add(rows.slice(2), 'page');
+    const result = source.report('next-disabled');
+    expect(first.summary).toMatchObject({ complete: false, ranking: { tiedAtLimit: false } });
+    expect(result.summary).toMatchObject({
+      complete: true,
+      ranking: {
+        tiedAtLimit: true,
+        missingFields: 0,
+        omittedRows: 0,
+        rows: [
+          { index: 2, value: rows[2]!.amount, fields: { id: '2' } },
+          { index: 1, value: rows[1]!.amount, fields: { id: '1' } },
+        ],
+      },
+    });
+    expect(JSON.stringify(result.summary)).not.toContain('unrequested');
+    expect(source.duplicates).toBe(1);
+    expect(
+      rowReport(
+        rows,
+        { ...summary, rank: { ...rank, order: 'asc' }, expectedRows: 5 },
+        'next-disabled',
+      ).summary,
+    ).toMatchObject({
+      complete: true,
+      ranking: {
+        tiedAtLimit: false,
+        rows: [
+          { index: 4, value: '-0.000000000001' },
+          { index: 0, value: '0' },
+        ],
+      },
+    });
+  }
+});
+it('keeps invalid amounts out of rankings and flags unavailable evidence only on selected rows', () => {
+  const rows = [
+    { id: null, amount: '5' },
+    { id: '2', amount: '10' },
+    { id: '3', amount: 'N/A' },
+  ];
+  expect(rowReport(rows, { ...summary, rank }, 'next-disabled').summary).toMatchObject({
+    complete: false,
+    ranking: { missingFields: 1, rows: [{ index: 1 }, { index: 0, fields: { id: null } }] },
+  });
+  expect(
+    rowReport(
+      rows.slice(0, 2),
+      { ...summary, rank: { ...rank, limit: 1 }, expectedRows: 2 },
+      'next-disabled',
+    ).summary,
+  ).toMatchObject({ complete: true, ranking: { missingFields: 0, rows: [{ index: 1 }] } });
+});
+it('keeps bounded per-group rankings with global offsets on thousands of records', () => {
+  const source = new CollectedRows('id', 5000, {
+    ...summary,
+    rank,
+    groupBy: ['unit'],
+    expectedRows: 4000,
+  });
+  for (let page = 0; page < 40; page++)
+    source.add(
+      Array.from({ length: 100 }, (_, i) => {
+        const n = page * 100 + i;
+        return { id: String(n), unit: n % 2 ? 'a' : 'b', amount: String(n) };
+      }),
+      'page',
+    );
+  expect(source.report('next-disabled')).toMatchObject({
+    rows: [],
+    summary: {
+      complete: true,
+      groups: [
+        { key: { unit: 'b' }, ranking: { rows: [{ index: 3998 }, { index: 3996 }] } },
+        { key: { unit: 'a' }, ranking: { rows: [{ index: 3999 }, { index: 3997 }] } },
+      ],
+    },
+  });
+});
+it('never claims a full ranking after truncating multibyte evidence', () => {
+  const text = '海'.repeat(198);
+  const rows = Array.from({ length: 20 }, (_, i) => ({
+    amount: String(i),
+    a: text,
+    b: text,
+    c: text,
+    d: text,
+  }));
+  const result = rowReport(
+    rows,
+    { ...summary, expectedRows: 20, rank: { ...rank, limit: 20, fields: ['a', 'b', 'c', 'd'] } },
+    'next-disabled',
+  ).summary;
+  if (!result || !('ranking' in result) || !result.ranking) throw new Error('Missing ranking');
+  expect(result.complete).toBe(false);
+  expect(result.ranking.omittedRows).toBeGreaterThan(0);
+  expect(result.ranking.rows.length + result.ranking.omittedRows).toBe(20);
+  expect(Buffer.byteLength(JSON.stringify(result.ranking.rows))).toBeLessThanOrEqual(16000);
+});

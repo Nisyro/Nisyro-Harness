@@ -34,7 +34,8 @@ const topics = {
   },
   tables: {
     content: tables,
-    description: 'Collect paginated or scrolling lists and compute exact totals or grouped counts.',
+    description:
+      'Collect paginated or scrolling lists, rank records and compute grouped counts or totals.',
   },
   visual: {
     content: visual,
