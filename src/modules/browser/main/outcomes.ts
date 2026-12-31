@@ -1,3 +1,4 @@
+import { fieldAssertion } from './read-fields';
 import { regionPath } from './locator';
 import { semanticFields, hasSemanticField } from './locator-filter';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,6 +12,7 @@ const ref = z.string().min(1).max(80);
 const text = z.string().min(1).max(512);
 export const predicate = z.strictObject({
   ...semanticFields,
+  fields: fieldAssertion.fields.optional(),
   selector: selector.optional(),
   text: text.optional(),
   state: z
@@ -35,10 +37,28 @@ export const predicate = z.strictObject({
   exact: z.boolean().optional(),
   within: z.union([ref, regionPath]).optional(),
 });
+export const fieldsOnlyMessage =
+  'Use fields as a complete condition. Put selectors and regions on individual targets.';
+export function validFieldTest(value: z.output<typeof predicate>) {
+  return (
+    !value.fields ||
+    (!hasSemanticField(value) &&
+      !value.selector &&
+      !value.text &&
+      !value.role &&
+      !value.name &&
+      !value.within &&
+      value.exact === undefined &&
+      value.count === undefined &&
+      value.state === 'visible')
+  );
+}
 export const pageTest = predicate
+  .refine(validFieldTest, fieldsOnlyMessage)
   .refine(
     (value) =>
       Boolean(
+        value.fields ||
         hasSemanticField(value) ||
         value.selector ||
         value.name ||
@@ -81,6 +101,7 @@ export const conditionResult = z.object({
   matched: z.boolean(),
   count: z.int().nonnegative(),
   missingRegion: z.int().positive().max(6).optional(),
+  pendingFields: z.array(z.string().max(40)).max(20).optional(),
 });
 const sample = conditionResult.extend({
   signature: z.string(),
@@ -138,8 +159,9 @@ export async function waitForOutcome(
         previous = '';
         last = [];
       } else {
-        last = samples.map(({ matched, count, missingRegion }, index) => ({
+        last = samples.map(({ matched, count, missingRegion, pendingFields }, index) => ({
           ...(missingRegion ? { missingRegion } : {}),
+          ...(pendingFields ? { pendingFields } : {}),
           label: outcomes[index]!.label,
           matched,
           count,

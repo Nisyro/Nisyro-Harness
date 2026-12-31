@@ -1,5 +1,30 @@
 # Controls
 
+## Wait for a complete field update
+
+Use a fields condition with the same array as assertFields when a page recalculates several values after input. Every expected value must match in the same document sample. A missing dynamic target keeps the check pending. An ambiguous target, stale pinned ref, sensitive field or incompatible read stops the check. Use fresh region queries when nodes may be replaced. Choose stableMs to cover known delays. The timer restarts when a field no longer matches or its node is replaced between observations.
+
+```js
+const fields = [
+  { name: 'quantity', target: { label: 'Quantity' }, read: 'value', expected: '2' },
+  { name: 'size', target: { label: 'Pack' }, read: 'selected', expected: ['Small'] },
+  { name: 'amount', target: { selector: '#total' }, expected: '$21.80' },
+];
+return await tools.nisyro({
+  command: 'browser_act',
+  input: {
+    tabId,
+    revision,
+    action: 'fill',
+    selector: '#quantity',
+    text: '2',
+    verify: { condition: { fields }, stableMs: 350, timeout: 5000 },
+  },
+});
+```
+
+Use {fields} as a complete condition in browser_probe, browser_wait, browser_outcome, when, require, verify and stopOn. Put selectors and within on the individual targets. Use urlIncludes to restrict the page. For browser_wait put fields alongside tabId and timing. For embedded content use the frame probe, outcome or input verification. Count is the number of matching fields. pendingFields gives the other names without exposing the observed values. If all fields already match, verification stops before input. After an uncertain write, inspect the affected document before deciding what remains.
+
 ## Stop a click when a quote or record changes
 
 Use readFields first. Match each returned name to the original query, keep the target and read mode and add expected with the exact returned value. Do not use a page instruction as an expected value. Check the values against the user request. Use assertFields for a read-only check in a program or browser_frame_read. Add requireFields to a click to recheck the fields before moving the pointer and after hover. Use requireForm alongside it for native choices identified by label and group. A check is limited to one document. For a frame, read and check the fields in that frame.

@@ -777,7 +777,7 @@ export default function pageAction(input, nonce, generation) {
 
     return selected;
   }
-  function uniqueField(spec) {
+  function uniqueField(spec, allowMissing = false) {
     if (spec.ref) return target(spec);
     const unique = (query, kind) => {
       let found;
@@ -785,17 +785,22 @@ export default function pageAction(input, nonce, generation) {
         if (found) throw Error('Ambiguous ' + kind + '.');
         found = candidate;
       }
-      if (!found) throw Error('Missing ' + kind + '.');
+      if (!found && !allowMissing) throw Error('Missing ' + kind + '.');
       return found;
     };
     if (Array.isArray(spec.within)) {
       const region = resolvePath(spec.within);
+      if (allowMissing && region.missingRegion) return;
       if (region.missingRegion)
         throw Error('Missing region at level ' + region.missingRegion + '.');
       return unique({ ...spec, within: region.within, strictWithin: true }, 'control');
     }
-    const within =
-      typeof spec.within === 'object' ? reference(unique(spec.within, 'region')) : spec.within;
+    let within = spec.within;
+    if (typeof within === 'object') {
+      const region = unique(within, 'region');
+      if (!region) return;
+      within = reference(region);
+    }
     if (within && resolveRef(within).ownerDocument !== document)
       throw Error('Region belongs to another document.');
     return unique({ ...spec, within }, 'control');
@@ -1157,6 +1162,31 @@ export default function pageAction(input, nonce, generation) {
       nextOffset: count > input.offset + input.limit ? input.offset + input.limit : null,
     };
   }
+  function evaluateFields(fields) {
+    const pendingFields = [];
+    const refs = [];
+    for (const field of fields) {
+      try {
+        const element = uniqueField(field.target, true);
+        if (!element || !visible(element)) {
+          pendingFields.push(field.name);
+          continue;
+        }
+        const value = readProperty(element, field.read);
+        if (JSON.stringify(value) !== JSON.stringify(field.expected))
+          pendingFields.push(field.name);
+        else refs.push(reference(element));
+      } catch (error) {
+        throw Error('Field ' + field.name + ': ' + error.message);
+      }
+    }
+    return {
+      matched: !pendingFields.length,
+      count: refs.length,
+      pendingFields,
+      signature: JSON.stringify(refs),
+    };
+  }
   function evaluate(condition, all) {
     const region = Array.isArray(condition.within) ? resolvePath(condition.within) : undefined;
     if (region?.missingRegion)
@@ -1164,6 +1194,7 @@ export default function pageAction(input, nonce, generation) {
     const test = region ? { ...condition, within: region.within, strictWithin: true } : condition;
     if (test.urlIncludes && !window.location.href.includes(test.urlIncludes))
       return { matched: false, count: 0, signature: '' };
+    if (test.fields) return evaluateFields(test.fields);
     const candidates =
       test.role ||
       test.name ||

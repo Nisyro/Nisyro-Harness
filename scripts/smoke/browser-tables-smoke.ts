@@ -38,7 +38,7 @@ async function run() {
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
         render();
-      </script><div id="quotes"><b id="price">21.80</b><button id="reprice" onmouseenter="this.previousElementSibling.textContent='27.90'" onclick="document.querySelector('output').textContent='Wrong'">Check price</button><button id="previewQuote" onclick="document.querySelector('#statusQuote').textContent='Ready'">Preview quote</button><i id="statusQuote">New</i></div><div id="snapshot"><time datetime="2026-05-14">Thursday</time><input type="checkbox" checked><input type="password" value="test-private"><button aria-expanded="false" disabled>More</button><select multiple size="1"><option selected>A</option><option selected>B</option></select><textarea rows="1" cols="4" id="long-note"></textarea></div><script>document.getElementById('long-note').value='x'.repeat(4001)</script><div id="invoices"><div class="invoice"><small>Invoice 482</small><button aria-label="Inspect" onclick="this.closest('#invoices').querySelector('h4').textContent='Receipt 482'"><span>View   <b>invoice</b></span></button></div><div class="invoice"><small>Invoice 4820</small><button aria-label="Inspect" onclick="document.querySelector('output').textContent='Wrong'"><span>View invoice</span></button></div><h4></h4><div id="lanes" style="display:flex"><div role="region" aria-label="Current"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="Bath"><button type="button" onclick="this.previousElementSibling.setAttribute('data-posted','yes');this.closest('#lanes').querySelector('em').textContent='Current '+this.previousElementSibling.value">Post</button></span></div></div><div role="region" aria-label="Archive"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="York"><button type="button" onclick="document.querySelector('output').textContent='Wrong'">Post</button></span></div></div><em>None</em></div><div class="relocating"><div class="slot"><button onmouseenter="this.closest('.relocating').className='relocated'" onclick="document.querySelector('output').textContent='Wrong'">Move entry</button></div></div><button id="relabel" onmouseenter="this.textContent='Abort transfer'" onclick="document.querySelector('output').textContent='Wrong'">Preview transfer</button><button hidden>View invoice</button></div><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location"><span>Office emblem</span>';</script>`);
+      </script><div id="recalc"><input type="checkbox"><select multiple size="1"><option>A</option><option>B</option></select><button id="calculate" onclick="const panel=this.parentElement;panel.querySelector('input').checked=true;setTimeout(()=>{panel.querySelector('select').options[1].selected=true;panel.insertAdjacentHTML('beforeend','<span class=result><b>Final</b></span>')},180)">Calculate</button><button id="rollback" onclick="const field=this.parentElement.querySelector('input');field.checked=false;setTimeout(()=>field.checked=true,80)">Undo temporarily</button></div><div id="quotes"><b id="price">21.80</b><button id="reprice" onmouseenter="this.previousElementSibling.textContent='27.90'" onclick="document.querySelector('output').textContent='Wrong'">Check price</button><button id="previewQuote" onclick="document.querySelector('#statusQuote').textContent='Ready'">Preview quote</button><i id="statusQuote">New</i></div><div id="snapshot"><time datetime="2026-05-14">Thursday</time><input type="checkbox" checked><input type="password" value="test-private"><button aria-expanded="false" disabled>More</button><select multiple size="1"><option selected>A</option><option selected>B</option></select><textarea rows="1" cols="4" id="long-note"></textarea></div><script>document.getElementById('long-note').value='x'.repeat(4001)</script><div id="invoices"><div class="invoice"><small>Invoice 482</small><button aria-label="Inspect" onclick="this.closest('#invoices').querySelector('h4').textContent='Receipt 482'"><span>View   <b>invoice</b></span></button></div><div class="invoice"><small>Invoice 4820</small><button aria-label="Inspect" onclick="document.querySelector('output').textContent='Wrong'"><span>View invoice</span></button></div><h4></h4><div id="lanes" style="display:flex"><div role="region" aria-label="Current"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="Bath"><button type="button" onclick="this.previousElementSibling.setAttribute('data-posted','yes');this.closest('#lanes').querySelector('em').textContent='Current '+this.previousElementSibling.value">Post</button></span></div></div><div role="region" aria-label="Archive"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="York"><button type="button" onclick="document.querySelector('output').textContent='Wrong'">Post</button></span></div></div><em>None</em></div><div class="relocating"><div class="slot"><button onmouseenter="this.closest('.relocating').className='relocated'" onclick="document.querySelector('output').textContent='Wrong'">Move entry</button></div></div><button id="relabel" onmouseenter="this.textContent='Abort transfer'" onclick="document.querySelector('output').textContent='Wrong'">Preview transfer</button><button hidden>View invoice</button></div><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location"><span>Office emblem</span>';</script>`);
       return;
     }
     if (request.url === '/choices' || request.url === '/choices?again') {
@@ -497,6 +497,110 @@ async function run() {
       assert.ok(
         z.object({ verified: z.literal(true) }).safeParse(preview).success,
         JSON.stringify(preview),
+      );
+      const readyFields = [
+        {
+          name: 'notified',
+          target: { selector: '#recalc input' },
+          read: 'checked',
+          expected: true,
+        },
+        {
+          name: 'choice',
+          target: { selector: '#recalc select' },
+          read: 'selected',
+          expected: ['B'],
+        },
+        {
+          name: 'summary',
+          target: { selector: 'b', within: [{ selector: '#recalc' }, { selector: '.result' }] },
+          expected: 'Final',
+        },
+      ];
+      const ready = { fields: readyFields };
+      const pending = await runBrowser('browser_probe', { ...binding, tests: [ready] });
+      z.object({
+        untrusted: z.object({
+          tests: z.tuple([
+            z.object({
+              matched: z.literal(false),
+              count: z.literal(0),
+              pendingFields: z.tuple([
+                z.literal('notified'),
+                z.literal('choice'),
+                z.literal('summary'),
+              ]),
+            }),
+          ]),
+        }),
+      }).parse(pending);
+      const confirmed = await plan(
+        {
+          action: 'click',
+          target: { selector: '#calculate' },
+          verify: { condition: ready, stableMs: 200, timeout: 2600 },
+        },
+        { action: 'require', condition: ready },
+      );
+      assert.ok(
+        z.object({ complete: z.literal(true) }).safeParse(confirmed).success,
+        JSON.stringify(confirmed),
+      );
+      await runBrowser('browser_wait', {
+        tabId: binding.tabId,
+        ...ready,
+        stableMs: 130,
+        timeout: 2000,
+      });
+      await stopped({
+        action: 'click',
+        target: { selector: '#calculate' },
+        verify: { condition: ready },
+      });
+      const reset = { fields: [{ ...readyFields[0]!, expected: false }, ...readyFields.slice(1)] };
+      const reverted = await runBrowser('browser_act', {
+        ...binding,
+        action: 'click',
+        selector: '#rollback',
+        verify: { condition: reset, stableMs: 280, timeout: 850 },
+      });
+      assert.ok(
+        z
+          .object({
+            verified: z.literal(false),
+            uncertainWrite: z.object({}),
+            outcome: z.object({
+              status: z.literal('timeout'),
+              tests: z.tuple([
+                z.object({ count: z.literal(2), pendingFields: z.tuple([z.literal('notified')]) }),
+              ]),
+            }),
+          })
+          .safeParse(reverted).success,
+        JSON.stringify(reverted),
+      );
+      await runBrowser('browser_inspect', { tabId: binding.tabId });
+      await assert.rejects(
+        runBrowser('browser_wait', { tabId: binding.tabId, ...reset, timeout: 300 }),
+        /notified/,
+      );
+      await assert.rejects(
+        runBrowser('browser_probe', {
+          ...binding,
+          tests: [
+            {
+              fields: [
+                {
+                  name: 'private',
+                  target: { selector: '#snapshot input[type=password]' },
+                  read: 'value',
+                  expected: 'x',
+                },
+              ],
+            },
+          ],
+        }),
+        /sensitive/i,
       );
       const posted = { within: path, selector: '[data-posted]', count: 1 };
       const archivePath = [{ role: 'region', name: 'Archive' }, dispatch, ship];
@@ -990,6 +1094,32 @@ async function run() {
         assert.ok(
           z.object({ verified: z.literal(true) }).safeParse(checkedQuote).success,
           JSON.stringify(checkedQuote),
+        );
+        const ready = {
+          fields: [
+            {
+              name: 'checked',
+              target: { selector: '#recalc input' },
+              read: 'checked',
+              expected: true,
+            },
+            {
+              name: 'selected',
+              target: { selector: '#recalc select' },
+              read: 'selected',
+              expected: ['B'],
+            },
+            { name: 'summary', target: { selector: '#recalc b' }, expected: 'Final' },
+          ],
+        };
+        const calculated = await act({
+          action: 'click',
+          target: { selector: '#calculate' },
+          verify: { condition: ready, stableMs: 180, timeout: 2600 },
+        });
+        assert.ok(
+          z.object({ verified: z.literal(true) }).safeParse(calculated).success,
+          JSON.stringify(calculated),
         );
         const viewInvoice = { role: 'button', visibleText: 'View invoice' };
         assert.equal((await locate(viewInvoice)).total, 2);

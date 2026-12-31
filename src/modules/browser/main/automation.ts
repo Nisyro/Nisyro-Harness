@@ -1,3 +1,4 @@
+import type { fieldAssertion } from './read-fields';
 import type { regionPath } from './locator';
 import { hasSemanticField } from './locator-filter';
 import { wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
@@ -58,6 +59,7 @@ export async function waitFor(
     role?: string;
     name?: string;
     within?: string | z.output<typeof regionPath>;
+    fields?: z.output<typeof fieldAssertion.fields>;
     count?: number;
   },
   signal: AbortSignal,
@@ -76,6 +78,7 @@ export async function waitFor(
   if (
     event &&
     !hasSemanticField(input) &&
+    !input.fields &&
     !input.selector &&
     !input.text &&
     !input.role &&
@@ -89,6 +92,7 @@ export async function waitFor(
     return matched;
   let stableSince = 0;
   let missingRegion: number | undefined;
+  let pendingFields: string[] | undefined;
   let previous = '';
   do {
     signal.throwIfAborted();
@@ -99,9 +103,11 @@ export async function waitFor(
           matched: z.boolean(),
           signature: z.string(),
           missingRegion: z.int().positive().max(6).optional(),
+          pendingFields: z.array(z.string().max(40)).max(20).optional(),
         })
         .parse(result);
       missingRegion = sample.missingRegion;
+      pendingFields = sample.pendingFields;
       if (sample.matched) {
         if (!input.stableMs) return matched;
         const signature = tab.revision + '-' + sample.signature;
@@ -116,6 +122,8 @@ export async function waitFor(
     }
     await delay(120, undefined, { signal });
   } while (Date.now() < until);
+  if (pendingFields?.length)
+    throw new Error('Wait timed out. Check fields: ' + pendingFields.join(', ') + '.');
   if (missingRegion)
     throw new Error(
       'Wait timed out. Missing region at level ' +

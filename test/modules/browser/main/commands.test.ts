@@ -285,6 +285,53 @@ it('checks snapshot expectation types before guarded clicks and frame assertions
   ])
     expect(tools.browser_act.schema.safeParse({ ...guard, ...extra }).success).toBe(false);
 });
+it('accepts exact field outcomes and rejects conflicting selectors in waits and verification', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 1 };
+  const frameId = 'a'.repeat(32);
+  const target = { label: 'Amount' };
+  const field = { name: 'amount', target, read: 'value', expected: '10' };
+  const fields = [field];
+  for (const [condition, valid] of [
+    [{ fields }, true],
+    [{ fields, urlIncludes: 'review' }, true],
+    [{ fields, role: 'button' }, false],
+    [{ fields, selector: 'input' }, false],
+    [{ fields, exact: false }, false],
+    [{ fields, within: 'row' }, false],
+    [{ fields, count: 0 }, false],
+    [{ fields, state: 'hidden' }, false],
+    [{ fields: [] }, false],
+    [{ fields: [field, field] }, false],
+    [{ fields: [{ ...field, expected: 10 }] }, false],
+  ] as const) {
+    const verify = { condition };
+    expect(tools.browser_probe.schema.safeParse({ ...binding, tests: [condition] }).success).toBe(
+      valid,
+    );
+    expect(
+      tools.browser_wait.schema.safeParse({ tabId: binding.tabId, ...condition }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_frame_act.schema.safeParse({
+        ...binding,
+        frameId,
+        action: 'click',
+        target,
+        verify,
+      }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [
+          { action: 'wait', condition },
+          { action: 'require', condition },
+          { action: 'click', target, verify },
+        ],
+      }).success,
+    ).toBe(valid);
+  }
+});
 it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);
@@ -1113,6 +1160,8 @@ it('resolves every browser action to the matching live help fragment', async () 
         .object({ const: z.string().optional(), enum: z.array(z.string()).optional() })
         .parse(schema.properties.action);
       expect(key.enum ?? [key.const]).toContain(action);
+      if (command === 'browser_program')
+        expect(Object.keys(schema.properties)[0], action).toBe('action');
       expect(result.fields).toEqual(Object.keys(schema.properties));
       expect(result.required).toEqual(schema.required);
     }
