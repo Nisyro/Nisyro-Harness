@@ -230,6 +230,61 @@ it('binds named snapshots to a revision and validates reads across standalone an
     ).toBe(valid);
   }
 });
+it('checks snapshot expectation types before guarded clicks and frame assertions', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 2 };
+  const frameId = 'a'.repeat(32);
+  const target = { selector: '#amount' };
+  for (const [read, expected, valid] of [
+    ['text', '', true],
+    ['value', '10', true],
+    ['role', 'button', true],
+    ['datetime', '2026-12-01', true],
+    ['checked', 'mixed', true],
+    ['checked', false, true],
+    ['checked', 'true', false],
+    ['selected', ['x', 'y'], true],
+    ['selected', 'x', false],
+    ['enabled', false, true],
+    ['expanded', 'false', false],
+    ['text', 42, false],
+    ['ref', '', false],
+    ['ref', 'a-1', true],
+    ['value', 'x'.repeat(4001), false],
+  ] as const) {
+    const fields = [{ name: 'amount', target, read, expected }];
+    const request = { action: 'click', target, requireFields: fields };
+    const assertion = { action: 'assertFields', fields };
+    expect(
+      tools.browser_program.schema.safeParse({ ...binding, steps: [assertion, request] }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_frame_read.schema.safeParse({ ...binding, frameId, ...assertion }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...request }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_act.schema.safeParse({
+        ...binding,
+        action: 'click',
+        selector: '#save',
+        requireFields: fields,
+      }).success,
+    ).toBe(valid);
+  }
+  const guard = { action: 'click', requireFields: [{ name: 'amount', target, expected: '10' }] };
+  for (const extra of [
+    { selector: '#save' },
+    { ...binding, x: 1, y: 1 },
+    { ...binding, selector: '#save', requireFields: [] },
+    {
+      ...binding,
+      selector: '#save',
+      requireFields: [...guard.requireFields, ...guard.requireFields],
+    },
+  ])
+    expect(tools.browser_act.schema.safeParse({ ...guard, ...extra }).success).toBe(false);
+});
 it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

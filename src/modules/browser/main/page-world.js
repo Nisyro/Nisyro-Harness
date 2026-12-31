@@ -858,9 +858,9 @@ export default function pageAction(input, nonce, generation) {
         throw Error('Unsupported field property.');
     }
   }
-  if (input.action === 'readFields') {
+  function snapshotFields(requested, compare) {
     let size = 0;
-    const fields = input.fields.map((field) => {
+    const fields = requested.map((field) => {
       try {
         const element = uniqueField(field.target);
         const value = readProperty(element, field.read);
@@ -869,6 +869,8 @@ export default function pageAction(input, nonce, generation) {
           (Array.isArray(value) && value.some((item) => item.length > 4000))
         )
           throw Error('Field exceeds 4000 characters. Narrow the target or use paginated reads.');
+        if (compare && JSON.stringify(value) !== JSON.stringify(field.expected))
+          throw Error('Value changed. Read the fields again before continuing.');
         const result = { name: field.name, read: field.read, value };
         size += JSON.stringify(result).length;
         if (size > 20000) throw Error('Snapshot exceeds 20000 characters. Request fewer fields.');
@@ -877,8 +879,16 @@ export default function pageAction(input, nonce, generation) {
         throw Error('Field ' + field.name + ': ' + error.message);
       }
     });
-    return { fields };
+    return compare ? { matched: true, count: fields.length } : { fields };
   }
+  if (input.action === 'readFields' || input.action === 'assertFields')
+    return snapshotFields(input.fields, input.action === 'assertFields');
+  function checkGuards() {
+    if (input.requireForm) assertForm(input.requireForm);
+    if (input.requireFields) snapshotFields(input.requireFields, true);
+    return { matched: true };
+  }
+  if (input.action === 'checkGuards') return checkGuards();
   function assertForm(fields) {
     const seen = new Set();
     for (const [index, field] of fields.entries()) {
@@ -2781,7 +2791,7 @@ export default function pageAction(input, nonce, generation) {
       )
         throw Error('Pagination control changed before activation. Inspect again.');
     }
-    if (input.requireForm) assertForm(input.requireForm);
+    checkGuards();
     el.click();
     return { activated: true };
   }

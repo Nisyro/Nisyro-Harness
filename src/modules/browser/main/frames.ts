@@ -1,4 +1,4 @@
-import { fieldsStep } from './read-fields';
+import { fieldsStep, fieldAssertion, clickGuards } from './read-fields';
 import { wheelAction, hasDistance, wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { formAssertion } from './form-assertion';
 import { programTarget, resolveLocator, regionPath } from './locator';
@@ -88,6 +88,7 @@ function validReadScope(input: object) {
 function readActions<T extends z.ZodRawShape>(scope: T) {
   return [
     z.strictObject({ ...scope, ...formAssertion }),
+    z.strictObject({ ...scope, ...fieldAssertion }),
     z.strictObject({ ...scope, ...fieldsStep }),
     z
       .strictObject({ ...scope, action: z.literal('find'), ...findOptions, ...findScope })
@@ -233,6 +234,7 @@ function inputActions<T extends z.ZodRawShape>(scope: T) {
       action: z.literal('click'),
       verify,
       requireForm: formAssertion.fields.optional(),
+      requireFields: fieldAssertion.fields.optional(),
     }),
     z.strictObject({
       ...scope,
@@ -539,7 +541,11 @@ export async function visitFrame(
       );
       return outcome;
     };
-    if (input.action === 'assertForm' || input.action === 'readFields')
+    if (
+      input.action === 'assertForm' ||
+      input.action === 'readFields' ||
+      input.action === 'assertFields'
+    )
       return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'locate')
       return { ...info, untrusted: await readDocument({ ...input, action: 'locateAll' }) };
@@ -698,11 +704,11 @@ export async function visitFrame(
         if (current !== boundRef)
           throw new Error('Frame target changed before input. Inspect the frame again.');
       };
-      const required = act.action === 'click' ? act.requireForm : undefined;
-      const verifyForm = async () => {
-        if (required) await readDocument({ action: 'assertForm', fields: required });
+      const required = act.action === 'click' ? clickGuards(act) : undefined;
+      const verifyGuards = async () => {
+        if (required) await readDocument(required);
       };
-      if (required) await verifyForm();
+      if (required) await verifyGuards();
       const first = await bounds(undefined, !confirm);
       if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
       const readWheel = async () =>
@@ -899,13 +905,14 @@ export async function visitFrame(
           if (!after.exposed || after.x !== before.x || after.y !== before.y)
             throw new Error('Target moved during hover. Inspect again.');
           if (confirm) await confirm();
-          if (required) await verifyForm();
+          if (required) await verifyGuards();
           check();
           dispatched?.();
           const activation = z.object({ activated: z.boolean() }).parse(
             await evaluate({
               action: 'activateControl',
-              requireForm: required,
+              requireForm: required?.requireForm,
+              requireFields: required?.requireFields,
               documentOnly: true,
               ref: boundRef,
               next: nextControl,
