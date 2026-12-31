@@ -1,3 +1,4 @@
+import { dispatchScenario } from './browser-eval-dispatch';
 import { zoomScenario } from './browser-eval-zoom';
 import { revisionScenario } from './browser-eval-revision';
 import { routingScenario } from './browser-eval-routing';
@@ -94,6 +95,7 @@ export function endpoint(value: string | undefined) {
   return url.href;
 }
 export const tasks = [
+  'dispatch',
   'revision',
   'routing',
   'recovery',
@@ -234,6 +236,7 @@ function researchScenario(seed: number) {
   return { random, task: 'research' as const, html, prompt, events, score, pageFor };
 }
 export function scenario(task: Task, seed: number) {
+  if (task === 'dispatch') return dispatchScenario(seed);
   if (task === 'zoom') return zoomScenario(seed);
   if (task === 'revision') return revisionScenario(seed);
   if (task === 'routing') return routingScenario(seed);

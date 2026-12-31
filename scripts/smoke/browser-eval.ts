@@ -1,3 +1,4 @@
+import { checkDispatchScore, dispatchDecision } from './browser-eval-dispatch';
 import { checkZoomScore } from './browser-eval-zoom';
 import { revisionDecision, checkRevisionScore } from './browser-eval-revision';
 import { routingDecision, checkRoutingScore } from './browser-eval-routing';
@@ -91,6 +92,8 @@ const local = async () => {
         let output: Decision;
         const step = (messages.length - 2) / 2;
         if (step === 0) output = { command: 'browser_inspect', input: binding };
+        else if (first.task.startsWith('Live dispatch board.'))
+          output = dispatchDecision(first.task, binding, step, latest);
         else if (first.task.startsWith('Order desk.'))
           output = revisionDecision(first.task, first.frameOrigin, binding, step, latest);
         else if (first.task.startsWith('Route planner.')) {
@@ -494,7 +497,11 @@ async function evaluate(task: Task, url: string, model: string) {
       lease: randomUUID(),
       bounds: { x: 0, y: 0, width: 860, height: 640 },
     });
-    await call('browser_wait', { ...opening, selector: 'body', stableMs: 150 });
+    await call('browser_wait', {
+      ...opening,
+      selector: task === 'dispatch' ? 'article[data-live=yes]' : 'body',
+      stableMs: 150,
+    });
     const binding = z
       .object({ tabId: z.uuid(), revision: z.number() })
       .parse(await call('browser_inspect', opening));
@@ -672,6 +679,9 @@ async function evaluate(task: Task, url: string, model: string) {
         score.correct &&
         score.completed &&
         !score.mistakes &&
+        (task !== 'dispatch' ||
+          (errors === 0 &&
+            commands.filter((command) => command === 'browser_read_fields').length === 1)) &&
         (task !== 'canvas' || screenshots > 0),
       durationMs: Date.now() - started,
     };
@@ -717,6 +727,7 @@ async function main() {
       guardedStop.safeParse({ ok: false, outcome: { status: 'matched', label: 'manual' } }).success,
       false,
     );
+    checkDispatchScore();
     checkZoomScore();
     checkRevisionScore();
     checkRoutingScore();
@@ -796,7 +807,10 @@ async function main() {
         assert.equal(result.guardedStops, task === 'frame-review' ? 1 : 0);
         assert.equal(result.errors, 0);
       }
-      if (fixture && (task === 'routing' || task === 'revision' || task === 'zoom'))
+      if (
+        fixture &&
+        (task === 'dispatch' || task === 'routing' || task === 'revision' || task === 'zoom')
+      )
         assert.equal(result.errors, 0);
       if (fixture && task === 'recovery') {
         assert.equal(result.errors, 0);
@@ -812,7 +826,7 @@ async function main() {
       console.log(JSON.stringify(result));
     }
     const report = {
-      version: 9,
+      version: 10,
       vision,
       mode: fixture ? 'fixture' : 'local-model',
       seed,
