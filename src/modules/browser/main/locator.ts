@@ -16,7 +16,8 @@ function validQuery(value: z.output<typeof query>) {
 }
 const message = 'Supply a selector, role and name, visibleText, label, placeholder or anyOf.';
 const scopeQuery = query.refine(validQuery, message);
-const scoped = query.extend({ within: z.union([ref, scopeQuery]).optional() });
+export const regionPath = z.array(scopeQuery).min(1).max(6);
+const scoped = query.extend({ within: z.union([ref, scopeQuery, regionPath]).optional() });
 const direct = z.strictObject({ ref });
 export const immediateTarget = z.union([scoped.refine(validQuery, message), direct]);
 export const programTarget = z.union([
@@ -26,6 +27,7 @@ export const programTarget = z.union([
 
 const targetMatches = z.object({
   total: z.int().nonnegative(),
+  missingRegion: z.int().positive().optional(),
   matches: z.array(z.object({ ref: z.string() })),
 });
 
@@ -37,12 +39,14 @@ export async function resolveLocator(
   source: 'tab' | 'frame' = 'tab',
 ) {
   const locate = source === 'frame' ? 'browser_frame_read with action locate' : 'browser_locate';
+  let missingRegion: number | undefined;
   const find = async (query: object, kind: 'region' | 'target') => {
     check();
     const result = targetMatches.parse(
       await read({ ...query, action: 'locateAll', offset: 0, limit: 1 }),
     );
     check();
+    missingRegion = result.missingRegion;
     if (result.total > 1)
       throw new Error(
         'Matched ' +
@@ -65,12 +69,21 @@ export async function resolveLocator(
   const { within, waitMs, ...query } = target;
   const until = Date.now() + waitMs;
   for (;;) {
-    const parent = typeof within === 'object' ? await find(within, 'region') : within;
+    const parent =
+      typeof within === 'object' && !Array.isArray(within) ? await find(within, 'region') : within;
     const candidate =
       within && !parent ? undefined : await find({ ...query, within: parent }, 'target');
     if (candidate) return candidate;
     const remaining = until - Date.now();
     if (remaining <= 0) {
+      if (missingRegion)
+        throw new Error(
+          'Matched 0 regions at level ' +
+            missingRegion +
+            '. Use ' +
+            locate +
+            ' to inspect the enclosing region.',
+        );
       if (within && !parent)
         throw new Error('Matched 0 regions. Use ' + locate + ' to inspect the enclosing region.');
       throw new Error('Matched 0 targets. Use ' + locate + ' to narrow the target.');

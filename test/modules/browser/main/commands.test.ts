@@ -103,6 +103,54 @@ it('accepts visible text for scoped fields and rejects text modifiers on pinned 
     }).success,
   ).toBe(false);
 });
+it('uses bounded nonrecursive region paths across previews, edits and form guards', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 1 },
+    frameId = 'a'.repeat(32);
+  const region = { selector: 'section', has: { visibleText: 'Active' } };
+  for (const [within, valid] of [
+    [[region], true],
+    [[region, { role: 'group', name: 'Destination' }], true],
+    [Array(6).fill(region), true],
+    [[], false],
+    [Array(7).fill(region), false],
+    [[{ ref: 'old' }], false],
+    [[{ ...region, within: [region] }], false],
+    [[{ ...region, waitMs: 1 }], false],
+    [[{ hasText: 'alone' }], false],
+    [[{}], false],
+  ] as const) {
+    const target = { within, label: 'City' };
+    const fields = [{ target, expected: { value: 'Delft' } }];
+    expect(tools.browser_locate.schema.safeParse({ ...binding, ...target }).success).toBe(valid);
+    expect(
+      tools.browser_frame_read.schema.safeParse({
+        ...binding,
+        frameId,
+        action: 'locate',
+        ...target,
+      }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_frame_act.schema.safeParse({
+        ...binding,
+        frameId,
+        action: 'fill',
+        target,
+        text: 'Delft',
+      }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [
+          { action: 'fill', target, text: 'Delft' },
+          { action: 'assertForm', fields },
+          { action: 'click', target: { selector: 'button' }, requireForm: fields },
+        ],
+      }).success,
+    ).toBe(valid);
+  }
+});
 it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

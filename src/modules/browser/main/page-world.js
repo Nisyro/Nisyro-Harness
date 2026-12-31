@@ -379,6 +379,7 @@ export default function pageAction(input, nonce, generation) {
     for (const el of candidates(filter)) {
       if (!visible(el)) continue;
       if (scope) {
+        if (filter.strictWithin && el === scope) continue;
         let node = el;
         while (node && !scope.contains(node))
           node = node.getRootNode().host ?? node.ownerDocument.defaultView?.frameElement;
@@ -639,7 +640,40 @@ export default function pageAction(input, nonce, generation) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
     return { count };
   }
+  function resolvePath(regions) {
+    let within;
+    for (const [index, query] of regions.entries()) {
+      let region;
+      let total = 0;
+      for (const match of findSemantic({ ...query, within, strictWithin: true })) {
+        region = match;
+        total++;
+      }
+      if (!total) return { missingRegion: index + 1 };
+      if (total > 1)
+        throw Error(
+          'Matched ' +
+            total +
+            ' regions at level ' +
+            (index + 1) +
+            '. Narrow that region before continuing.',
+        );
+      if (input.documentOnly && region.ownerDocument !== document)
+        throw Error('Region belongs to another document.');
+      within = reference(region);
+    }
+    return { within };
+  }
   if (input.action === 'locateAll') {
+    if (Array.isArray(input.within)) {
+      const region = resolvePath(input.within);
+      if (region.missingRegion)
+        return { ...snapshot([], 'matches'), missingRegion: region.missingRegion };
+      return snapshot(
+        findSemantic({ ...input, within: region.within, strictWithin: true }),
+        'matches',
+      );
+    }
     const matches = input.ref
       ? [target()]
       : input.role ||
@@ -752,6 +786,12 @@ export default function pageAction(input, nonce, generation) {
       if (!found) throw Error('Missing ' + kind + '.');
       return found;
     };
+    if (Array.isArray(spec.within)) {
+      const region = resolvePath(spec.within);
+      if (region.missingRegion)
+        throw Error('Missing region at level ' + region.missingRegion + '.');
+      return unique({ ...spec, within: region.within, strictWithin: true }, 'control');
+    }
     const within =
       typeof spec.within === 'object' ? reference(unique(spec.within, 'region')) : spec.within;
     if (within && resolveRef(within).ownerDocument !== document)

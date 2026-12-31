@@ -38,7 +38,7 @@ async function run() {
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
         render();
-      </script><div id="invoices"><div class="invoice"><small>Invoice 482</small><button aria-label="Inspect" onclick="this.closest('#invoices').querySelector('h4').textContent='Receipt 482'"><span>View   <b>invoice</b></span></button></div><div class="invoice"><small>Invoice 4820</small><button aria-label="Inspect" onclick="document.querySelector('output').textContent='Wrong'"><span>View invoice</span></button></div><h4></h4><button id="relabel" onmouseenter="this.textContent='Abort transfer'" onclick="document.querySelector('output').textContent='Wrong'">Preview transfer</button><button hidden>View invoice</button></div><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location"><span>Office emblem</span>';</script>`);
+      </script><div id="invoices"><div class="invoice"><small>Invoice 482</small><button aria-label="Inspect" onclick="this.closest('#invoices').querySelector('h4').textContent='Receipt 482'"><span>View   <b>invoice</b></span></button></div><div class="invoice"><small>Invoice 4820</small><button aria-label="Inspect" onclick="document.querySelector('output').textContent='Wrong'"><span>View invoice</span></button></div><h4></h4><div id="lanes" style="display:flex"><div role="region" aria-label="Current"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="Bath"><button type="button" onclick="this.closest('#lanes').querySelector('em').textContent='Current '+this.previousElementSibling.value">Post</button></span></div></div><div role="region" aria-label="Archive"><div class="dispatch"><small>Cart 18</small><span role="group" aria-label="Ship"><input size="5" aria-label="Port" value="York"><button type="button" onclick="document.querySelector('output').textContent='Wrong'">Post</button></span></div></div><em>None</em></div><div class="relocating"><div class="slot"><button onmouseenter="this.closest('.relocating').className='relocated'" onclick="document.querySelector('output').textContent='Wrong'">Move entry</button></div></div><button id="relabel" onmouseenter="this.textContent='Abort transfer'" onclick="document.querySelector('output').textContent='Wrong'">Preview transfer</button><button hidden>View invoice</button></div><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location"><span>Office emblem</span>';</script>`);
       return;
     }
     if (request.url === '/choices' || request.url === '/choices?again') {
@@ -343,6 +343,55 @@ async function run() {
       const field = {
         anyOf: [{ label: 'delivery city' }, { selector: '#city', placeholder: 'City or town' }],
       };
+      const current = { role: 'region', name: 'Current' };
+      const dispatch = { selector: '.dispatch', has: { visibleText: 'Cart 18' } };
+      const ship = { role: 'group', name: 'Ship' };
+      const path = [current, dispatch, ship];
+      const port = { label: 'Port', within: path };
+      const post = { role: 'button', name: 'Post', within: path };
+      assert.equal((await locateFields(port)).matches[0]!.value, 'Bath');
+      assert.equal((await locateFields({ ...ship, within: path })).total, 0);
+      assert.equal(
+        (await locateFields({ ...port, within: [current, dispatch, dispatch] })).total,
+        0,
+      );
+      await assert.rejects(
+        locateFields({ ...port, within: [{ selector: '#lanes' }, dispatch] }),
+        /Matched 2 regions at level 2/,
+      );
+      const missing = { ...port, within: [current, { selector: '.missing' }, ship] };
+      z.object({ untrusted: z.object({ total: z.literal(0), missingRegion: z.literal(2) }) }).parse(
+        await runBrowser('browser_locate', { ...binding, ...missing }),
+      );
+      await stopped({ action: 'fill', target: { ...missing, waitMs: 140 }, text: 'Wrong' });
+      await stopped({
+        action: 'click',
+        target: {
+          selector: 'button',
+          within: [{ selector: '.relocating' }, { selector: '.slot' }],
+        },
+      });
+      const fields = [
+        { target: port, expected: { value: 'Lyon' } },
+        {
+          target: { ...port, within: [{ role: 'region', name: 'Archive' }, dispatch, ship] },
+          expected: { value: 'York' },
+        },
+      ];
+      const nested = await plan(
+        { action: 'fill', target: port, text: 'Lyon' },
+        { action: 'assertForm', fields },
+        {
+          action: 'click',
+          target: post,
+          requireForm: fields,
+          verify: { condition: { selector: '#lanes em', text: 'Current Lyon' } },
+        },
+      );
+      assert.ok(
+        z.object({ complete: z.literal(true) }).safeParse(nested).success,
+        JSON.stringify(nested),
+      );
       const caption = { visibleText: 'view  INVOICE' };
       const invoice = { selector: '.invoice', has: { visibleText: 'Invoice 482' } };
       const view = { role: 'button', ...caption };
@@ -668,6 +717,30 @@ async function run() {
         };
         assert.equal((await locate(field)).total, 1);
         assert.equal((await locate({ placeholder: 'City or town' })).total, 2);
+        const path = [
+          { role: 'region', name: 'Current' },
+          { selector: '.dispatch', has: { visibleText: 'Cart 18' } },
+          { role: 'group', name: 'Ship' },
+        ];
+        const port = { label: 'Port', within: path };
+        assert.equal((await locate(port)).total, 1);
+        await assert.rejects(
+          locate({ ...port, within: [{ selector: '#lanes' }, { selector: '.dispatch' }] }),
+          /Matched 2 regions at level 2/,
+        );
+        await act({ action: 'fill', target: port, text: 'Riga' });
+        const fields = [{ target: port, expected: { value: 'Riga' } }];
+        await read({ action: 'assertForm', fields });
+        const nested = await act({
+          action: 'click',
+          target: { role: 'button', name: 'Post', within: path },
+          requireForm: fields,
+          verify: { condition: { selector: '#lanes em', text: 'Current Riga' } },
+        });
+        assert.ok(
+          z.object({ verified: z.literal(true) }).safeParse(nested).success,
+          JSON.stringify(nested),
+        );
         const viewInvoice = { role: 'button', visibleText: 'View invoice' };
         assert.equal((await locate(viewInvoice)).total, 2);
         await assert.rejects(act({ action: 'click', target: viewInvoice }), /Matched 2 targets/i);

@@ -1,5 +1,33 @@
 # Controls
 
+## Locate a control in nested regions
+
+For repeated records inside tabs, boards or groups, use within as an array of one to six region queries. Put the outermost region first. Each region must resolve to a single visible element strictly inside the previous one. The target must be a descendant of the last region. Choose each level using selector, role with name, label, placeholder, visibleText or anyOf. Add has, hasNot, hasText or hasNotText to disambiguate. Use refs separately. Do not nest within or waitMs inside the array.
+
+```js
+const within = [
+  { role: 'region', name: 'Current orders' },
+  { selector: 'article', has: { visibleText: 'Order 407' } },
+  { role: 'group', name: 'Shipping' },
+];
+const target = { within, role: 'button', name: 'Edit' };
+const preview = await tools.nisyro({
+  command: 'browser_locate',
+  input: { tabId, revision, ...target },
+});
+if (preview.isError || preview.data.untrusted.total !== 1) return preview;
+return await tools.nisyro({
+  command: 'browser_program',
+  input: {
+    tabId,
+    revision,
+    steps: [{ action: 'click', target: { ...target, waitMs: 1500 } }],
+  },
+});
+```
+
+The page resolves all levels in one read. A missing region yields total 0 and missingRegion with a one-based level in the preview. A missing target has no missingRegion. Ambiguity stops immediately, even if only one matching region contains a matching control. Use waitMs on the program target to wait for a missing region or control. The next attempt resolves the entire path again. Use the same path for assertForm and requireForm, and for locate or target inside a frame. Reinspect after a pre-input change.
+
 ## Locate by rendered text
 
 Use visibleText when a page presents a phrase without a useful accessible name. The query normalizes whitespace, ignores case and matches the full rendered text unless exact:false. It keeps the innermost matching elements after applying the other filters. For a caption wrapped in a span inside a button, use {role:'button', visibleText:'View invoice'} to target the whole button. A plain visibleText query can return the span. Use hasText to retain every matching container instead. A placeholder or current input value does not count as rendered text.
@@ -55,7 +83,7 @@ return await tools.nisyro({
 });
 ```
 
-Use the same fields with browser_wait, browser_probe or a verification condition. Use count:1 to reject ambiguous matches. For frame content use locate in browser_frame_read and pass the query as target for browser_frame_act. Program targets accept within as a region ref or a fresh query. Location previews take a ref for within.
+Use the same fields with browser_wait, browser_probe or a verification condition. Use count:1 to reject ambiguous matches. For frame content use locate in browser_frame_read and pass the query as target for browser_frame_act. Program targets accept within as a region ref or a fresh query. Location previews take a ref or a region array for within.
 
 ## Send wheel input to a custom control
 

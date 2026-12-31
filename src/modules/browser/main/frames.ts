@@ -1,6 +1,6 @@
 import { wheelAction, hasDistance, wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { formAssertion } from './form-assertion';
-import { programTarget, resolveLocator } from './locator';
+import { programTarget, resolveLocator, regionPath } from './locator';
 import { locatorFilter, hasSemanticField } from './locator-filter';
 import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
@@ -101,7 +101,7 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
         selector: selector.optional(),
         role: z.string().trim().min(1).max(512).optional(),
         name: z.string().trim().min(1).max(512).optional(),
-        within: ref.optional(),
+        within: z.union([ref, regionPath]).optional(),
         exact: z.boolean().default(true),
         inViewport: z.boolean().optional(),
         ...locatorFilter,
