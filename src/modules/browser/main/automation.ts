@@ -261,6 +261,29 @@ async function locate(tab: VisibleTab, target: Target) {
     await page(tab, { action: 'locate', ref: target.ref, selector: target.selector }),
   );
 }
+const endpoint = point.extend({ ref: z.string(), hitRef: z.string() });
+const dragPoints = z.object({ start: endpoint, end: endpoint });
+async function dragEndpoints(tab: VisibleTab, source: Target, to: Target) {
+  const bind = async ({ ref, selector, x, y, imagePoint }: Target) => {
+    if (!imagePoint) return { ref, selector, x, y };
+    const mapped = await locate(tab, { ref, selector, x, y, imagePoint });
+    return { x: mapped.x, y: mapped.y };
+  };
+  const request = { action: 'dragEndpoints', source: await bind(source), to: await bind(to) };
+  const read = async () => dragPoints.parse(await page(tab, request));
+  const points = await read();
+  return {
+    ...points,
+    verify: async () => {
+      if (source.imagePoint) await visualTarget(tab, source.imagePoint, false);
+      if (to.imagePoint) await visualTarget(tab, to.imagePoint, false);
+      if (JSON.stringify(await read()) !== JSON.stringify(points))
+        throw new Error(
+          'Drag source or destination changed during hover. Inspect both endpoints again.',
+        );
+    },
+  };
+}
 export async function interact(
   tab: Pick<Tab, 'contents' | 'revision'>,
   input: Interaction,
@@ -348,10 +371,14 @@ export async function interact(
     check();
     if (tab.revision !== revision)
       throw new Error('Page changed while preparing input. Inspect again.');
+    const drag =
+      input.action === 'drag' && input.to ? await dragEndpoints(tab, input, input.to) : undefined;
+    if (input.action === 'drag' && !drag) throw new Error('Supply a drag destination.');
     const start =
-      input.action === 'check'
+      drag?.start ??
+      (input.action === 'check'
         ? point.extend({ skip: z.boolean().optional() }).parse(await page(tab, input))
-        : await locate(tab, input);
+        : await locate(tab, input));
     if ('skip' in start && start.skip) return;
     const mouse = (type: string, position: z.output<typeof point>, count = 0, held = false) =>
       send('dispatchMouseEvent', {
@@ -362,17 +389,20 @@ export async function interact(
         clickCount: count,
         buttons: held || type === 'mousePressed' ? 1 : 0,
       });
-    const visualEnd = input.to?.imagePoint ? await locate(tab, input.to) : undefined;
     await mouse('mouseMoved', start);
     if (input.action === 'hover') return;
-    const end = visualEnd ?? (input.to ? await locate(tab, input.to) : start);
+    const end = drag?.end ?? start;
     const verifyHit = async (target: ImagePoint, expected: object) => {
       if (JSON.stringify(await visualTarget(tab, target, false)) !== JSON.stringify(expected))
         throw new Error('Target changed during hover. Capture the visible tab again.');
     };
-    if (input.imagePoint) await verifyHit(input.imagePoint, start);
-    if (input.to?.imagePoint) await verifyHit(input.to.imagePoint, end);
-    if (beforePress) {
+    if (drag) {
+      await waitForPaint(tab.contents);
+      check();
+      await beforePress?.();
+      await drag.verify();
+    } else if (input.imagePoint) await verifyHit(input.imagePoint, start);
+    if (!drag && beforePress) {
       const current = await locate(tab, input);
       if (current.x !== start.x || current.y !== start.y)
         throw new Error('Control moved before click. Inspect the page again.');

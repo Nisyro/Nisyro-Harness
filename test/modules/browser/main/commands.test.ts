@@ -168,6 +168,32 @@ describe('Browser command domain', () => {
   });
 });
 
+it('exposes scoped drag endpoints with optional verification in browser programs', async () => {
+  const target = { role: 'button', name: 'Move', within: { selector: '.todo' } };
+  const to = { selector: '.destination', waitMs: 500 };
+  const step = {
+    action: 'drag',
+    target,
+    to,
+    verify: { condition: { selector: '.done', text: 'Moved' } },
+  };
+  const valid = (extra: object) =>
+    tools.browser_program.schema.safeParse({
+      tabId: crypto.randomUUID(),
+      revision: 1,
+      steps: [{ ...step, ...extra }],
+    }).success;
+  expect(valid({})).toBe(true);
+  expect(valid({ to: { ref: 'zone' } })).toBe(true);
+  expect(valid({ to: { x: 1, y: 2 } })).toBe(false);
+  expect(valid({ to: undefined })).toBe(false);
+  expect(valid({ target: undefined })).toBe(false);
+  expect(valid({ to: { ...to, ref: 'other' } })).toBe(false);
+  expect(valid({ verify: { condition: {} } })).toBe(false);
+  await expect(
+    tools.browser_guide.execute({ command: 'browser_program', action: 'drag' }, session),
+  ).resolves.toMatchObject({ required: expect.arrayContaining(['action', 'target', 'to']) });
+});
 it('rejects ambiguous program proof requests before dispatch', () => {
   const scope = { tabId: crypto.randomUUID(), revision: 1 };
   const step = { action: 'click', target: { selector: 'button' } };

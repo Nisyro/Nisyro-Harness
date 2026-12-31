@@ -236,16 +236,16 @@ export default function pageAction(input, nonce, generation) {
       yield el;
     }
   }
-  function target() {
-    if (input.ref && input.selector) throw Error('Use just one target: ref or selector.');
-    if (input.ref) {
-      const element = resolveRef(input.ref);
+  function target(spec = input) {
+    if (spec.ref && spec.selector) throw Error('Use just one target: ref or selector.');
+    if (spec.ref) {
+      const element = resolveRef(spec.ref);
       if (input.documentOnly && element.ownerDocument !== document)
         throw Error('Target belongs to another document. Inspect that frame first.');
       return element;
     }
-    if (input.selector) {
-      const matches = Array.from(query(input.selector));
+    if (spec.selector) {
+      const matches = Array.from(query(spec.selector));
       if (matches.length !== 1)
         throw Error(
           'Expected exactly one element, matched ' +
@@ -2125,6 +2125,37 @@ export default function pageAction(input, nonce, generation) {
       name: item.name,
       bounds: position(control),
     };
+  }
+  if (input.action === 'dragEndpoints') {
+    function endpoint(spec) {
+      let { x, y } = spec;
+      let el;
+      if (x !== undefined || y !== undefined) {
+        if (spec.ref || spec.selector || x === undefined || y === undefined)
+          throw Error('Use one drag ref, selector or coordinate pair.');
+      } else {
+        el = target(spec);
+        const box = position(el);
+        x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2;
+        y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
+      }
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+        throw Error('Both drag endpoints must be in the viewport. Scroll and inspect again.');
+      const node = hit(x, y);
+      if (!node || (el && !el.contains(node)))
+        throw Error('Drag endpoint is obscured. Inspect again.');
+      el ??= node;
+      if (!visible(el) || !visible(node) || node.closest(':disabled,[aria-disabled=true],[inert]'))
+        throw Error('Drag endpoint is hidden or disabled.');
+      ensureOrdinaryField(el);
+      ensureOrdinaryField(node);
+      return { x, y, ref: reference(el), hitRef: reference(node) };
+    }
+    const start = endpoint(input.source),
+      end = endpoint(input.to);
+    if (Math.round(start.x) === Math.round(end.x) && Math.round(start.y) === Math.round(end.y))
+      throw Error('Choose distinct drag endpoints.');
+    return { start, end };
   }
   if (input.action === 'point') {
     if (input.x < 0 || input.y < 0 || input.x >= innerWidth || input.y >= innerHeight)

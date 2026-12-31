@@ -24,6 +24,22 @@ async function run() {
   const runBrowser = (name: string, input: object = {}) =>
     executeDomainCommand(name, input, undefined, session);
   const site = createServer((request, response) => {
+    if (request.url === '/board') {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(`<!doctype html><style>body{margin:24px}section{display:flex;gap:80px;margin-bottom:32px}button{width:100px;height:60px;touch-action:none}#far{margin-top:1200px}</style>
+      <section id="work"><button id="card">Task</button><button id="done">Done</button></section>
+      <section><button id="other">Task</button><button>Done</button></section>
+      <button id="move">Shift</button><button id="replace">Replace</button>
+      <output>Idle</output><p>Press 0</p><div id="far">Outside</div>
+      <script>
+      const card=document.querySelector('#card'),statusLine=document.querySelector('output');let presses=0,held=false;
+      document.addEventListener('pointerdown',e=>{document.querySelector('p').textContent='Press '+(++presses);held=e.target===card && e.isTrusted;});
+      document.addEventListener('pointerup',e=>{if(held && e.isTrusted && e.target.id==='done')statusLine.textContent='Moved '+presses;held=false;});
+      document.querySelector('#move').onpointerenter=e=>{e.target.style.transform='translate(0,80px)'};
+      document.querySelector('#replace').onpointerenter=()=>{const done=document.querySelector('#done');done.replaceWith(done.cloneNode(true))};
+      </script>`);
+      return;
+    }
     if (request.url === '/pending-pages') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(`<!doctype html><button id="wrong" disabled>Archive</button><button id="more">Next</button><div id="loader" hidden>Loading</div><main><article>1</article></main><output>Clicks 0</output><footer hidden>Done</footer><script>
@@ -114,6 +130,109 @@ async function run() {
     const address = site.address();
     assert.ok(address && typeof address !== 'string');
     const url = 'http://127.0.0.1:' + address.port;
+    {
+      const opened = z
+        .object({ tabId: z.uuid() })
+        .parse(await runBrowser('browser_open', { url: new URL('/board', url).href }));
+      await browserModule.ipc!.call('placement', {
+        id: opened.tabId,
+        lease: randomUUID(),
+        bounds: { x: 0, y: 0, width: 720, height: 500 },
+      });
+      await runBrowser('browser_wait', { ...opened, selector: '#card' });
+      const binding = z
+        .object({ tabId: z.uuid(), revision: z.number() })
+        .parse(await runBrowser('browser_inspect', opened));
+      const direct = { ...binding, action: 'drag', selector: '#move', to: { selector: '#done' } };
+      await assert.rejects(
+        runBrowser('browser_act', direct),
+        /moved|changed|obscured/i,
+        'Pointer pressed after hover moved the source',
+      );
+      await assert.rejects(
+        runBrowser('browser_act', { ...direct, selector: '#replace' }),
+        /changed|stale/i,
+      );
+      await assert.rejects(
+        runBrowser('browser_act', { ...direct, selector: '#card', to: { selector: '#far' } }),
+        /viewport/i,
+      );
+      await assert.rejects(
+        runBrowser('browser_act', { ...direct, selector: '#card', to: { selector: '#card' } }),
+        /distinct|different/i,
+      );
+      const target = { role: 'button', name: 'Task', within: { selector: '#work' } };
+      const to = { role: 'button', name: 'Done', within: { selector: '#work' } };
+      const drag = {
+        action: 'drag',
+        target,
+        to,
+        verify: { condition: { selector: 'output', text: 'Moved 1' }, timeout: 1800 },
+      };
+      const failId = randomUUID();
+      const failed = await runBrowser('browser_program', {
+        ...binding,
+        programId: failId,
+        steps: [{ ...drag, to: { role: 'button', name: 'Done' } }],
+      });
+      z.object({ ok: z.literal(false), resumeFrom: z.literal(0), stoppedAt: z.literal(0) }).parse(
+        failed,
+      );
+      z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+        await runBrowser('browser_program_status', { programId: failId }),
+      );
+      await runBrowser('browser_wait', { ...opened, selector: 'p', text: 'Press 0', timeout: 500 });
+      const programId = randomUUID();
+      const plan = {
+        ...binding,
+        programId,
+        stepBudget: 1,
+        steps: [drag, { action: 'assert', target: { selector: 'output' }, contains: 'Moved 1' }],
+      };
+      const progress = await runBrowser('browser_program', plan);
+      z.object({ ok: z.literal(true), resumeFrom: z.literal(1) }).parse(progress);
+      z.object({
+        writes: z.tuple([
+          z.object({
+            action: z.literal('drag'),
+            status: z.literal('sent'),
+            verified: z.literal(true),
+          }),
+        ]),
+      }).parse(await runBrowser('browser_program_status', { programId }));
+      z.object({ complete: z.literal(true) }).parse(
+        await runBrowser('browser_program', { ...plan, resumeFrom: 1 }),
+      );
+      await runBrowser('browser_wait', { ...opened, selector: 'p', text: 'Press 1', timeout: 500 });
+      const uncertainId = randomUUID();
+      const uncertain = await runBrowser('browser_program', {
+        ...binding,
+        programId: uncertainId,
+        steps: [
+          {
+            ...drag,
+            verify: {
+              condition: { selector: 'output', text: 'Never' },
+              timeout: 400,
+              stableMs: 50,
+            },
+          },
+          { action: 'click', target },
+        ],
+      });
+      z.object({
+        ok: z.literal(false),
+        stoppedAt: z.literal(0),
+        writes: z.tuple([z.object({ action: z.literal('drag'), status: z.literal('verify') })]),
+      }).parse(uncertain);
+      await assert.rejects(
+        runBrowser('browser_act', { ...direct, selector: '#card' }),
+        /UNVERIFIED_WRITE_RETRY/,
+      );
+      await runBrowser('browser_wait', { ...opened, selector: 'p', text: 'Press 2', timeout: 500 });
+      await runBrowser('browser_inspect', opened);
+      await runBrowser('browser_tab', { ...opened, action: 'close' });
+    }
     const listPage = z
       .object({ tabId: z.uuid() })
       .parse(await runBrowser('browser_open', { url: new URL('/scroll-test', url).href }));
