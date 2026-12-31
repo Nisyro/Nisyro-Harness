@@ -2102,7 +2102,7 @@ export default function pageAction(input, nonce, generation) {
         const data = Object.fromEntries(
           Object.entries(input.fields).map(([name, spec]) => {
             if (
-              input.numericColumns?.includes(name) &&
+              input.summaryFields?.includes(name) &&
               spec.selector &&
               row.querySelectorAll(spec.selector).length !== 1
             )

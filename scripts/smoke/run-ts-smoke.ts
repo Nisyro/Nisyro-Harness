@@ -14,6 +14,7 @@ const smokes: Record<string, SmokeConfig> = {
     timeout: 45000,
     minify: false,
   },
+  'browser-controls-smoke': { external: ['node-pty', /^@earendil-works\//], timeout: 60000 },
   'browser-tables-smoke': { external: ['node-pty', /^@earendil-works\//], timeout: 60000 },
   'workspace-smoke': { external: ['node-pty', /^@earendil-works\//], timeout: 60000 },
   'remote-smoke': {

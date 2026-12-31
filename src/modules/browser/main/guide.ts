@@ -34,7 +34,7 @@ const topics = {
   },
   tables: {
     content: tables,
-    description: 'Discover repeated data, scroll nested lists and collect paginated rows.',
+    description: 'Collect paginated or scrolling lists and compute exact totals or grouped counts.',
   },
   visual: {
     content: visual,

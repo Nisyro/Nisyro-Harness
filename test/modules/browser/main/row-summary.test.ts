@@ -202,3 +202,129 @@ it('bounds raw rows, tracks issue offsets after an overlap and leaves streaming 
     summary: { complete: false, columns: { amount: { sum: '3' } } },
   });
 });
+
+it('validates grouping fields for collection and pagination, including count-only queries', () => {
+  for (const [groupBy, ok] of [
+    [[], false],
+    [['id', 'amount', 'id'], false],
+    [['link'], false],
+    [['no'], false],
+    [['id', 'amount'], true],
+    [['id'], true],
+    [['constructor'], false],
+    [['id', 'amount', 'a', 'b'], false],
+  ] as const) {
+    const query = { ...base, summary: { columns: [], groupBy } };
+    expect(collection.safeParse(query).success).toBe(ok);
+    expect(
+      pagination.safeParse({ ...query, next: { selector: 'button', name: 'Next' } }).success,
+    ).toBe(ok);
+  }
+});
+it('keeps exact totals separate across units and composite keys with overlapping pages', () => {
+  for (const includeRows of [true, false]) {
+    const source = new CollectedRows('id', 10, {
+      ...summary,
+      groupBy: ['region', 'unit'],
+      includeRows,
+      expectedRows: 4,
+    });
+    const a = { id: '1', region: 'a|b', unit: 'c', amount: '9007199254740993.100000000001' };
+    const b = { id: '2', region: 'a', unit: 'b|c', amount: '-1.000000000001' };
+    const c = { ...a, id: '3', amount: '-0.1' };
+    const d = { ...a, id: '4', region: 'A|b', amount: '0' };
+    source.add([a, b], 'page');
+    source.add([b, c, d], 'page');
+    const report = source.report('next-disabled');
+    expect(report.rows).toEqual(includeRows ? [a, b, c, d] : []);
+    expect(report.summary).not.toHaveProperty('columns');
+    expect(report.summary).toMatchObject({
+      complete: true,
+      groupBy: ['region', 'unit'],
+      missingKeys: 0,
+      truncated: false,
+      omittedRows: 0,
+      groups: [
+        {
+          key: { region: 'a|b', unit: 'c' },
+          count: 2,
+          valid: true,
+          columns: { amount: { sum: '9007199254740993.000000000001', min: '-0.1' } },
+        },
+        {
+          key: { region: 'a', unit: 'b|c' },
+          count: 1,
+          columns: { amount: { sum: '-1.000000000001' } },
+        },
+        { key: { region: 'A|b', unit: 'c' }, count: 1, columns: { amount: { sum: '0' } } },
+      ],
+    });
+    expect(source.add([{ ...d, unit: 'other' }], 'page')).toBe('changed-row');
+    expect(source.report('changed-row')).toMatchObject({ summary: { complete: false } });
+  }
+});
+it('identifies missing group keys and uses global offsets for invalid amounts', () => {
+  const rows = ['East', null, ' ', 'a'.repeat(200), 'West', 'East'].map((zone, i) => ({
+    zone,
+    amount: i === 5 ? 'N/A' : '0.01',
+  }));
+  const report = rowReport(
+    rows,
+    { ...summary, groupBy: ['zone'], expectedRows: 6 },
+    'end-observed',
+    0,
+  );
+  expect(report.summary).toMatchObject({
+    complete: false,
+    missingKeys: 3,
+    issues: [
+      { index: 1, fields: ['zone'] },
+      { index: 2, fields: ['zone'] },
+      { index: 3, fields: ['zone'] },
+    ],
+    groups: [
+      {
+        key: { zone: 'East' },
+        valid: false,
+        count: 2,
+        columns: { amount: { valid: 1, issues: [{ index: 5, reason: 'invalid' }] } },
+      },
+      { key: { zone: 'West' }, valid: true, count: 1 },
+    ],
+  });
+  expect(JSON.stringify(report)).not.toContain('a'.repeat(200));
+});
+it('counts categories without numeric inputs and limits output by group count and serialized bytes', () => {
+  const options = { ...summary, groupBy: ['category'], columns: [] };
+  const rows = [{ category: '__proto__' }, { category: 'constructor' }, { category: '__proto__' }];
+  const stats = rowReport(rows, options, 'end-observed', 0);
+  expect(stats.summary).toMatchObject({
+    complete: true,
+    groups: [
+      { key: { category: '__proto__' }, count: 2, columns: {} },
+      { key: { category: 'constructor' }, count: 1 },
+    ],
+  });
+  expect(rowReport(rows, options, 'end-observed', 1)).toMatchObject({
+    summary: { complete: false },
+  });
+  for (const long of [false, true]) {
+    const entries = Array.from({ length: 35 }, (_, i) => ({
+      category: (long ? '海'.repeat(190) : '') + i,
+    }));
+    entries.push(entries[0]!, entries[34]!);
+    const result = rowReport(
+      entries,
+      { ...options, expectedRows: entries.length },
+      'next-disabled',
+    ).summary;
+    if (!result || !('groups' in result)) throw new Error('Missing group output');
+    expect(result.complete).toBe(false);
+    expect(result.truncated).toBe(true);
+    expect(result.groups[0]?.count).toBe(2);
+    expect(result.groups.length + (result.omittedRows - 1)).toBe(35);
+    if (long) expect(result.groups.length).toBeLessThan(32);
+    else expect(result.groups).toHaveLength(32);
+    expect(Buffer.byteLength(JSON.stringify(result.groups))).toBeLessThanOrEqual(16000);
+  }
+});

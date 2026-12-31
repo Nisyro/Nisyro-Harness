@@ -1,21 +1,31 @@
 import { z } from 'zod';
 
 const field = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/);
-export const summaryPlan = z.strictObject({
-  columns: z
-    .array(field)
-    .min(1)
-    .max(6)
-    .refine((names) => new Set(names).size === names.length, 'Choose distinct numeric columns.'),
-  expectedRows: z.int().min(1).max(10000000).optional(),
-  includeRows: z.boolean().default(false),
-});
+export const summaryPlan = z
+  .strictObject({
+    columns: z
+      .array(field)
+      .max(6)
+      .refine((names) => new Set(names).size === names.length, 'Choose distinct numeric columns.'),
+    groupBy: z
+      .array(field)
+      .min(1)
+      .max(3)
+      .refine((names) => new Set(names).size === names.length, 'Choose distinct grouping fields.')
+      .optional(),
+    expectedRows: z.int().min(1).max(10000000).optional(),
+    includeRows: z.boolean().default(false),
+  })
+  .refine((plan) => plan.columns.length > 0 || !!plan.groupBy, {
+    path: ['columns'],
+    message: 'Choose numeric columns or use groupBy for counts.',
+  });
 export type Plan = z.output<typeof summaryPlan>;
 type Row = Record<string, string | boolean | null>;
 export function validSummary(input: { summary?: Plan; fields: Record<string, { read: string }> }) {
   return (
     !input.summary ||
-    input.summary.columns.every(
+    [...input.summary.columns, ...(input.summary.groupBy ?? [])].every(
       (name) => Object.hasOwn(input.fields, name) && input.fields[name]?.read === 'text',
     )
   );
@@ -69,30 +79,113 @@ function accumulator() {
   });
   return { add, result };
 }
-export class RowSummary {
-  private count = 0;
-  private columns: Map<string, ReturnType<typeof accumulator>>;
-  constructor(private plan: Plan) {
-    this.columns = new Map(plan.columns.map((name) => [name, accumulator()]));
+
+class Statistics {
+  private fields: Map<string, ReturnType<typeof accumulator>>;
+  count = 0;
+  constructor(columns: string[]) {
+    this.fields = new Map(columns.map((name) => [name, accumulator()]));
   }
-  add(row: Row) {
-    for (const [name, stats] of this.columns) stats.add(row[name], this.count);
+  add(row: Row, index: number) {
+    for (const [name, stats] of this.fields) stats.add(row[name], index);
     this.count++;
   }
-  report(reason: string, startedAt?: number) {
+  report() {
     const columns = Object.fromEntries(
-      Array.from(this.columns, ([name, stats]) => [name, stats.result()]),
+      Array.from(this.fields, ([name, stats]) => [name, stats.result()] as const),
     );
+    return {
+      count: this.count,
+      columns,
+      valid: Object.values(columns).every((item) => item.valid === this.count),
+    };
+  }
+}
+const maxGroups = 32;
+const maxGroupBytes = 16000;
+class Groups {
+  private entries = new Map<string, { key: Record<string, string>; stats: Statistics }>();
+  private missing = 0;
+  private overflow = 0;
+  private issues: { index: number; fields: string[] }[] = [];
+  constructor(
+    private fields: string[],
+    private columns: string[],
+  ) {}
+  add(row: Row, index: number) {
+    const key: Record<string, string> = {};
+    const missing: string[] = [];
+    for (const name of this.fields) {
+      const value = row[name];
+      if (typeof value !== 'string' || !value.trim() || value.length >= 200) missing.push(name);
+      else key[name] = value;
+    }
+    if (missing.length) {
+      this.missing++;
+      if (this.issues.length < 5) this.issues.push({ index, fields: missing });
+      return;
+    }
+    const id = JSON.stringify(key);
+    let entry = this.entries.get(id);
+    if (!entry) {
+      if (this.entries.size >= maxGroups) {
+        this.overflow++;
+        return;
+      }
+      entry = { key, stats: new Statistics(this.columns) };
+      this.entries.set(id, entry);
+    }
+    entry.stats.add(row, index);
+  }
+  report() {
+    const groups = [];
+    let bytes = 0;
+    let omittedRows = this.overflow;
+    for (const { key, stats } of this.entries.values()) {
+      const group = { key: { ...key }, ...stats.report() };
+      bytes += Buffer.byteLength(JSON.stringify(group)) + 1;
+      if (bytes > maxGroupBytes) omittedRows += stats.count;
+      else groups.push(group);
+    }
+    return {
+      groupBy: [...this.fields],
+      groups,
+      missingKeys: this.missing,
+      issues: this.issues.map((issue) => ({ ...issue, fields: [...issue.fields] })),
+      omittedRows,
+      truncated: omittedRows > 0,
+    };
+  }
+}
+export class RowSummary {
+  private count = 0;
+  private stats: Statistics | Groups;
+  constructor(private plan: Plan) {
+    this.stats = plan.groupBy
+      ? new Groups(plan.groupBy, plan.columns)
+      : new Statistics(plan.columns);
+  }
+  add(row: Row) {
+    this.stats.add(row, this.count++);
+  }
+  report(reason: string, startedAt?: number) {
     const endObserved = reason === 'next-disabled' || reason === 'end-observed';
     const fromTop = startedAt === undefined ? undefined : startedAt === 0;
     const expectedRows = this.plan.expectedRows;
     const countMatches = expectedRows === undefined ? null : expectedRows === this.count;
-    const complete =
-      endObserved &&
-      fromTop !== false &&
-      countMatches === true &&
-      Object.values(columns).every((item) => item.valid === this.count);
-    return { complete, endObserved, fromTop, expectedRows, countMatches, columns };
+    const covered = endObserved && fromTop !== false && countMatches === true;
+    const coverage = { endObserved, fromTop, expectedRows, countMatches };
+    if (this.stats instanceof Groups) {
+      const grouping = this.stats.report();
+      const complete =
+        covered &&
+        !grouping.truncated &&
+        !grouping.missingKeys &&
+        grouping.groups.every((group) => group.valid);
+      return { complete, ...coverage, ...grouping };
+    }
+    const { columns, valid } = this.stats.report();
+    return { complete: covered && valid, ...coverage, columns };
   }
 }
 export function rowReport(rows: Row[], plan: Plan | undefined, reason: string, startedAt?: number) {

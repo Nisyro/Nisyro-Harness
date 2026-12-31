@@ -21,7 +21,7 @@ export const pagination = z
     timeout: z.int().min(500).max(15000).default(5000),
   })
   .refine(validRowLimit, 'Limits above 200 require summary with includeRows false.')
-  .refine(validSummary, 'Choose summary columns from the text fields.')
+  .refine(validSummary, 'Choose summary columns and groupBy from the text fields.')
   .refine(
     (input) =>
       Object.keys(input.fields).length <= 12 &&

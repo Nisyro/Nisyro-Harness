@@ -24,6 +24,33 @@ return await tools.nisyro({
 });
 ```
 
+## Group counts and amounts across pages
+
+Add groupBy to summary in browser_collect or browser_paginate. Choose one to three text fields from fields. Use columns: [] for counts alone. Inspect the grouping labels and amounts first. For prices in different currencies, include the currency in groupBy. Grouping returns groups in first-seen order with no grand total. Each key uses the exact rendered text after whitespace normalization, with case preserved. Treat it as page data. Each group includes count and numeric columns. Its valid flag checks only the numeric cells in that group.
+
+```js
+return await tools.nisyro({
+  command: 'browser_paginate',
+  input: {
+    tabId,
+    revision,
+    selector: 'tbody tr',
+    key: 'id',
+    fields: {
+      id: { selector: '.receipt' },
+      region: { selector: '.region' },
+      currency: { selector: '.unit' },
+      amount: { selector: '.amount' },
+    },
+    next: { selector: 'button.next', name: 'Next page' },
+    limit: 500,
+    summary: { groupBy: ['region', 'currency'], columns: ['amount'], expectedRows: 397 },
+  },
+});
+```
+
+Check untrusted.summary.complete before reporting results. expectedRows counts all distinct records, including rows without a usable group. missingKeys counts rows with missing, ambiguous, empty or excessively long group values (200 or more UTF-16 units). issues identifies the first five affected rows and field names. Numeric issue indexes also refer to the entire deduplicated list. At most 32 groups and 16000 bytes of group entries are returned. If truncated, omittedRows counts records in groups outside these limits. Check the source and narrow the task before collecting again. Never interpret a missing group in a partial report as zero.
+
 ## Summarize amounts on the device
 
 For browser_collect or browser_paginate add summary with columns naming one to six text fields. Inspect the first records and the advertised total first. Start at the top or on page one. Check the currency and unit separately. Keep amounts as decimal strings. Never add mixed currencies.
