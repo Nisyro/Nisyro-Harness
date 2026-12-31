@@ -1,3 +1,4 @@
+import { inspectionGeneration } from './pending-write';
 import { sendKey } from './typing';
 import { visualPoint, visualViewport, rememberCapture, mapCapture } from './visual-target';
 import { waitForPaint } from './paint';
@@ -9,7 +10,7 @@ import type { Tab } from './tab';
 import pageWorld from './page-world.js?raw';
 
 const point = z.object({ x: z.number(), y: z.number() });
-export function pageCode(request: object) {
+export function pageCode(request: object, generation: number) {
   const nonce = randomUUID().slice(0, 12);
   const code =
     '(() => {try {return {ok:true, value:(' +
@@ -18,11 +19,13 @@ export function pageCode(request: object) {
     JSON.stringify(request) +
     ',' +
     JSON.stringify(nonce) +
+    ',' +
+    JSON.stringify(generation) +
     ')}} catch (error) {return {ok:false,message:String(error.message).slice(0,500)}}})()';
   return code;
 }
 export async function page(tab: Pick<Tab, 'contents'>, request: object) {
-  const code = pageCode(request);
+  const code = pageCode(request, inspectionGeneration(tab));
   return pageResult(await tab.contents.executeJavaScriptInIsolatedWorld(1001, [{ code }]));
 }
 export function pageResult(raw: unknown) {

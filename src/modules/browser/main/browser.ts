@@ -1,3 +1,4 @@
+import { markHandoff } from './pending-write';
 import { recordOrigin, retainTab, type TabOrigin } from './tab-origin';
 import { exportPagePdf } from './pdf-export';
 import { ClipboardItem, clipboard, shell, type Session } from 'electron';
@@ -48,7 +49,10 @@ export class Browser {
     if (this.active !== tabId || !tab.attached || tab.revision !== revision)
       throw new Error('The visible tab changed. Inspect it again before handing over.');
     retainTab(tab);
-    for (const item of this.tabs.values()) item.invalidateRevision();
+    for (const item of this.tabs.values()) {
+      item.invalidateRevision();
+      markHandoff(item);
+    }
     this.handoff = { tabId, reason };
     this.paused = true;
     this.publish();
@@ -202,6 +206,7 @@ export class Browser {
         void child.load(url);
       },
     });
+    if (this.paused && this.handoff) markHandoff(tab);
     recordOrigin(tab, openedBy, temporary);
     if (temporary) {
       tab.contents.on('dom-ready', () => {

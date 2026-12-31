@@ -1,12 +1,23 @@
-export default function pageAction(input, nonce) {
+export default function pageAction(input, nonce, generation) {
   const { document, window, getComputedStyle, innerWidth, innerHeight, scrollX, scrollY, Event } =
     globalThis;
   const state = (globalThis.nisyroInspection ??= {
+    generation,
     nodes: new Map(),
     references: new WeakMap(),
     count: 0,
     snapshots: new Map(),
   });
+  if (state.generation !== generation) {
+    if (state.generation > generation)
+      throw Error('Stale browser operation. Inspect the page again.');
+    state.generation = generation;
+    state.nodes.clear();
+    state.references = new WeakMap();
+    state.snapshots.clear();
+    state.searchCursors?.clear();
+    state.editRange = undefined;
+  }
   function reference(element) {
     let ref = state.references.get(element);
     if (!ref) {

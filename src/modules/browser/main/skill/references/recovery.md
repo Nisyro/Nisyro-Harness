@@ -13,7 +13,7 @@ return await tools.nisyro({
 
 When awaitingUser is true, tell the user which step to perform in that tab. Ask them to resume access in the browser and reply when ready. Never ask for passwords, verification codes or payment data in chat. Do not poll, schedule a follow-up or try a different tab. All browser operations in this chat are paused. No browser tool can resume access.
 
-After the user replies, check browser_tabs, then inspect the intended tab with a fresh revision. It may have moved, navigated or closed. Verify what the user completed before continuing. A previous program binding may have expired. Start a new plan for unfinished steps only. Resuming access is independent of consent to publish, pay, submit or delete.
+After the user replies, check browser_tabs. For each tab with requiresInspection, use browser_inspect with the current tabId and revision before further interaction. A fresh version from browser_tabs alone does not clear this requirement. Discard old element refs, change baselines, search cursors, frame IDs and screenshot coordinates. Inspect each intended tab separately. It may have moved, navigated or closed. Verify what the user completed before continuing. A previous program binding may have expired. Start a new plan for unfinished steps only. Resuming access is independent of consent to publish, pay, submit or delete.
 
 ## Keep a text result across steps and checkpoints
 

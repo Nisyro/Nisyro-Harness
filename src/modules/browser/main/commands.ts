@@ -30,7 +30,14 @@ import {
   validTiming,
 } from './outcomes';
 import { rangeEdit, key } from './typing';
-import { beginWrite, requireVerified, unverifiedWrite, inspectedWrite } from './pending-write';
+import {
+  needsInspection,
+  requireInspection,
+  beginWrite,
+  requireVerified,
+  unverifiedWrite,
+  inspectedWrite,
+} from './pending-write';
 import { columns, datasetQuery, rowQuery } from './row-query';
 import { pagination, paginate } from './pagination';
 import { exportPagePdf } from './pdf-export';
@@ -170,6 +177,7 @@ function summary(tab: Tab) {
     url,
     local,
     visible: tab.attached,
+    ...(needsInspection(tab) ? { requiresInspection: true } : {}),
     uncertainWrite: unverifiedWrite(tab),
     dialog: tab.dialogs?.current?.type,
     revision: tab.revision,
@@ -811,6 +819,7 @@ function inputVerification(
 }
 async function runProgram(input: z.output<typeof program>, ctx: Context) {
   let tab = checkedTab(ctx, input);
+  requireInspection(tab);
   let revision = input.revision;
   const check = () => guard(ctx, tab, revision);
   check();
@@ -1464,7 +1473,9 @@ export const browserDomain = {
       'Give the user control of the visible active tab for signIn, verification, review or a manual step. Use its current tabId and revision. Pauses all model browser access in this chat until the user resumes it. Stop browser calls, explain the step and wait for the user. Never request a secret or treat resuming as approval. Inspect again after resumption.',
       z.strictObject({ tabId: z.uuid(), revision: z.int().nonnegative(), reason: handoffReason }),
       ({ tabId, revision, reason }, ctx) => {
-        guard(ctx, ctx.tab(tabId), revision);
+        const tab = ctx.tab(tabId);
+        guard(ctx, tab, revision);
+        requireInspection(tab);
         return {
           tabId,
           reason,
@@ -1478,7 +1489,7 @@ export const browserDomain = {
     ),
     browser_tabs: command(
       'read',
-      'List this chat’s tabs, current selection, openedBy (user, agent or page), temporary status, visibility and page revisions. Preserve user tabs.',
+      'List this chat’s tabs, current selection, openedBy (user, agent or page), temporary status, visibility and page revisions. If requiresInspection is true, call browser_inspect on that tab after handoff before continuing. Discard old refs. Preserve user tabs.',
       z.strictObject({}),
       (_, ctx) => active(ctx.owner),
     ),
@@ -1621,6 +1632,7 @@ export const browserDomain = {
         const tab = owner.get(tabId);
         if (revision !== undefined && (!tabId || tab.revision !== revision))
           throw new Error('Page revision changed. Inspect browser_tabs again.');
+        if (action !== 'keep' && action !== 'select') requireInspection(tab);
         if (action === 'keep') {
           retainTab(tab);
           return active(owner);
@@ -1677,7 +1689,7 @@ export const browserDomain = {
     ),
     browser_inspect: command(
       'read',
-      'List visible controls, links and headings with opaque refs and states. Filter by accessible name text or CSS selector. Pass a checkpoint revision to reject stale inspection. Results may be paginated.',
+      'List visible controls, links and headings with opaque refs and states. Filter by accessible name text or CSS selector. Pass a checkpoint revision to reject stale inspection. Results may be paginated. After handoff inspect each intended tab to clear requiresInspection and obtain fresh refs.',
       z.strictObject({
         ...versioned,
         selector: selector.optional(),
@@ -1831,6 +1843,7 @@ export const browserDomain = {
       collection.safeExtend({ frameId: frameId.optional() }),
       async (input, ctx) => {
         const tab = checkedTab(ctx, input);
+        requireInspection(tab);
         const check = () => guard(ctx, tab, input.revision);
         check();
         if (input.frameId) {
@@ -2061,6 +2074,7 @@ export const browserDomain = {
       }),
       async ({ observe, ...input }, ctx) => {
         const tab = checkedTab(ctx, input);
+        requireInspection(tab);
         const visible = visibleTab(ctx, tab.id);
         const revision = tab.revision;
         guard(ctx, tab, revision);

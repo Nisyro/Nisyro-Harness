@@ -226,6 +226,12 @@ async function run() {
       );
     }
     {
+      const inspectCell = async () =>
+        z
+          .object({ untrusted: z.object({ matches: z.array(z.object({ ref: z.string() })) }) })
+          .parse(await runBrowser('browser_locate', { ...listPage, selector: '#cell' })).untrusted
+          .matches[0]!.ref;
+      const before = await inspectCell();
       const request = { ...listScope, reason: 'manual' };
       const handoff = () => runBrowser('browser_handoff', request);
       const state = async () =>
@@ -252,10 +258,55 @@ async function run() {
       await browserModule.ipc!.call('action', { scope: session, action: { type: 'resume' } });
       assert.equal((await state()).handoff, undefined);
       await assert.rejects(handoff(), /revision/);
+      await assert.rejects(
+        runBrowser('browser_act', { ...listPage, action: 'hover', ref: before }),
+        /inspect/i,
+        'An unversioned action was allowed after handoff',
+      );
+      const resumed = z
+        .object({
+          tabs: z.array(
+            z.object({
+              tabId: z.uuid(),
+              revision: z.number(),
+              requiresInspection: z.boolean().optional(),
+            }),
+          ),
+        })
+        .parse(await runBrowser('browser_tabs'))
+        .tabs.find((t) => t.tabId === listPage.tabId)!;
+      assert.equal(resumed.requiresInspection, true);
+      const updated = { ...listPage, revision: resumed.revision };
+      await assert.rejects(
+        runBrowser('browser_act', { ...updated, action: 'hover', selector: '#cell' }),
+        /HANDOFF_REVIEW_REQUIRED/,
+      );
+      await assert.rejects(
+        runBrowser('browser_program', {
+          ...updated,
+          steps: [{ action: 'hover', target: { selector: '#cell' } }],
+        }),
+        /HANDOFF_REVIEW_REQUIRED/,
+      );
+      await assert.rejects(
+        runBrowser('browser_scroll', { ...listPage, dy: 5 }),
+        /HANDOFF_REVIEW_REQUIRED/,
+      );
+      await assert.rejects(
+        runBrowser('browser_tab', { ...updated, action: 'reload' }),
+        /HANDOFF_REVIEW_REQUIRED/,
+      );
       const fresh = z
         .object({ revision: z.number() })
         .parse(await runBrowser('browser_inspect', listPage));
       assert.ok(fresh.revision > request.revision);
+      const after = await inspectCell();
+      assert.notEqual(before, after, 'The previous element reference survived handoff');
+      await assert.rejects(
+        runBrowser('browser_act', { ...listPage, ...fresh, action: 'hover', ref: before }),
+        /ref|inspect|stale/i,
+      );
+      await runBrowser('browser_act', { ...listPage, ...fresh, action: 'hover', ref: after });
       await runBrowser('browser_handoff', { ...request, ...fresh });
       await browserModule.ipc!.call('action', {
         scope: session,

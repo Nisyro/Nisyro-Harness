@@ -1,3 +1,4 @@
+import { inspectionGeneration } from './pending-write';
 import { findOptions, findScope, oneScope } from './find-text';
 import {
   pageTest,
@@ -362,7 +363,11 @@ export async function visitFrame(
       const result = remote.parse(
         await send(
           'Runtime.evaluate',
-          { contextId, expression: pageCode(request), returnByValue: true },
+          {
+            contextId,
+            expression: pageCode(request, inspectionGeneration(tab)),
+            returnByValue: true,
+          },
           childSession,
         ),
       );
