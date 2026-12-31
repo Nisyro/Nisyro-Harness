@@ -1,3 +1,4 @@
+import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
 import { preparedSelection, selectValue, optionQuery } from './select-options';
 import { inspectionGeneration } from './pending-write';
@@ -595,6 +596,11 @@ export async function visitFrame(
         check();
         dispatched?.();
         await evaluate({ ...target, ...prepared, action: 'select' });
+        await confirmControlState(
+          async () =>
+            z.boolean().parse(await readDocument({ action: 'selectionState', ref: prepared.ref })),
+          'Select did not retain the requested selection. Inspect before further input.',
+        );
       } else if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
         await verifyDocument();
         const target = { ref: act.ref, documentOnly: true, guardPoint: point };

@@ -17,6 +17,7 @@ export default function pageAction(input, nonce, generation) {
     state.snapshots.clear();
     state.searchCursors?.clear();
     state.editRange = undefined;
+    state.selectionProof = undefined;
   }
   function reference(element) {
     let ref = state.references.get(element);
@@ -517,6 +518,44 @@ export default function pageAction(input, nonce, generation) {
         ? findSemantic()
         : query(input.selector);
     return snapshot(matches, 'matches');
+  }
+  if (input.action === 'checkedState') {
+    const field = target();
+    if (
+      !visible(field) ||
+      !field.matches(
+        'input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]',
+      )
+    )
+      throw Error('Control changed after input. Inspect before continuing.');
+    const checked = String(checkedState(field));
+    return {
+      ref: reference(field),
+      checked: checked === 'true' ? true : checked === 'false' ? false : null,
+    };
+  }
+  function optionSignature(option) {
+    return JSON.stringify([option.value, optionText(option.label), optionGroup(option)]);
+  }
+  if (input.action === 'selectionState') {
+    const field = target();
+    const proof = state.selectionProof;
+    if (
+      !proof ||
+      proof.ref !== input.ref ||
+      !visible(field) ||
+      field.localName !== 'select' ||
+      field.multiple !== proof.multiple
+    )
+      throw Error('Selection changed after input. Inspect the field again.');
+    const selected = new Set(field.selectedOptions);
+    for (const [index, id] of proof.options.entries()) {
+      const option = resolveRef(id);
+      if (option.closest('select') !== field || optionSignature(option) !== proof.expected[index])
+        throw Error('Selection changed after input. Inspect the options again.');
+      if (!selected.has(option)) return false;
+    }
+    return selected.size === proof.options.length;
   }
   if (input.action === 'options') {
     const field = target();
@@ -2361,11 +2400,18 @@ export default function pageAction(input, nonce, generation) {
       )
     )
       throw Error('Cannot change a disabled option.');
-    const signature = (option) => [option.value, optionText(option.label), optionGroup(option)];
-    const expected = selected.map((option) => JSON.stringify(signature(option)));
+    const expected = selected.map(optionSignature);
     const options = selected.map(reference);
-    if (input.action === 'prepareSelect')
-      return { ref: reference(el), multiple: el.multiple, options };
+    if (input.action === 'prepareSelect') {
+      const ref = reference(el);
+      state.selectionProof = { ref, multiple: el.multiple, options, expected };
+      return { ref, multiple: el.multiple, options };
+    }
+    if (
+      state.selectionProof?.ref !== input.ref ||
+      expected.some((item, index) => item !== state.selectionProof.expected[index])
+    )
+      throw Error('Options changed before selection. Inspect the field again.');
     if (el.multiple !== input.multiple || options.some((id, i) => id !== input.options[i]))
       throw Error('Options changed before selection. Inspect the field again.');
     const chosen = new Set(selected);
@@ -2381,7 +2427,7 @@ export default function pageAction(input, nonce, generation) {
       selected.some(
         (option, i) =>
           !option.selected ||
-          JSON.stringify(signature(option)) !== expected[i] ||
+          optionSignature(option) !== expected[i] ||
           option.closest('select') !== el,
       )
     )

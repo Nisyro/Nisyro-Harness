@@ -1,3 +1,4 @@
+import { confirmControlState } from './control-state';
 import { z } from 'zod';
 const state = z.object({ x: z.number(), y: z.number(), ref: z.string(), checked: z.boolean() });
 type Point = z.output<typeof state>;
@@ -33,10 +34,11 @@ export async function checkControl(
   if (current.checked === checked) return unchanged;
   await host.press(current);
   await host.settle();
-  const final = await read(initial.ref);
-  if (final.checked !== checked || final.ref !== initial.ref)
-    throw new Error(
-      'Control did not retain the requested checked state. Inspect before further input.',
-    );
+  await confirmControlState(async () => {
+    const final = z
+      .object({ ref: z.literal(initial.ref), checked: z.boolean().nullable() })
+      .parse(await host.read({ action: 'checkedState', ref: initial.ref }));
+    return final.checked === checked;
+  }, 'Control did not retain the requested checked state. Inspect before further input.');
   return { dispatched: true, checked };
 }

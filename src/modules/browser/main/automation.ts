@@ -1,3 +1,4 @@
+import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
 import { preparedSelection, type SelectValue } from './select-options';
 import { inspectionGeneration } from './pending-write';
@@ -360,6 +361,16 @@ export async function interact(
       if (tab.revision !== revision) throw new Error('The page changed. Inspect the select again.');
       dispatched?.();
       await page(tab, { action: 'select', ...prepared, value: input.value });
+      await confirmControlState(async () => {
+        check();
+        if (tab.revision !== revision)
+          throw new Error('Page changed after selection. Inspect before continuing.');
+        const result = await page(tab, { action: 'selectionState', ref: prepared.ref });
+        check();
+        if (tab.revision !== revision)
+          throw new Error('Page changed after selection. Inspect before continuing.');
+        return z.boolean().parse(result);
+      }, 'Select did not retain the requested selection. Inspect before further input.');
       return;
     }
     if (input.action === 'fill' || input.action === 'paste') {

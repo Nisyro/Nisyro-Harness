@@ -59,7 +59,7 @@ Use browser_frame_read with action probe and tests for immediate checks or outco
 }
 ```
 
-Use the actual frameId and ref from inspection. For a click that may navigate the frame use a single browser_frame_act and list frames again. A replaced or obscured frame stops the program. A dispatched input can have taken effect. Verify it before sending more input. Program status lists frame actions without the typed text.
+Use the actual frameId and ref from inspection. For a click that may navigate the frame use a single browser_frame_act and list frames again. A replaced or obscured frame stops the program. Check and select follow the original control through a short stability check. A replaced frame, renamed choice or rolled-back state can interrupt a plan before the next step. A dispatched input can have taken effect. Verify it before sending more input. Program status lists frame actions without the typed text.
 
 ## Read tables inside a frame
 

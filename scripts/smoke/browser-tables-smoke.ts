@@ -26,7 +26,9 @@ async function run() {
   const site = createServer((request, response) => {
     if (request.url === '/choices' || request.url === '/choices?again') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
-      response.end(`<!doctype html><div><input type="checkbox" aria-label="Notify" id="notify" onchange="this.nextElementSibling.textContent+='!'"/><span>Changes</span><input id="hoverToggle" type="checkbox" onmouseenter="this.checked=true" onclick="this.previousElementSibling.textContent='Unexpected'"/><input type="radio" checked id="radio"/><input id="partial" type="checkbox"/><button type="button" id="switcher" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')==='true'?'false':'true')">Display</button><input id="revert" type="checkbox" onclick="event.preventDefault()"/></div><script>document.getElementById('partial').indeterminate=true</script><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
+      response.end(`<!doctype html><div><button id="delayedSwitch" type="button" role="switch" aria-checked="false" onclick="this.textContent+='!';setTimeout(()=>this.setAttribute('aria-checked','true'),300)">Delay</button><button id="rollbackSwitch" type="button" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked','true');setTimeout(()=>this.setAttribute('aria-checked','false'),75)">Rollback</button>
+<select id="rollbackSelect" onchange="setTimeout(()=>this.selectedIndex=0,75)"><option>First</option><option>Second</option></select>
+<select id="renamedSelect" onchange="setTimeout(()=>this.options[1].label='Updated',75)"><option value="a">First</option><option value="b">Second</option></select></div><div><input type="checkbox" aria-label="Notify" id="notify" onchange="this.nextElementSibling.textContent+='!'"/><span>Changes</span><input id="hoverToggle" type="checkbox" onmouseenter="this.checked=true" onclick="this.previousElementSibling.textContent='Unexpected'"/><input type="radio" checked id="radio"/><input id="partial" type="checkbox"/><button type="button" id="switcher" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')==='true'?'false':'true')">Display</button><input id="revert" type="checkbox" onclick="event.preventDefault()"/></div><script>document.getElementById('partial').indeterminate=true</script><select id="many" multiple aria-label="Cities" size="5"><option value="a" selected>Alpha</option><option value="b">Beta</option><optgroup label="Unavailable" disabled><option value="c">Closed</option></optgroup><option value="dup">One</option><option value="dup">Two</option></select>
       <select id="one" required><option value="" disabled selected>Choose</option><option value="x">X</option><option value="y">Y</option></select>
       <select id="locked" multiple><option selected disabled value="locked">Locked</option><option value="free">Free</option></select>
       <select id="routes" multiple aria-label="Routes" size="4"><optgroup label="North"><option value="shared">Central</option><option value="north">Harbor</option></optgroup><optgroup label="South"><option value="shared">Central</option><option value="shared">Port</option><option value="disabled" disabled>Closed</option></optgroup></select><select id="reset"><option value="x">X</option><option value="y">Y</option></select>
@@ -273,6 +275,25 @@ async function run() {
           })
           .parse(await runBrowser('browser_form', { ...binding, selector })).untrusted.fields[0]
           .checked;
+      await setChecked('#delayedSwitch', true);
+      assert.equal(await stateOf('#delayedSwitch'), 'true');
+      z.object({ untrusted: z.object({ text: z.literal('Delay!') }) }).parse(
+        await runBrowser('browser_text', { ...binding, selector: '#delayedSwitch' }),
+      );
+      await assert.rejects(setChecked('#rollbackSwitch', true), /did not retain/i);
+      await assert.rejects(setChecked('#notify', true), /UNVERIFIED_WRITE_RETRY/);
+      await runBrowser('browser_inspect', binding);
+      for (const [selector, value] of [
+        ['#rollbackSelect', 'Second'],
+        ['#renamedSelect', 'b'],
+      ]) {
+        await assert.rejects(
+          runBrowser('browser_act', { ...binding, action: 'select', selector, value }),
+          /selection changed|did not retain/i,
+        );
+        await assert.rejects(setChecked('#notify', true), /UNVERIFIED_WRITE_RETRY/);
+        await runBrowser('browser_inspect', binding);
+      }
       await setChecked('#hoverToggle', true);
       assert.equal(
         await stateOf('#hoverToggle'),
@@ -532,6 +553,35 @@ async function run() {
           z
             .object({ untrusted: z.object({ fields: z.tuple([z.object({ ref: z.string() })]) }) })
             .parse(await read({ action: 'form', selector })).untrusted.fields[0].ref;
+        const delayed = await checkRef('#delayedSwitch');
+        z.object({ dispatched: z.literal(true), checked: z.literal(true) }).parse(
+          await act({ action: 'check', ref: delayed, checked: true }),
+        );
+        const rolledBack = await runBrowser('browser_program', {
+          ...binding,
+          steps: [
+            {
+              action: 'frameAct',
+              frameId,
+              request: {
+                action: 'select',
+                ref: await checkRef('#rollbackSelect'),
+                value: 'Second',
+              },
+            },
+            {
+              action: 'frameAct',
+              frameId,
+              request: { action: 'check', ref: await checkRef('#notify'), checked: true },
+            },
+          ],
+        });
+        z.object({
+          ok: z.literal(false),
+          stoppedAt: z.literal(0),
+          writes: z.tuple([z.object({ status: z.literal('verify') })]),
+        }).parse(rolledBack);
+        await runBrowser('browser_inspect', binding);
         const notify = await checkRef('#notify');
         const toggle = { action: 'check', ref: notify, checked: true };
         await assert.rejects(
