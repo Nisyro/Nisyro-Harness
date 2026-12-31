@@ -1,5 +1,33 @@
 # Controls
 
+## Locate fields across page variants
+
+Use label for an associated HTML label, aria-label or the combined aria-labelledby text. Use placeholder for placeholder or aria-placeholder text. Both ignore case and normalize whitespace. A label does not fall back to the placeholder or the current field value. Use exact:false for substring matches. Combine fields to require all of them.
+
+When the same field has different names across layouts, preview anyOf with browser_locate. Supply two to six alternatives. Each accepts selector, role, name, label, placeholder and exact. The outer exact is inherited unless overridden. Visible matches appear once in page order, regardless of branch order. A program requires one distinct match. If several controls match, narrow the enclosing region or add a shared condition. Never choose the first result just because its branch was listed first.
+
+```js
+const field = { anyOf: [{ label: 'Delivery city' }, { placeholder: 'City or town' }] };
+const preview = await tools.nisyro({
+  command: 'browser_locate',
+  input: { tabId, revision, ...field },
+});
+if (preview.isError || preview.data.untrusted.total !== 1) return preview;
+return await tools.nisyro({
+  command: 'browser_program',
+  input: {
+    tabId,
+    revision,
+    steps: [
+      { action: 'fill', target: field, text: 'York' },
+      { action: 'assertForm', fields: [{ target: field, expected: { value: 'York' } }] },
+    ],
+  },
+});
+```
+
+Use the same fields with browser_wait, browser_probe or a verification condition. Use count:1 to reject ambiguous matches. For frame content use locate in browser_frame_read and pass the query as target for browser_frame_act. Program targets accept within as a region ref or a fresh query. Location previews take a ref for within.
+
 ## Send wheel input to a custom control
 
 Use wheel when a visible canvas, chart or custom list responds to wheel events. Use browser_scroll for ordinary scroll containers. Inspect the target first. Supply integer deltaX or deltaY in CSS pixels, positive for right or down, up to 4000 per axis. Begin with a small movement. A wheel event can zoom or change a selection. Check the result with verify or a fresh observation before sending another event. If the pointer target changes on hover, inspect again. Wheel does not bring offscreen controls into view.

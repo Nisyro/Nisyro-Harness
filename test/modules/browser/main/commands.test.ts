@@ -27,6 +27,55 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('bounds alternative field queries and keeps them consistent across checks and inputs', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 1 };
+  const frameId = 'a'.repeat(32);
+  const field = { label: 'City', placeholder: 'Enter city' };
+  const anyOf = [field, { selector: '#city', exact: false }];
+  for (const [target, valid] of [
+    [field, true],
+    [{ anyOf }, true],
+    [{ anyOf, role: 'textbox', exact: false }, true],
+    [{ placeholder: 'City' }, true],
+    [{ label: '   ' }, false],
+    [{ placeholder: 'x'.repeat(513) }, false],
+    [{ anyOf: [field] }, false],
+    [{ anyOf: [field, {}] }, false],
+    [{ anyOf: [{ ref: 'test' }, field] }, false],
+    [{ anyOf: [field, { anyOf }] }, false],
+    [{ anyOf: Array(7).fill(field) }, false],
+    [{ anyOf: [field, { exact: false }] }, false],
+  ] as const) {
+    expect(tools.browser_locate.schema.safeParse({ ...binding, ...target }).success).toBe(valid);
+    expect(tools.browser_wait.schema.safeParse({ tabId: binding.tabId, ...target }).success).toBe(
+      valid,
+    );
+    expect(tools.browser_probe.schema.safeParse({ ...binding, tests: [target] }).success).toBe(
+      valid,
+    );
+    expect(
+      tools.browser_frame_read.schema.safeParse({
+        ...binding,
+        frameId,
+        action: 'locate',
+        ...target,
+      }).success,
+    ).toBe(valid);
+    const step = { action: 'fill', target, text: 'Bath' };
+    expect(tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...step }).success).toBe(
+      valid,
+    );
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [step, { action: 'assertForm', fields: [{ target, expected: { value: 'Bath' } }] }],
+      }).success,
+    ).toBe(valid);
+  }
+  expect(tools.browser_locate.schema.safeParse({ ...binding, ref: 'x', anyOf }).success).toBe(
+    false,
+  );
+});
 it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

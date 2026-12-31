@@ -1,3 +1,4 @@
+import { hasSemanticField } from './locator-filter';
 import { wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
@@ -73,6 +74,7 @@ export async function waitFor(
     : { matched: true };
   if (
     event &&
+    !hasSemanticField(input) &&
     !input.selector &&
     !input.text &&
     !input.role &&

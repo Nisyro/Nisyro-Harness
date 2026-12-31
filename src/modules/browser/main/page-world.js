@@ -249,6 +249,37 @@ export default function pageAction(input, nonce, generation) {
     const content = normalized(value);
     return exact ? content === term : content.includes(term);
   }
+  function labelText(node) {
+    if (
+      !node ||
+      sensitive(node) ||
+      node.matches('input,textarea,select,[contenteditable],script,style')
+    )
+      return '';
+    const parts = [];
+    const walker = node.ownerDocument.createTreeWalker(node, globalThis.NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      if (!text.parentElement?.closest('input,textarea,select,[contenteditable],script,style'))
+        parts.push(text.data);
+    }
+    return parts.join('');
+  }
+  function matchesLabel(el, label, exact) {
+    const named = el.getAttribute('aria-label');
+    if (named && matchesText(named, label, exact)) return true;
+    const ids = el.getAttribute('aria-labelledby')?.trim().split(/\s+/) ?? [];
+    if (
+      ids.length &&
+      matchesText(
+        ids.map((id) => labelText(el.getRootNode().getElementById(id))).join(' '),
+        label,
+        exact,
+      )
+    )
+      return true;
+    return Array.from(el.labels ?? []).some((node) => matchesText(labelText(node), label, exact));
+  }
   function matchesFilters(filter) {
     const cache = new Map();
     function hasChild(el, child) {
@@ -268,6 +299,16 @@ export default function pageAction(input, nonce, generation) {
       return cache.get(child).has(el);
     }
     return (el) => {
+      if (filter.label && !matchesLabel(el, filter.label, filter.exact !== false)) return false;
+      if (
+        filter.placeholder &&
+        !matchesText(
+          el.getAttribute('placeholder') ?? el.getAttribute('aria-placeholder') ?? '',
+          filter.placeholder,
+          filter.exact !== false,
+        )
+      )
+        return false;
       if (filter.hasText || filter.hasNotText) {
         const text = rendered(el);
         if (filter.hasText && !matchesText(text, filter.hasText, false)) return false;
@@ -278,16 +319,32 @@ export default function pageAction(input, nonce, generation) {
       return true;
     };
   }
+  function* candidates(filter) {
+    if (filter.anyOf) {
+      const matches = new Set();
+      for (const branch of filter.anyOf) {
+        for (const node of findSemantic({ ...branch, exact: branch.exact ?? filter.exact }))
+          matches.add(node);
+      }
+      if (!matches.size) return;
+      for (const node of query(filter.selector || '*')) if (matches.has(node)) yield node;
+      return;
+    }
+    const selector =
+      filter.selector ||
+      (filter.label || filter.placeholder
+        ? controls +
+          ',[aria-label],[aria-labelledby],[placeholder],[aria-placeholder],meter,progress'
+        : filter.role
+          ? controls + ',tr,td,li,ol,ul,img,nav,aside,article,section,main,form,table,option'
+          : controls);
+    yield* query(selector);
+  }
   function* findSemantic(filter = input) {
     const accepts = matchesFilters(filter);
     const scope = filter.within ? resolveRef(filter.within) : null;
-    const selector =
-      filter.selector ||
-      (filter.role
-        ? controls + ',tr,td,li,ol,ul,img,nav,aside,article,section,main,form,table,option'
-        : controls);
     const term = filter.name?.toLowerCase();
-    for (const el of query(selector)) {
+    for (const el of candidates(filter)) {
       if (!visible(el)) continue;
       if (scope) {
         let node = el;
@@ -555,6 +612,9 @@ export default function pageAction(input, nonce, generation) {
       ? [target()]
       : input.role ||
           input.name ||
+          input.label ||
+          input.placeholder ||
+          input.anyOf ||
           input.within ||
           input.inViewport ||
           input.hasText ||
@@ -937,7 +997,7 @@ export default function pageAction(input, nonce, generation) {
     if (test.urlIncludes && !window.location.href.includes(test.urlIncludes))
       return { matched: false, count: 0, signature: '' };
     const candidates =
-      test.role || test.name || test.within
+      test.role || test.name || test.label || test.placeholder || test.anyOf || test.within
         ? findSemantic(test)
         : test.selector
           ? query(test.selector)

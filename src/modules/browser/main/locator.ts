@@ -1,33 +1,27 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { locatorFilter } from './locator-filter';
+import { locatorFilter, hasSemanticField } from './locator-filter';
 const ref = z.string().min(1).max(80);
 const text = z.string().min(1).max(512);
 const selector = z.string().trim().min(1).max(500);
-const scopeQuery = z.union([
-  z.strictObject({ role: text, name: text, exact: z.boolean().default(true), ...locatorFilter }),
-  z.strictObject({ selector, ...locatorFilter }),
-]);
-const scopedTarget = {
-  ...locatorFilter,
-  within: z.union([ref, scopeQuery]).optional(),
-  waitMs: z.int().min(0).max(15000).default(0),
-};
-const stepTarget = z.strictObject({
-  role: text,
-  name: text,
+const query = z.strictObject({
+  selector: selector.optional(),
+  role: text.optional(),
+  name: text.optional(),
   exact: z.boolean().default(true),
-  ...scopedTarget,
+  ...locatorFilter,
 });
-export const immediateTarget = z.union([
-  stepTarget.omit({ waitMs: true }),
-  z.strictObject({ ref }),
-  z.strictObject({ selector, ...locatorFilter, within: scopedTarget.within }),
-]);
+function validQuery(value: z.output<typeof query>) {
+  return Boolean(value.selector || (value.role && value.name) || hasSemanticField(value));
+}
+const message = 'Supply a selector, role and name, label, placeholder or anyOf.';
+const scopeQuery = query.refine(validQuery, message);
+const scoped = query.extend({ within: z.union([ref, scopeQuery]).optional() });
+const direct = z.strictObject({ ref });
+export const immediateTarget = z.union([scoped.refine(validQuery, message), direct]);
 export const programTarget = z.union([
-  stepTarget,
-  z.strictObject({ ref }),
-  z.strictObject({ selector, ...scopedTarget }),
+  scoped.extend({ waitMs: z.int().min(0).max(15000).default(0) }).refine(validQuery, message),
+  direct,
 ]);
 
 const targetMatches = z.object({

@@ -1,7 +1,7 @@
 import { wheelAction, hasDistance, wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { formAssertion } from './form-assertion';
 import { programTarget, resolveLocator } from './locator';
-import { locatorFilter } from './locator-filter';
+import { locatorFilter, hasSemanticField } from './locator-filter';
 import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
 import { preparedSelection, selectValue, optionQuery } from './select-options';
@@ -111,8 +111,9 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
         (value) =>
           ('selector' in value && !!value.selector) ||
           ('name' in value && !!value.name) ||
-          ('role' in value && !!value.role),
-        'Supply a selector, role or name.',
+          ('role' in value && !!value.role) ||
+          hasSemanticField(value),
+        'Supply a selector, role, name, label, placeholder or anyOf.',
       ),
     z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
     z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),

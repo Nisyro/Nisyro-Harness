@@ -38,7 +38,7 @@ async function run() {
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
         render();
-      </script>`);
+      </script><section aria-label="Delivery"><label for="city">Delivery   <b>city</b></label><input id="city" placeholder="City or town" value="Hull"><label>Return city<input placeholder="City or town" value="York"></label><span id="phase">Arrival</span> <span id="date">date</span><input aria-labelledby="phase date" placeholder="YYYY-MM-DD"><input hidden placeholder="City or town"><label>Comment<textarea>Private draft</textarea></label><button aria-label="Proceed" onmouseenter="this.nextElementSibling.hidden=false" onclick="document.querySelector('output').textContent='Wrong'">Go</button><button hidden aria-label="Next">Next</button><div id="shadow"></div></section><script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<label for="city">Office city</label><input id="city" aria-placeholder="Office location">';</script>`);
       return;
     }
     if (request.url === '/choices' || request.url === '/choices?again') {
@@ -330,6 +330,70 @@ async function run() {
           await runBrowser('browser_program_status', { programId }),
         );
       };
+      const locateFields = async (query: object) =>
+        z
+          .object({
+            untrusted: z.object({
+              total: z.number(),
+              matches: z.array(z.object({ ref: z.string(), value: z.string().optional() })),
+              nextOffset: z.number().nullable(),
+            }),
+          })
+          .parse(await runBrowser('browser_locate', { ...binding, ...query })).untrusted;
+      const field = {
+        anyOf: [{ label: 'delivery city' }, { selector: '#city', placeholder: 'City or town' }],
+      };
+      const ambiguous = { anyOf: [{ label: 'Return city' }, ...field.anyOf] };
+      assert.equal((await locateFields(field)).total, 1);
+      assert.equal((await locateFields({ placeholder: 'City or town' })).total, 2);
+      assert.equal((await locateFields({ label: 'City or town' })).total, 0);
+      assert.equal((await locateFields({ label: 'arrival  DATE' })).total, 1);
+      assert.equal(
+        (await locateFields({ label: 'Office city', placeholder: 'Office location' })).total,
+        1,
+      );
+      assert.equal((await locateFields({ label: 'Comment' })).total, 1);
+      assert.equal((await locateFields({ label: 'Private draft', exact: false })).total, 0);
+      assert.equal(
+        (await locateFields({ selector: 'section', has: { label: 'Delivery city' } })).total,
+        1,
+      );
+      assert.equal(
+        (
+          await locateFields({
+            anyOf: [{ placeholder: 'town' }, { label: 'Office', exact: true }],
+            exact: false,
+          })
+        ).total,
+        2,
+      );
+      const first = await locateFields({ ...ambiguous, limit: 1 });
+      assert.equal(first.total, 2);
+      assert.equal(first.matches[0]!.value, 'Hull');
+      assert.equal(first.nextOffset, 1);
+      assert.equal((await locateFields({ ...ambiguous, offset: 1 })).matches[0]!.value, 'York');
+      await runBrowser('browser_wait', { tabId: binding.tabId, ...field, count: 1, stableMs: 80 });
+      await stopped({ action: 'fill', target: ambiguous, text: 'Wrong' });
+      await stopped({
+        action: 'click',
+        target: { anyOf: [{ label: 'Next' }, { label: 'Proceed' }] },
+      });
+      const targetCity = { ...field, within: { label: 'Delivery' } };
+      const filled = await plan(
+        { action: 'require', condition: { ...ambiguous, count: 2 } },
+        { action: 'fill', target: targetCity, text: 'Bath' },
+        {
+          action: 'assertForm',
+          fields: [
+            { target: targetCity, expected: { value: 'Bath' } },
+            { target: { label: 'Return city' }, expected: { value: 'York' } },
+          ],
+        },
+      );
+      assert.ok(
+        z.object({ complete: z.literal(true) }).safeParse(filled).success,
+        JSON.stringify(filled),
+      );
       await stopped(click('Save', { selector: 'article', has }));
       await stopped(click('Confirm', { selector: '#unstable', hasText: 'Before' }));
       const output = async () =>
@@ -561,6 +625,23 @@ async function run() {
               }),
             })
             .parse(await read({ action: 'locate', ...query })).untrusted;
+        const field = {
+          anyOf: [{ label: 'Delivery city' }, { placeholder: 'City or town', selector: '#city' }],
+        };
+        assert.equal((await locate(field)).total, 1);
+        assert.equal((await locate({ placeholder: 'City or town' })).total, 2);
+        await assert.rejects(
+          act({ action: 'fill', target: { placeholder: 'City or town' }, text: 'Wrong' }),
+          /Matched 2 targets/i,
+        );
+        await act({ action: 'fill', target: field, text: 'Leeds' });
+        await read({
+          action: 'assertForm',
+          fields: [
+            { target: field, expected: { value: 'Leeds' } },
+            { target: { label: 'Return city' }, expected: { value: 'York' } },
+          ],
+        });
         assert.equal((await locate({ selector: 'article', has })).total, 2);
         const row = await locate(within);
         assert.equal(row.total, 1);
@@ -1027,6 +1108,10 @@ async function run() {
           { action: 'check', target: { selector: '#notify' }, checked: false },
         ],
       });
+      assert.ok(
+        z.object({ complete: z.literal(true) }).safeParse(checks).success,
+        JSON.stringify(checks),
+      );
       z.object({
         complete: z.literal(true),
         trace: z.tuple([

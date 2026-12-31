@@ -1,3 +1,4 @@
+import { semanticFields, hasSemanticField } from './locator-filter';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { page } from './automation';
@@ -8,6 +9,7 @@ const selector = z.string().trim().min(1).max(500);
 const ref = z.string().min(1).max(80);
 const text = z.string().min(1).max(512);
 export const predicate = z.strictObject({
+  ...semanticFields,
   selector: selector.optional(),
   text: text.optional(),
   state: z
@@ -36,6 +38,7 @@ export const pageTest = predicate
   .refine(
     (value) =>
       Boolean(
+        hasSemanticField(value) ||
         value.selector ||
         value.name ||
         value.role ||
