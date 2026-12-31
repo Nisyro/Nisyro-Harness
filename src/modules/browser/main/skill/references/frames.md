@@ -1,5 +1,9 @@
 # Frames
 
+## Select a precise range without replacing text
+
+Read the current selection first. Supply selectText with range {value,start,end}. Use the entire editable value and UTF-16 offsets with an exclusive end. Equal offsets place a caret. For browser_act provide tabId, revision and the inspected ref. For a program step use target. In an embedded document use browser_frame_act or frameAct with its frameId and frame-local ref or target. The tool checks the value, focuses the field and verifies the selection after rendering. If the page changes the selection, inspect it before continuing. Use the same range as requireSelection on a subsequent formatting or deletion key.
+
 ## Recheck fields at click time
 
 Use requireForm on a click when a later change could invalidate the intended submission. Supply the same array of up to 20 distinct {target, expected} entries as the fields of assertForm. The browser checks the current document before preparing the click and again after hover. A resumed click runs these checks again. Use a ref or selector with tabId and revision for browser_act, or a target for a program step. A frame click checks fields in that frame only. Use an immediate target without waitMs for each required field. Check the outcome separately with verify. A website can change state during a click or after dispatch. Inspect an uncertain write before further input.

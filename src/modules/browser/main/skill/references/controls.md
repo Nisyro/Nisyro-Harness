@@ -1,5 +1,22 @@
 # Controls
 
+## Select a precise range without replacing text
+
+Read the current selection first. Supply selectText with range {value,start,end}. Use the entire editable value and UTF-16 offsets with an exclusive end. Equal offsets place a caret. For browser_act provide tabId, revision and the inspected ref. For a program step use target. In an embedded document use browser_frame_act or frameAct with its frameId and frame-local ref or target. The tool checks the value, focuses the field and verifies the selection after rendering. If the page changes the selection, inspect it before continuing. Use the same range as requireSelection on a subsequent formatting or deletion key.
+
+```js
+const target = { selector: '#headline' };
+const range = { value: 'City City City', start: 5, end: 9 };
+const steps = [
+  { action: 'selectText', target, range },
+  { action: 'press', target, key: 'Bold', requireSelection: range },
+  { action: 'selection', target },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
+Inspect the marks first. Bold toggles the current formatting. Check the affected spans after the change.
+
 ## Keep a key bound to the intended selection
 
 For a selection-dependent press use requireSelection with the complete value and the start and end from browser_selection. Supply tabId, revision and one explicit ref or selector for browser_act. For a program use a target. Offsets are UTF-16 code units with an exclusive end. Equal offsets check a caret. The browser reads the focused control again before dispatch. If the value or range changed, inspect the original control again. Never infer that the same text at another position is the intended selection. This check does not confirm the result of the key. Read the updated value and formatting afterwards.

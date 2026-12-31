@@ -26,7 +26,7 @@ async function run() {
   const site = createServer((request, response) => {
     if (request.url === '/orders') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
-      response.end(`<!doctype html><main></main><output>Idle</output><div><textarea id="story">North Harbor</textarea><input id="redirectFocus" onfocus="document.getElementById('story').focus()"><div contenteditable="true" id="articleEdit">Plain</div></div><div><input id="guardField" value="ready"><button id="guardSave" onmouseenter="document.getElementById('guardField').value='changed'" onclick="document.querySelector('output').textContent='Wrong'">Submit</button><button id="restore" onclick="document.getElementById('guardField').value='ready'">Restore</button></div><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
+      response.end(`<!doctype html><main></main><output>Idle</output><div><textarea id="story">North Harbor</textarea><input id="redirectFocus" onfocus="document.getElementById('story').focus()"><div contenteditable="true" id="articleEdit">Plain</div><div contenteditable="true" id="repeatedEdit">City <i>City</i> City</div></div><div><input id="guardField" value="ready"><button id="guardSave" onmouseenter="document.getElementById('guardField').value='changed'" onclick="document.querySelector('output').textContent='Wrong'">Submit</button><button id="restore" onclick="document.getElementById('guardField').value='ready'">Restore</button></div><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
         const main=document.querySelector('main');
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
@@ -228,6 +228,54 @@ async function run() {
       );
       await assert.rejects(press('Bold'), /rich editor/i);
       await assert.rejects(press('Undo', false, '#redirectFocus'), /focus/i);
+      const fieldRef = z
+        .object({ untrusted: z.object({ ref: z.string() }) })
+        .parse(await runBrowser('browser_selection', { ...binding, selector: '#story' }))
+        .untrusted.ref;
+      const setRange = (value: string, start: number, end: number) =>
+        runBrowser('browser_act', {
+          ...binding,
+          action: 'selectText',
+          ref: fieldRef,
+          range: { value, start, end },
+        });
+      await assert.rejects(setRange('South Harbor', 6, 12), /field value changed/i);
+      await setRange('North Harbor', 2, 2);
+      assert.deepEqual(await story(), { value: 'North Harbor', start: 2, end: 2 });
+      await setRange('North Harbor', 6, 12);
+      assert.deepEqual(await story(), { value: 'North Harbor', start: 6, end: 12 });
+      const repeated = { selector: '#repeatedEdit' };
+      const middle = { value: 'City City City', start: 5, end: 9 };
+      await stopped({
+        action: 'selectText',
+        target: repeated,
+        range: { ...middle, value: 'City City Town' },
+      });
+      const formatted = await plan(
+        { action: 'selectText', target: repeated, range: middle },
+        { action: 'press', target: repeated, key: 'Bold', requireSelection: middle },
+        { action: 'selection', target: repeated },
+      );
+      const readBack = z
+        .object({ complete: z.literal(true), trace: z.array(z.object({ untrusted: z.unknown() })) })
+        .parse(formatted).trace[2]!.untrusted;
+      const marked = z
+        .object({
+          value: z.literal(middle.value),
+          spans: z.array(
+            z.object({ start: z.number(), end: z.number(), marks: z.array(z.string()) }),
+          ),
+        })
+        .parse(readBack);
+      assert.deepEqual(
+        marked.spans
+          .filter((item) => item.marks.some((mark) => ['b', 'strong'].includes(mark)))
+          .map((item) => [item.start, item.end]),
+        [[5, 9]],
+      );
+      assert.ok(
+        marked.spans.some((item) => item.start === 5 && item.end === 9 && item.marks.includes('i')),
+      );
       await press('DocumentEnd');
       await press('WordLeft', true);
       assert.deepEqual(await story(), { value: 'North Harbor', start: 6, end: 12 });
@@ -445,6 +493,36 @@ async function run() {
           ],
         });
         const storyTarget = { selector: '#story' };
+        const word = { value: 'North Harbor', start: 6, end: 12 };
+        await assert.rejects(
+          act({
+            action: 'selectText',
+            target: storyTarget,
+            range: { ...word, value: 'South Harbor' },
+          }),
+          /field value changed/i,
+        );
+        const rangeSteps = [
+          write({ action: 'selectText', target: storyTarget, range: word }),
+          inFrame({ action: 'selection', target: storyTarget }),
+          write({ action: 'press', key: 'Backspace', target: storyTarget, requireSelection: word }),
+          inFrame({ action: 'selection', target: storyTarget }),
+          write({ action: 'press', key: 'Undo', target: storyTarget }),
+        ];
+        const ranges = await runBrowser('browser_program', { ...binding, steps: rangeSteps });
+        const rangeTrace = z
+          .object({ complete: z.literal(true), trace: z.array(z.unknown()) })
+          .parse(ranges).trace;
+        const rangeAt = (index: number) =>
+          z
+            .object({
+              untrusted: z.object({
+                untrusted: z.object({ value: z.string(), start: z.number(), end: z.number() }),
+              }),
+            })
+            .parse(rangeTrace[index]).untrusted.untrusted;
+        assert.deepEqual(rangeAt(1), word);
+        assert.equal(rangeAt(3).value, 'North ');
         const guardedWordDelete = {
           action: 'press',
           target: storyTarget,

@@ -234,7 +234,9 @@ type Interaction = Target & {
     | 'drag'
     | 'check'
     | 'paste'
+    | 'selectText'
     | 'replaceText';
+  range?: SelectionGuard;
   start?: number;
   end?: number;
   expected?: string;
@@ -352,25 +354,30 @@ export async function interact(
       await sendKey({ key: input.key, shift: input.shift }, send);
       return;
     }
-    if (input.action === 'replaceText') {
-      const { ref } = z.object({ ref: z.string() }).parse(
-        await page(tab, {
-          action: 'selectRange',
-          ref: input.ref,
-          expected: input.expected,
-          start: input.start,
-          end: input.end,
-        }),
-      );
+    if (input.action === 'replaceText' || input.action === 'selectText') {
+      const selectionOnly = input.action === 'selectText';
+      if (selectionOnly && !input.range) throw new Error('Supply a complete selection range.');
+      const span = selectionOnly
+        ? { expected: input.range?.value, start: input.range?.start, end: input.range?.end }
+        : { expected: input.expected, start: input.start, end: input.end };
+      if (selectionOnly) {
+        if (validate) await validate();
+        await page(tab, { action: 'checkRange', ref: input.ref, ...span });
+        check();
+        if (tab.revision !== revision)
+          throw new Error('Page changed before selection. Inspect again.');
+        dispatched?.();
+      }
+      const { ref } = z
+        .object({ ref: z.string() })
+        .parse(await page(tab, { action: 'selectRange', ref: input.ref, ...span }));
       await waitForPaint(tab.contents);
       check();
-      await page(tab, {
-        action: 'verifyRange',
-        ref,
-        expected: input.expected,
-        start: input.start,
-        end: input.end,
-      });
+      if (selectionOnly && validate) await validate();
+      if (tab.revision !== revision)
+        throw new Error('Page changed during selection. Inspect again.');
+      await page(tab, { action: 'verifyRange', ref, ...span });
+      if (selectionOnly) return { dispatched: true, ref, start: span.start, end: span.end };
       await send('insertText', { text: input.text });
       return;
     }

@@ -2329,6 +2329,10 @@ export default function pageAction(input, nonce, generation) {
     return current;
   }
   if (input.action === 'selection') return selectionInfo(target());
+  if (input.action === 'checkRange') {
+    verifyRange(target());
+    return true;
+  }
   if (input.action === 'verifyRange') {
     const node = target();
     const current = verifyRange(node);

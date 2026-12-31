@@ -19,6 +19,7 @@ export const selectionGuard = z
     'Supply a complete value and valid UTF-16 selection boundaries.',
   );
 export type SelectionGuard = z.output<typeof selectionGuard>;
+export const selectText = { action: z.literal('selectText'), range: selectionGuard };
 export const rangeEdit = {
   action: z.literal('replaceText'),
   start: z.int().nonnegative().max(12000),

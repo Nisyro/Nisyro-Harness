@@ -27,6 +27,40 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('binds range selection to reviewed controls in the correct document', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  const frameId = 'b'.repeat(32);
+  const range = { value: 'A😀B', start: 1, end: 3 };
+  const base = { action: 'selectText', range };
+  for (const input of [
+    base,
+    { ...binding, ...base },
+    { ...base, ref: 'item' },
+    { ...binding, ...base, selector: 'textarea' },
+    { ...binding, ...base, ref: 'item', text: 'replacement' },
+  ])
+    expect(tools.browser_act.schema.safeParse(input).success).toBe(false);
+  for (const [span, valid] of [
+    [range, true],
+    [{ ...range, end: 1 }, true],
+    [{ ...range, end: 2 }, false],
+    [{ ...range, start: 4 }, false],
+    [{ ...range, end: 6 }, false],
+    [{ start: 0, end: 1 }, false],
+  ] as const) {
+    const request = { ...base, range: span, target: { selector: 'textarea' } };
+    expect(
+      tools.browser_act.schema.safeParse({ ...binding, ...base, range: span, ref: 'item' }).success,
+    ).toBe(valid);
+    expect(
+      tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...request }).success,
+    ).toBe(valid);
+    for (const step of [request, { action: 'frameAct', frameId, request }])
+      expect(tools.browser_program.schema.safeParse({ ...binding, steps: [step] }).success).toBe(
+        valid,
+      );
+  }
+});
 it('requires a bound keyboard target for guarded selection edits', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

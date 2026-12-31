@@ -15,7 +15,15 @@ import {
   waitForOutcome,
   OutcomeMismatch,
 } from './outcomes';
-import { selectionGuard, rangeEdit, key, sendKey, editingKey, validateEditingKey } from './typing';
+import {
+  selectText,
+  selectionGuard,
+  rangeEdit,
+  key,
+  sendKey,
+  editingKey,
+  validateEditingKey,
+} from './typing';
 import { collection, collectRows } from './collection';
 import { pagination as pagePlan, paginate } from './pagination';
 import { datasetQuery, rowQuery } from './row-query';
@@ -228,6 +236,7 @@ function inputActions<T extends z.ZodRawShape>(scope: T) {
       shift: z.boolean().optional(),
     }),
     z.strictObject({ ...scope, ...binding, ...rangeEdit, verify }),
+    z.strictObject({ ...scope, ...binding, ...selectText, verify }),
     z.strictObject({
       ...scope,
       ...binding,
@@ -732,6 +741,29 @@ export async function visitFrame(
             z.boolean().parse(await readDocument({ action: 'selectionState', ref: prepared.ref })),
           'Select did not retain the requested selection. Inspect before further input.',
         );
+      } else if (act.action === 'selectText') {
+        const { value: expected, start, end } = act.range;
+        const request = {
+          ref: boundRef,
+          documentOnly: true,
+          guardPoint: point,
+          expected,
+          start,
+          end,
+        };
+        await readDocument({ ...request, action: 'checkRange' });
+        await preflight();
+        await validate();
+        check();
+        dispatched?.();
+        await evaluate({ ...request, action: 'selectRange' });
+        await rendered();
+        await validate();
+        const after = await bounds(point);
+        if (!after.exposed || !after.focused || after.x !== before.x || after.y !== before.y)
+          throw new Error('Frame focus or position changed during selection. Inspect again.');
+        await readDocument({ ...request, action: 'verifyRange' });
+        return { ...info, dispatched: true, ref: boundRef, start, end };
       } else if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
         await verifyDocument();
         if (act.action === 'press') validateEditingKey(act.key, act.shift);
