@@ -665,9 +665,9 @@ export default function pageAction(input, nonce, generation) {
       throw Error('Region belongs to another document.');
     return unique({ ...spec, within }, 'control');
   }
-  if (input.action === 'assertForm') {
+  function assertForm(fields) {
     const seen = new Set();
-    for (const [index, field] of input.fields.entries()) {
+    for (const [index, field] of fields.entries()) {
       try {
         const control = uniqueField(field.target);
         if (control.ownerDocument !== document || !visible(control))
@@ -717,6 +717,7 @@ export default function pageAction(input, nonce, generation) {
     }
     return { matched: true, checked: seen.size };
   }
+  if (input.action === 'assertForm') return assertForm(input.fields);
   if (input.action === 'options') {
     const field = target();
     if (field.localName !== 'select' || !visible(field))
@@ -2465,6 +2466,7 @@ export default function pageAction(input, nonce, generation) {
       )
         throw Error('Pagination control changed before activation. Inspect again.');
     }
+    if (input.requireForm) assertForm(input.requireForm);
     el.click();
     return { activated: true };
   }

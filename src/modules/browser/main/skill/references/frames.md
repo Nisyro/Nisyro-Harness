@@ -1,5 +1,9 @@
 # Frames
 
+## Recheck fields at click time
+
+Use requireForm on a click when a later change could invalidate the intended submission. Supply the same array of up to 20 distinct {target, expected} entries as the fields of assertForm. The browser checks the current document before preparing the click and again after hover. A resumed click runs these checks again. Use a ref or selector with tabId and revision for browser_act, or a target for a program step. A frame click checks fields in that frame only. Use an immediate target without waitMs for each required field. Check the outcome separately with verify. A website can change state during a click or after dispatch. Inspect an uncertain write before further input.
+
 ## Find a control again after a list changes
 
 Use browser_frame_read with action locate, frameId, tabId, revision and a selector, role or accessible name. The result includes untrusted.matches, total and nextOffset. Use hasText or hasNotText for a visible text fragment. Use has or hasNot with a child selector, role or name and optional exact text to distinguish similar identifiers. A within ref scopes the preview to one inspected region.

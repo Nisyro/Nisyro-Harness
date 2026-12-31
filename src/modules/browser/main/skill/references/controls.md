@@ -1,5 +1,9 @@
 # Controls
 
+## Recheck fields at click time
+
+Use requireForm on a click when a later change could invalidate the intended submission. Supply the same array of up to 20 distinct {target, expected} entries as the fields of assertForm. The browser checks the current document before preparing the click and again after hover. A resumed click runs these checks again. Use a ref or selector with tabId and revision for browser_act, or a target for a program step. A frame click checks fields in that frame only. Use an immediate target without waitMs for each required field. Check the outcome separately with verify. A website can change state during a click or after dispatch. Inspect an uncertain write before further input.
+
 ## Reading page structure
 
 When controls repeat, start with browser_outline. It returns the visible controls and headings nested under their enclosing regions, dialogs, lists, rows and forms. Inspect untrusted.tree and its children. Use nextOffset to continue with identical filters. Parent groups can span multiple batches. Match them by ref in the same tab and revision. Follow a group ref with browser_outline or browser_locate using within. Empty regions and ordinary body paragraphs may be absent. Use browser_text for prose. Use browser_form only when actual field values are needed.

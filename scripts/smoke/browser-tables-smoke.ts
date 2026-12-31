@@ -26,7 +26,7 @@ async function run() {
   const site = createServer((request, response) => {
     if (request.url === '/orders') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
-      response.end(`<!doctype html><main></main><output>Idle</output><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
+      response.end(`<!doctype html><main></main><output>Idle</output><div><input id="guardField" value="ready"><button id="guardSave" onmouseenter="document.getElementById('guardField').value='changed'" onclick="document.querySelector('output').textContent='Wrong'">Submit</button><button id="restore" onclick="document.getElementById('guardField').value='ready'">Restore</button></div><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
         const main=document.querySelector('main');
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
         function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
@@ -213,7 +213,53 @@ async function run() {
           .parse(await runBrowser('browser_text', { ...binding, selector: 'output' })).untrusted
           .text;
       assert.equal(await output(), 'Idle');
-      const executed = await plan(click('Review', within), click('Save', within));
+      const requireForm = [{ target: { selector: '#guardField' }, expected: { value: 'ready' } }];
+      const guarded = { action: 'click', target: { selector: '#guardSave' }, requireForm };
+      await assert.rejects(
+        runBrowser('browser_act', {
+          ...binding,
+          action: 'click',
+          selector: '#guardSave',
+          requireForm,
+        }),
+        /form check 1 failed/i,
+      );
+      assert.equal(await output(), 'Idle');
+      const restore = async () =>
+        runBrowser('browser_act', { ...binding, action: 'click', selector: '#restore' });
+      await restore();
+      await stopped(guarded);
+      assert.equal(await output(), 'Idle');
+      await restore();
+      const programId = randomUUID();
+      const checkpoint = {
+        ...binding,
+        programId,
+        steps: [{ action: 'assertForm', fields: requireForm }, guarded],
+      };
+      z.object({ resumeFrom: z.literal(1) }).parse(
+        await runBrowser('browser_program', { ...checkpoint, stepBudget: 1 }),
+      );
+      await runBrowser('browser_act', {
+        ...binding,
+        action: 'fill',
+        selector: '#guardField',
+        text: 'stale',
+      });
+      const resumed = await runBrowser('browser_program', { ...checkpoint, resumeFrom: 1 });
+      z.object({
+        ok: z.literal(false),
+        stoppedAt: z.literal(1),
+        error: z.string().regex(/form check 1 failed/i),
+      }).parse(resumed);
+      z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+        await runBrowser('browser_program_status', { programId }),
+      );
+      assert.equal(await output(), 'Idle');
+      const executed = await plan(click('Review', within), {
+        ...click('Save', within),
+        requireForm: [{ target: { selector: '#guardField' }, expected: { value: 'stale' } }],
+      });
       z.object({ complete: z.literal(true) }).parse(executed);
       assert.equal(await output(), 'Review North 107 Open / Save North 107 Open');
       await runBrowser('browser_tab', { ...opened, action: 'close' });
@@ -295,7 +341,27 @@ async function run() {
         const inFrame = (request: object) => ({ action: 'frameRead', frameId, request });
         const write = (request: object) => ({ action: 'frameAct', frameId, request });
         const gate = { action: 'assertText', target: status, expected: 'Open' };
-        const save = write(click('Save', within));
+        const guard = [{ target: { selector: '#guardField' }, expected: { value: 'ready' } }];
+        const guarded = { action: 'click', target: { selector: '#guardSave' }, requireForm: guard };
+        await assert.rejects(act(guarded), /form check 1 failed/i);
+        assert.equal(await output(), 'Idle');
+        await act({ action: 'click', target: { selector: '#restore' } });
+        const hovered = await runBrowser('browser_program', {
+          ...binding,
+          steps: [write(guarded)],
+        });
+        const failedGuard = z
+          .object({
+            ok: z.literal(false),
+            stoppedAt: z.literal(0),
+            programId: z.uuid(),
+            error: z.string().regex(/form check 1 failed/i),
+          })
+          .parse(hovered);
+        z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+          await runBrowser('browser_program_status', { programId: failedGuard.programId }),
+        );
+        assert.equal(await output(), 'Idle');
         const formCheck = (value: string, selected: string) => ({
           action: 'assertForm',
           fields: [
@@ -303,6 +369,11 @@ async function run() {
             { target: region, expected: { selected } },
           ],
         });
+        const save = write({
+          ...click('Save', within),
+          requireForm: formCheck('Reviewed', 'South').fields,
+        });
+
         z.object({
           untrusted: z.object({ matched: z.literal(true), checked: z.literal(2) }),
         }).parse(await read(formCheck('North 107 Open', 'North')));

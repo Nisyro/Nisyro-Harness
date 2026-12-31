@@ -27,6 +27,38 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('binds form checks only to targeted clicks and validates direct and embedded actions', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  const frameId = 'a'.repeat(32);
+  const fields = [{ target: { selector: '#city' }, expected: { value: 'Oslo' } }];
+  for (const [requireForm, valid] of [
+    [fields, true],
+    [[], false],
+    [Array(21).fill(fields[0]), false],
+    [null, false],
+  ] as const) {
+    const request = { action: 'click', ref: 'save', requireForm };
+    expect(tools.browser_act.schema.safeParse({ ...binding, ...request }).success).toBe(valid);
+    expect(
+      tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...request }).success,
+    ).toBe(valid);
+    for (const step of [
+      { action: 'click', target: { selector: 'button' }, requireForm },
+      { action: 'frameAct', frameId, request },
+    ])
+      expect(tools.browser_program.schema.safeParse({ ...binding, steps: [step] }).success).toBe(
+        valid,
+      );
+  }
+  for (const input of [
+    { ...binding, action: 'hover', ref: 'r' },
+    { action: 'click', ref: 'r' },
+    { ...binding, action: 'click', x: 30, y: 45 },
+  ])
+    expect(tools.browser_act.schema.safeParse({ ...input, requireForm: fields }).success).toBe(
+      false,
+    );
+});
 it('requires bounded immediate form checks on pages and in frames', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'a'.repeat(32);

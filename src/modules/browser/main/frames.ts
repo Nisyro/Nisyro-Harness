@@ -211,7 +211,13 @@ function inputActions<T extends z.ZodRawShape>(scope: T) {
       value: selectValue,
       verify,
     }),
-    z.strictObject({ ...scope, ...binding, action: z.literal('click'), verify }),
+    z.strictObject({
+      ...scope,
+      ...binding,
+      action: z.literal('click'),
+      verify,
+      requireForm: formAssertion.fields.optional(),
+    }),
     z.strictObject({
       ...scope,
       ...binding,
@@ -673,6 +679,11 @@ export async function visitFrame(
         if (current !== boundRef)
           throw new Error('Frame target changed before input. Inspect the frame again.');
       };
+      const required = act.action === 'click' ? act.requireForm : undefined;
+      const verifyForm = async () => {
+        if (required) await readDocument({ action: 'assertForm', fields: required });
+      };
+      if (required) await verifyForm();
       const first = await bounds(undefined, !confirm);
       if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
       const point = location.parse(
@@ -804,7 +815,7 @@ export async function visitFrame(
         }
         await mouse('mouseMoved');
         if (act.action === 'click') {
-          if (locator) await rendered();
+          if (locator || required) await rendered();
           if (!confirm) await preflight();
           await validate();
           const next = location.parse(
@@ -814,11 +825,13 @@ export async function visitFrame(
           if (!after.exposed || after.x !== before.x || after.y !== before.y)
             throw new Error('Target moved during hover. Inspect again.');
           if (confirm) await confirm();
+          if (required) await verifyForm();
           check();
           dispatched?.();
           const activation = z.object({ activated: z.boolean() }).parse(
             await evaluate({
               action: 'activateControl',
+              requireForm: required,
               documentOnly: true,
               ref: boundRef,
               next: nextControl,

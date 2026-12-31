@@ -1,5 +1,24 @@
 # Programs
 
+## Recheck fields at click time
+
+Use requireForm on a click when a later change could invalidate the intended submission. Supply the same array of up to 20 distinct {target, expected} entries as the fields of assertForm. The browser checks the current document before preparing the click and again after hover. A resumed click runs these checks again. Use a ref or selector with tabId and revision for browser_act, or a target for a program step. A frame click checks fields in that frame only. Use an immediate target without waitMs for each required field. Check the outcome separately with verify. A website can change state during a click or after dispatch. Inspect an uncertain write before further input.
+
+```js
+const steps = [
+  {
+    action: 'click',
+    target: { role: 'button', name: 'Save' },
+    requireForm: [
+      { target: { selector: '#city' }, expected: { value: 'Oslo' } },
+      { target: { selector: '#express' }, expected: { checked: false } },
+    ],
+    verify: { condition: { selector: 'output', text: 'Saved' } },
+  },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
 ## Check a complete form before saving
 
 Place assertForm immediately before a dependent action. All checks run in a single read of the current document. Use up to 20 distinct visible controls, each with an immediate target and one expectation. Omit waitMs and use a separate wait or outcome for asynchronous updates. A mismatch, missing field, ambiguous choice or sensitive field stops the plan. The error identifies the one-based check number. Inspect the current form before continuing.
