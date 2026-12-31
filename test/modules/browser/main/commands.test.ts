@@ -27,6 +27,45 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('uses exactly one frame-local locator or pinned ref for direct and planned frame input', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  const frameId = 'a'.repeat(32);
+  const within = {
+    selector: 'article',
+    has: { selector: 'strong', text: 'North 107' },
+    hasNotText: 'Archived',
+  };
+  const target = { role: 'button', name: 'Review', within, waitMs: 1000 };
+  const accepts = (request: object, valid: boolean, read = false) => {
+    const command = read ? tools.browser_frame_read : tools.browser_frame_act;
+    expect(command.schema.safeParse({ ...binding, frameId, ...request }).success).toBe(valid);
+    expect(
+      tools.browser_program.schema.safeParse({
+        ...binding,
+        steps: [{ action: read ? 'frameRead' : 'frameAct', frameId, request }],
+      }).success,
+    ).toBe(valid);
+  };
+  accepts({ action: 'locate', ...within }, true, true);
+  accepts({ action: 'locate', hasText: 'x' }, false, true);
+  accepts({ action: 'locate', selector: 'article', within }, false, true);
+  for (const action of [
+    { action: 'click' },
+    { action: 'hover' },
+    { action: 'press', key: 'Enter' },
+    { action: 'check', checked: true },
+    { action: 'fill', text: 'ok' },
+    { action: 'select', value: 'a' },
+    { action: 'replaceText', start: 0, end: 1, expected: 'z', text: 'a' },
+  ]) {
+    accepts({ ...action, target }, true);
+    accepts({ ...action, ref: 'item' }, true);
+    accepts({ ...action, ref: 'item', target }, false);
+    accepts(action, false);
+  }
+  accepts({ action: 'click', target: { ...target, waitMs: 15001 } }, false);
+  accepts({ action: 'click', target: { ...target, frameId } }, false);
+});
 it('shares bounded descendant filters across program targets, regions and location previews', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 1 };
   for (const [filter, valid] of [

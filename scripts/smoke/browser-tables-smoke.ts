@@ -219,6 +219,95 @@ async function run() {
       await runBrowser('browser_tab', { ...opened, action: 'close' });
     }
     {
+      const parent = createServer((_req, res) => {
+        res.setHeader('Content-Type', 'text/html');
+        res.end(
+          `<!doctype html><article><strong>North 107</strong><button>Save</button></article><iframe title="Orders" width="620" height="320" src="${url}/orders"></iframe>`,
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        parent.once('error', reject);
+        parent.listen(0, '127.0.0.1', resolve);
+      });
+      try {
+        const host = parent.address();
+        assert.ok(host && typeof host === 'object');
+        const opened = z
+          .object({ tabId: z.uuid() })
+          .parse(await runBrowser('browser_open', { url: 'http://127.0.0.1:' + host.port }));
+        await browserModule.ipc!.call('placement', {
+          id: opened.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        await runBrowser('browser_wait', { ...opened, selector: 'iframe' });
+        const binding = z
+          .object({ tabId: z.uuid(), revision: z.number() })
+          .parse(await runBrowser('browser_inspect', opened));
+        const { frameId } = z
+          .object({
+            untrusted: z.object({
+              frames: z.tuple([z.object({ frameId: z.string(), origin: z.literal(url) })]),
+            }),
+          })
+          .parse(await runBrowser('browser_frame_read', { ...binding, action: 'list' })).untrusted
+          .frames[0];
+        const read = (request: object) =>
+          runBrowser('browser_frame_read', { ...binding, frameId, ...request });
+        const act = (request: object) =>
+          runBrowser('browser_frame_act', { ...binding, frameId, ...request });
+        const has = { selector: 'strong', text: 'North 107' };
+        const within = { selector: 'article', has, hasNotText: 'Archived' };
+        const locate = async (query: object) =>
+          z
+            .object({
+              untrusted: z.object({
+                total: z.number(),
+                matches: z.array(z.object({ ref: z.string() })),
+              }),
+            })
+            .parse(await read({ action: 'locate', ...query })).untrusted;
+        assert.equal((await locate({ selector: 'article', has })).total, 2);
+        const row = await locate(within);
+        assert.equal(row.total, 1);
+        const button = await locate({ role: 'button', name: 'Save', within: row.matches[0]!.ref });
+        assert.equal(button.total, 1);
+        const click = (name: string, region: object) => ({
+          action: 'click',
+          target: { role: 'button', name, within: region, waitMs: 1500 },
+        });
+        await assert.rejects(
+          act(click('Review', { selector: 'article', has })),
+          /Matched 2 regions/i,
+        );
+        await assert.rejects(
+          act(click('Confirm', { selector: '#unstable', hasText: 'Before' })),
+          /Matched 0 regions|changed before input/i,
+        );
+        const output = async () =>
+          z
+            .object({ untrusted: z.object({ text: z.string() }) })
+            .parse(await read({ action: 'text', selector: 'output' })).untrusted.text;
+        assert.equal(await output(), 'Idle');
+        const steps = [
+          { action: 'frameRead', frameId, request: { action: 'locate', ...within } },
+          ...['Review', 'Save'].map((name) => ({
+            action: 'frameAct',
+            frameId,
+            request: click(name, within),
+          })),
+        ];
+        const executed = await runBrowser('browser_program', { ...binding, steps });
+        z.object({ complete: z.literal(true) }).parse(executed);
+        assert.equal(await output(), 'Review North 107 Open / Save North 107 Open');
+        await assert.rejects(act({ action: 'click', ref: button.matches[0]!.ref }), /stale/i);
+        await runBrowser('browser_tab', { ...opened, action: 'close' });
+      } finally {
+        parent.close();
+        parent.closeAllConnections();
+      }
+    }
+    {
       const opened = z
         .object({ tabId: z.uuid() })
         .parse(await runBrowser('browser_open', { url: new URL('/board', url).href }));

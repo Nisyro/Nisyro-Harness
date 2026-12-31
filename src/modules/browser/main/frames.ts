@@ -1,3 +1,5 @@
+import { programTarget, resolveLocator } from './locator';
+import { locatorFilter } from './locator-filter';
 import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
 import { preparedSelection, selectValue, optionQuery } from './select-options';
@@ -71,6 +73,26 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
       action: z.literal('probe'),
       tests: z.array(pageTest).min(1).max(20),
     }),
+    z
+      .strictObject({
+        ...scope,
+        action: z.literal('locate'),
+        selector: selector.optional(),
+        role: z.string().trim().min(1).max(512).optional(),
+        name: z.string().trim().min(1).max(512).optional(),
+        within: ref.optional(),
+        exact: z.boolean().default(true),
+        inViewport: z.boolean().optional(),
+        ...locatorFilter,
+        ...pagination,
+      })
+      .refine(
+        (value) =>
+          ('selector' in value && !!value.selector) ||
+          ('name' in value && !!value.name) ||
+          ('role' in value && !!value.role),
+        'Supply a selector, role or name.',
+      ),
     z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
     z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
     z.strictObject({ ...scope, action: z.literal('selection'), ref }),
@@ -137,24 +159,40 @@ export const embeddedRead = z.discriminatedUnion('action', [
       'Choose an expected outcome label.',
     ),
 ]);
+const binding = { ref: ref.optional(), target: programTarget.optional() };
+function oneBinding(input: { ref?: string; target?: unknown }) {
+  return Boolean(input.ref) !== Boolean(input.target);
+}
 function inputActions<T extends z.ZodRawShape>(scope: T) {
   return [
-    z.strictObject({ ...scope, ref, action: z.literal('hover') }),
-    z.strictObject({ ...scope, ref, action: z.literal('check'), checked: z.boolean(), verify }),
-    z.strictObject({ ...scope, ref, action: z.literal('select'), value: selectValue, verify }),
-    z.strictObject({ ...scope, ref, action: z.literal('click'), verify }),
+    z.strictObject({ ...scope, ...binding, action: z.literal('hover') }),
     z.strictObject({
       ...scope,
-      ref,
+      ...binding,
+      action: z.literal('check'),
+      checked: z.boolean(),
+      verify,
+    }),
+    z.strictObject({
+      ...scope,
+      ...binding,
+      action: z.literal('select'),
+      value: selectValue,
+      verify,
+    }),
+    z.strictObject({ ...scope, ...binding, action: z.literal('click'), verify }),
+    z.strictObject({
+      ...scope,
+      ...binding,
       action: z.literal('press'),
       verify,
       key,
       shift: z.boolean().optional(),
     }),
-    z.strictObject({ ...scope, ref, ...rangeEdit, verify }),
+    z.strictObject({ ...scope, ...binding, ...rangeEdit, verify }),
     z.strictObject({
       ...scope,
-      ref,
+      ...binding,
       action: z.literal('fill'),
       verify,
       text: z.string().max(4000),
@@ -162,8 +200,12 @@ function inputActions<T extends z.ZodRawShape>(scope: T) {
     }),
   ] as const;
 }
-export const frameAct = z.discriminatedUnion('action', inputActions(scope));
-export const embeddedInput = z.discriminatedUnion('action', inputActions({}));
+export const frameAct = z
+  .discriminatedUnion('action', inputActions(scope))
+  .refine(oneBinding, 'Supply either a frame ref or a target.');
+export const embeddedInput = z
+  .discriminatedUnion('action', inputActions({}))
+  .refine(oneBinding, 'Supply either a frame ref or a target.');
 type Scope = { tabId: string; revision: number; frameId: string; signal: AbortSignal };
 type Input =
   | z.output<typeof frameRead>
@@ -442,6 +484,8 @@ export async function visitFrame(
       );
       return outcome;
     };
+    if (input.action === 'locate')
+      return { ...info, untrusted: await readDocument({ ...input, action: 'locateAll' }) };
     if (input.action === 'options') return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'find') return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'probe')
@@ -556,10 +600,27 @@ export async function visitFrame(
       confirm?: () => Promise<void>,
       nextControl?: { name: string; selector: string },
     ) {
+      const locator = act.target;
+      const boundRef = locator
+        ? await resolveLocator(locator, readDocument, check, options.signal, 'frame')
+        : act.ref;
+      if (!boundRef) throw new Error('Supply a frame ref or target.');
+      const validate = async () => {
+        if (!locator || 'ref' in locator) return;
+        const current = await resolveLocator(
+          { ...locator, waitMs: 0 },
+          readDocument,
+          check,
+          options.signal,
+          'frame',
+        );
+        if (current !== boundRef)
+          throw new Error('Frame target changed before input. Inspect the frame again.');
+      };
       const first = await bounds(undefined, !confirm);
       if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
       const point = location.parse(
-        await evaluate({ action: 'locate', ref: act.ref, documentOnly: true }),
+        await evaluate({ action: 'locate', ref: boundRef, documentOnly: true }),
       );
       const rendered = async () => {
         const settled = await send(
@@ -578,18 +639,20 @@ export async function visitFrame(
       };
       await rendered();
       const stable = location.parse(
-        await evaluate({ action: 'locate', ref: act.ref, documentOnly: true }),
+        await evaluate({ action: 'locate', ref: boundRef, documentOnly: true }),
       );
       if (stable.x !== point.x || stable.y !== point.y)
         throw new Error('Target moved before act. Inspect again.');
+      await validate();
       const before = await bounds(point);
       if (!before.exposed) throw new Error('The target is obscured by the containing page.');
       if (act.action === 'select') {
-        const target = { documentOnly: true, ref: act.ref, value: act.value, guardPoint: point };
+        const target = { documentOnly: true, ref: boundRef, value: act.value, guardPoint: point };
         const prepared = preparedSelection.parse(
           await readDocument({ ...target, action: 'prepareSelect' }),
         );
         await preflight();
+        await validate();
         const after = await bounds(point);
         if (!after.exposed || after.x !== before.x || after.y !== before.y)
           throw new Error('Frame position or visibility changed before selection. Inspect again.');
@@ -603,7 +666,7 @@ export async function visitFrame(
         );
       } else if (act.action === 'fill' || act.action === 'replaceText' || act.action === 'press') {
         await verifyDocument();
-        const target = { ref: act.ref, documentOnly: true, guardPoint: point };
+        const target = { ref: boundRef, documentOnly: true, guardPoint: point };
         const request =
           act.action === 'replaceText'
             ? { ...target, expected: act.expected, start: act.start, end: act.end }
@@ -622,6 +685,7 @@ export async function visitFrame(
         await rendered();
         await verifyDocument();
         if (!confirm) await preflight();
+        await validate();
         const after = await bounds(point);
         if (!after.exposed || !after.focused || after.x !== before.x || after.y !== before.y)
           throw new Error('Frame focus or position changed. No input sent.');
@@ -655,21 +719,27 @@ export async function visitFrame(
               throw new Error('Frame moved or became obscured. Inspect again.');
             check();
           };
-          const result = await checkControl(act, {
-            read: (request) => readDocument({ ...request, documentOnly: true }),
-            move: async (position) => {
-              await ensurePosition(position);
-              await mouse('mouseMoved');
+          const result = await checkControl(
+            { ref: boundRef, checked: act.checked },
+            {
+              read: (request) => readDocument({ ...request, documentOnly: true }),
+              move: async (position) => {
+                await ensurePosition(position);
+                await mouse('mouseMoved');
+              },
+              settle: rendered,
+              preflight: async () => {
+                await preflight();
+                await validate();
+              },
+              press: async (position) => {
+                await ensurePosition(position);
+                dispatched?.();
+                await mouse('mousePressed');
+                await mouse('mouseReleased');
+              },
             },
-            settle: rendered,
-            preflight,
-            press: async (position) => {
-              await ensurePosition(position);
-              dispatched?.();
-              await mouse('mousePressed');
-              await mouse('mouseReleased');
-            },
-          });
+          );
           if (proof && !result.dispatched)
             throw new Error(
               'No input was dispatched. Inspect the control state before continuing.',
@@ -678,9 +748,11 @@ export async function visitFrame(
         }
         await mouse('mouseMoved');
         if (act.action === 'click') {
+          if (locator) await rendered();
           if (!confirm) await preflight();
+          await validate();
           const next = location.parse(
-            await evaluate({ action: 'locate', ref: act.ref, documentOnly: true }),
+            await evaluate({ action: 'locate', ref: boundRef, documentOnly: true }),
           );
           const after = await bounds(next);
           if (!after.exposed || after.x !== before.x || after.y !== before.y)
@@ -692,7 +764,7 @@ export async function visitFrame(
             await evaluate({
               action: 'activateControl',
               documentOnly: true,
-              ref: act.ref,
+              ref: boundRef,
               next: nextControl,
               x: next.x,
               y: next.y,
