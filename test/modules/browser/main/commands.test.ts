@@ -1170,3 +1170,74 @@ it('resolves every browser action to the matching live help fragment', async () 
     /Unknown action/,
   );
 });
+
+it('locates nested action and command fields through exact live help pointers', async () => {
+  const guide = async (input: object) => tools.browser_guide.execute(input, session);
+  const command = 'browser_program';
+  const action = 'click';
+  const lookup = (...path: (string | number)[]) => guide({ command, action, path });
+  const map = new Map(Object.entries(browserDomain.commands));
+  const budget = { ...catalogBudget(), tokens: 1000000, count: (value: string) => value.length };
+  const requested = await lookup('verify', 'condition', 'fields', '[]', 'expected');
+  const result = z
+    .object({
+      isRequired: z.literal(true),
+      choices: z.array(z.object({ type: z.string(), index: z.number() })),
+      help: z.object({
+        command: z.literal(command),
+        pointer: z.string(),
+        view: z.literal('schema'),
+      }),
+    })
+    .parse(requested);
+  expect(result.choices.map((choice) => choice.type)).toEqual(['string', 'boolean', 'array']);
+  expect(commandHelp([browserDomain], map, result.help, budget)).toMatchObject({
+    definition: {
+      anyOf: [
+        { type: 'string', maxLength: 4000 },
+        { type: 'boolean' },
+        { type: 'array', maxItems: 50 },
+      ],
+    },
+  });
+  expect(await lookup('verify', 'condition', 'fields', '[]', 'expected', 2, '[]')).toMatchObject({
+    type: 'string',
+    maxLength: 4000,
+  });
+  expect(await lookup('target')).toMatchObject({
+    choices: [{ index: 0 }, { index: 1, required: ['ref'] }],
+  });
+  expect(await lookup('target', 1, 'ref')).toMatchObject({
+    type: 'string',
+    maxLength: 80,
+    isRequired: true,
+  });
+  expect(await lookup('destination', 'timeout')).toMatchObject({
+    minimum: 500,
+    maximum: 20000,
+    isRequired: false,
+  });
+  expect(
+    await guide({ command: 'browser_read_fields', path: ['fields', '[]', 'read'] }),
+  ).toMatchObject({ type: 'string', enum: expect.arrayContaining(['datetime', 'enabled']) });
+  expect(await guide({ command: 'browser_rows', path: ['fields', '*', 'read'] })).toMatchObject({
+    enum: expect.arrayContaining(['href']),
+  });
+  expect(
+    await guide({
+      command: 'browser_frame_act',
+      action: 'click',
+      path: ['verify', 'condition', 'fields'],
+    }),
+  ).toMatchObject({ type: 'array', maxItems: 20 });
+  await expect(lookup('target', 'ref')).rejects.toThrow(/branch index/i);
+  await expect(lookup('target', 32)).rejects.toThrow(/branch index/i);
+  await expect(lookup('verify', 'fields')).rejects.toThrow(/condition/);
+  await expect(lookup('requireFields', 'target')).rejects.toThrow(/array item/i);
+  await expect(lookup('constructor')).rejects.toThrow(/choose one/i);
+  await expect(guide({ command: 'browser_unknown', path: ['value'] })).rejects.toThrow(
+    /unknown browser command/i,
+  );
+  for (const path of [[], ['__proto__'], ['/properties'], [-1], [0.5], Array(25).fill('nested')])
+    expect(tools.browser_guide.schema.safeParse({ command, action, path }).success).toBe(false);
+});

@@ -40,4 +40,17 @@ if (info.isError || info.truncation?.truncated) return info;
 return await tools.nisyro({ command: 'help', input: info.data.help });
 ```
 
+To inspect a nested parameter, add path to browser_guide. Each string names a field. Use '[]' for an array item, '*' for a named map entry and a numeric index for a returned choice. Inspect choices before selecting an index. With action the path starts inside the selected action. Omit action for a path starting at the input of any browser command. The response lists immediate fields, required names, limits and an exact help request. Check the relevant reference for cross-field rules.
+
+```js
+return await tools.nisyro({
+  command: 'browser_guide',
+  input: {
+    command: 'browser_program',
+    action: 'click',
+    path: ['verify', 'condition', 'fields', '[]', 'expected'],
+  },
+});
+```
+
 For a long schema, concatenate text fragments in order. Repeat the same help request with revision and nextOffset as offset until nextOffset is absent. A short response contains definition directly. Use help with domain browser and a short query for other commands. Inspect the full schema before using unfamiliar fields.

@@ -1,3 +1,4 @@
+import { guidePath, guideAtPath } from './guide-path';
 import { z } from 'zod';
 import type { Command } from '../../../core/capabilities/commands';
 import entry from './skill/SKILL.md?raw';
@@ -62,6 +63,11 @@ const commands = z.enum([
   'browser_tab',
 ]);
 export const guideRequest = z.union([
+  z.strictObject({
+    command: z.string().regex(/^browser_[a-z_]{1,64}$/),
+    path: guidePath,
+    action: z.string().trim().min(1).max(64).optional(),
+  }),
   z.strictObject({}),
   z.strictObject({
     topic: z.enum([
@@ -141,7 +147,21 @@ export function browserGuide(
   }
   if ('command' in input) {
     const { command, action } = input;
+    if (!Object.hasOwn(registry, command))
+      throw new Error('Unknown browser command. Use help with domain browser.');
     const definition = registry[command]!;
+    if ('path' in input && !action) {
+      const { pointer, ...details } = guideAtPath(definition.schema, '', input.path);
+      return {
+        command,
+        effect: definition.effect,
+        scope: 'input',
+        ...details,
+        help: { command, view: 'schema', pointer },
+      };
+    }
+    if (!commands.safeParse(command).success)
+      throw new Error('Use a field path without action for this command.');
     const program = command === 'browser_program';
     const list = actions(definition.schema, program);
     const metadata = { command, effect: definition.effect, scope: program ? 'steps[]' : 'input' };
@@ -151,6 +171,10 @@ export function browserGuide(
       throw new Error(
         'Unknown action. Choose one of: ' + list.map((item) => item.action).join(', '),
       );
+    if ('path' in input) {
+      const { pointer, ...details } = guideAtPath(definition.schema, found.pointer, input.path);
+      return { ...metadata, action, ...details, help: { command, view: 'schema', pointer } };
+    }
     const { pointer, ...fields } = found;
     return {
       ...metadata,
@@ -164,6 +188,6 @@ export function browserGuide(
       description: item.description,
     })),
     commands: commands.options,
-    next: 'Request one topic, or command with optional action to locate its schema.',
+    next: 'Request a topic or command and action. Add path with field names, [] for items, * for map entries or numeric choice indexes. Omit action for command input.',
   };
 }

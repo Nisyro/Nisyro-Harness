@@ -1354,7 +1354,7 @@ export const browserDomain = {
   commands: {
     browser_guide: command(
       'read',
-      'Browse focused browser examples with topic and optional offset. For action schemas pass command and optional action, then send the returned help input to nisyro help. Start with {} for topics.',
+      'Use path to inspect a nested field in any browser command, e.g. command browser_program, action click, path ["verify","condition","fields","[]","expected"]. Use numbers for choices. Omit action to start at command input. Browse focused browser examples with topic and optional offset. For action schemas pass command and optional action, then send the returned help input to nisyro help. Start with {} for topics.',
       guideRequest,
       guide,
     ),
