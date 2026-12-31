@@ -1,3 +1,4 @@
+import { routingScenario } from './browser-eval-routing';
 import { recoveryScenario } from './browser-eval-recovery';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -35,6 +36,7 @@ export const allowed = [
   'browser_rows',
   'browser_datasets',
   'browser_form',
+  'browser_options',
   'browser_selection',
   'browser_wait',
   'browser_program',
@@ -89,6 +91,7 @@ export function endpoint(value: string | undefined) {
   return url.href;
 }
 export const tasks = [
+  'routing',
   'recovery',
   'research',
   'frame-save',
@@ -226,6 +229,7 @@ function researchScenario(seed: number) {
   return { random, task: 'research' as const, html, prompt, events, score, pageFor };
 }
 export function scenario(task: Task, seed: number) {
+  if (task === 'routing') return routingScenario(seed);
   if (task === 'recovery') return recoveryScenario(seed);
   if (task === 'research') return researchScenario(seed);
   if (task === 'frame-save' || task === 'frame-review') return frameScenario(task, seed);
