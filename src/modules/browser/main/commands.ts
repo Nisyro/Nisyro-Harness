@@ -1,3 +1,4 @@
+import { ProgramOutput } from './program-output';
 import { validateBrowserInput, validationRequest } from './validate';
 import { readFields, fieldsStep, fieldAssertion, clickGuards } from './read-fields';
 import { wheelAction, hasDistance } from './wheel';
@@ -592,6 +593,7 @@ const program = z
     programId: z.uuid().optional(),
     resumeFrom: z.int().min(0).max(24).optional(),
     stepBudget: z.int().min(1).max(25).default(25),
+    resultSteps: z.array(z.int().min(0).max(24)).max(25).optional(),
     tabId: z.uuid(),
     revision: z.int().nonnegative(),
     steps: z.array(programStep).min(1).max(25),
@@ -603,6 +605,21 @@ const program = z
         (input.observe?.kind === 'screenshot' ? 1 : 0) <=
       4,
     'Use at most four screenshots including the final observation.',
+  )
+  .refine((input) => input.resumeFrom === undefined || !!input.programId, {
+    path: ['programId'],
+    message: 'Resuming requires the original programId.',
+  })
+  .refine((input) => input.resumeFrom === undefined || input.resumeFrom < input.steps.length, {
+    path: ['resumeFrom'],
+    message: 'Resume at an existing step.',
+  })
+  .refine(
+    ({ resultSteps, steps }) =>
+      !resultSteps ||
+      (new Set(resultSteps).size === resultSteps.length &&
+        resultSteps.every((index) => index < steps.length)),
+    { path: ['resultSteps'], message: 'Choose distinct zero-based step indexes in this plan.' },
   )
   .refine(
     validResults,
@@ -880,8 +897,10 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
     durationMs: number;
     status: string;
     untrusted?: unknown;
+    omittedChars?: number;
+    verified?: true;
   }[] = [];
-  let size = 0;
+  const results = new ProgramOutput(input.resultSteps);
   let reviewDestination = false;
   for (const [index, step] of input.steps.entries()) {
     if (index < run.from) continue;
@@ -930,6 +949,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         const [test] = await probePage(tab, [step.when]);
         check();
         if (!test?.matched) {
+          const output = results.include(index, step.action, test);
           finish('skipped');
           run.advance(revision, tab.id, false, false, true);
           trace.push({
@@ -937,7 +957,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
             action: step.action,
             durationMs: Date.now() - start,
             status: 'skipped',
-            untrusted: test,
+            ...output,
           });
           continue;
         }
@@ -1192,11 +1212,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         }
       }
       check();
-      if (result !== undefined) {
-        size += JSON.stringify(result).length;
-        if (size > 32000)
-          throw new Error('Result limit exceeded. Split the remaining reads into smaller pages.');
-      }
+      const output = results.include(index, step.action, result, verified);
       if (saved) run.saveRead(saved.name, saved.text);
       run.advance(revision, tab.id, step.action === 'returnToOpener', verified);
       write?.complete();
@@ -1206,7 +1222,7 @@ async function runProgram(input: z.output<typeof program>, ctx: Context) {
         action: step.action,
         durationMs: Date.now() - start,
         status: 'ok',
-        untrusted: result,
+        ...output,
       });
     } catch (error) {
       run.stop();
@@ -1344,8 +1360,8 @@ async function searchTabs(input: z.output<typeof findTabs>, ctx: Context) {
   }
   return summarizeSearch(results);
 }
-function validate(input: z.output<typeof validationRequest>): unknown {
-  return validateBrowserInput(input, browserDomain.commands);
+function validate(input: z.output<typeof validationRequest>, ctx: Context): unknown {
+  return validateBrowserInput(input, browserDomain.commands, ctx.owner.programs);
 }
 function guide(input: z.output<typeof guideRequest>): unknown {
   return browserGuide(input, browserDomain.commands);
@@ -1358,7 +1374,7 @@ export const browserDomain = {
   commands: {
     browser_validate: command(
       'read',
-      'Check {command,input} against the live schema of another browser command without executing it. Use before unfamiliar actions or a multi-step browser_program. Returns valid, executed:false and up to 12 errors with JSON pointer paths and zero-based step indexes. Does not inspect a page, check permissions, resolve targets or verify a checkpoint. Never include sensitive data.',
+      "Check {command,input} against the live schema of another browser command without executing it. Use before unfamiliar actions or a multi-step browser_program. Returns valid, executed:false and up to 12 errors with JSON pointer paths and zero-based step indexes. With a programId checks the plan against this chat's checkpoints and rejects replays. Does not inspect a page, check permissions or resolve targets. Never include sensitive data.",
       validationRequest,
       validate,
     ),
@@ -1504,7 +1520,7 @@ export const browserDomain = {
     ),
     browser_program: command(
       'restrictedWrite',
-      'Run up to 25 sequential steps starting on the visible active tab. Use readFields as in browser_read_fields for one consistent snapshot. Use assertFields with the same fields plus expected for exact comparison. Use verify.condition.fields or wait.condition.fields to wait until all values match simultaneously. For click, requireFields rechecks these values after hover. Use browser_guide with command browser_program and action for one step schema. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name}, {selector}, {visibleText}, {label}, {placeholder} or {anyOf:[{label},{placeholder}]} with optional within (region ref, query or array of 1 to 6 queries from outermost to innermost) and waitMs up to 15000 for missing elements. Targets and regions accept hasText, hasNotText, has and hasNot as in browser_locate. Regions are resolved afresh for every step. Use within arrays in wait, require, when and verify conditions. A missing region never matches hidden or count 0. Use options with target, selectedOnly and offset for native options. For select, value accepts an exact value string, {label,group?,value?} or a replacement array of these choices for a multiple select. Use [] to clear. Use wheel with target and signed deltaX or deltaY in CSS pixels for canvas and custom scrollers. Verify visible changes. Use drag with target and to for two unique visible endpoints in the same viewport. Add verify to confirm the drop before continuing. Ambiguity stops immediately. Direct {ref} is strict. On click set requireForm to the assertForm fields array to recheck before dispatch, including on resume and after hover. Use assertForm with fields [{target,expected}] before saving. Check up to 20 visible controls in this document together. Each expected is {value:string}, {checked:boolean} or {selected:choices} as for select. Use unique immediate targets without waitMs. Mismatch stops the plan. Use selectText with target and range {value,start,end} to set an exact selection or caret without changing text. For press add requireSelection {value,start,end} to check the entire editable value and UTF-16 selection immediately before sending the key. Use targeted press with SelectAll, Undo, Redo, WordLeft, WordRight, DocumentStart or DocumentEnd to edit. Add shift to movement for selection. Use wait, read, inspect, form, scroll, rows and assert between interactions. Add saveAs to read for short non-sensitive plain text. Fetch with browser_program_results for ten minutes. Use compareText with target, name and expect same, different or contains to guard later steps against saved text. Optional fromProgramId reads another program in this chat. Use frameRead or frameAct with a verified frameId and request matching browser_frame_read or browser_frame_act without tabId, revision or frameId. Reinspect after frame navigation. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use find with query and optional target for text matches. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
+      'Run up to 25 sequential steps starting on the visible active tab. Optional resultSteps keeps payloads only for these zero-based indexes. Use [] for status only. Screenshots and errors are always returned. See omittedChars for skipped payload sizes. Use browser_validate with programId before resuming. Use readFields as in browser_read_fields for one consistent snapshot. Use assertFields with the same fields plus expected for exact comparison. Use verify.condition.fields or wait.condition.fields to wait until all values match simultaneously. For click, requireFields rechecks these values after hover. Use browser_guide with command browser_program and action for one step schema. Provide tabId and revision. Reuse a programId UUID to detect retries. stepBudget creates a checkpoint. Resume with the same steps and exact resumeFrom index. Use {role,name}, {selector}, {visibleText}, {label}, {placeholder} or {anyOf:[{label},{placeholder}]} with optional within (region ref, query or array of 1 to 6 queries from outermost to innermost) and waitMs up to 15000 for missing elements. Targets and regions accept hasText, hasNotText, has and hasNot as in browser_locate. Regions are resolved afresh for every step. Use within arrays in wait, require, when and verify conditions. A missing region never matches hidden or count 0. Use options with target, selectedOnly and offset for native options. For select, value accepts an exact value string, {label,group?,value?} or a replacement array of these choices for a multiple select. Use [] to clear. Use wheel with target and signed deltaX or deltaY in CSS pixels for canvas and custom scrollers. Verify visible changes. Use drag with target and to for two unique visible endpoints in the same viewport. Add verify to confirm the drop before continuing. Ambiguity stops immediately. Direct {ref} is strict. On click set requireForm to the assertForm fields array to recheck before dispatch, including on resume and after hover. Use assertForm with fields [{target,expected}] before saving. Check up to 20 visible controls in this document together. Each expected is {value:string}, {checked:boolean} or {selected:choices} as for select. Use unique immediate targets without waitMs. Mismatch stops the plan. Use selectText with target and range {value,start,end} to set an exact selection or caret without changing text. For press add requireSelection {value,start,end} to check the entire editable value and UTF-16 selection immediately before sending the key. Use targeted press with SelectAll, Undo, Redo, WordLeft, WordRight, DocumentStart or DocumentEnd to edit. Add shift to movement for selection. Use wait, read, inspect, form, scroll, rows and assert between interactions. Add saveAs to read for short non-sensitive plain text. Fetch with browser_program_results for ten minutes. Use compareText with target, name and expect same, different or contains to guard later steps against saved text. Optional fromProgramId reads another program in this chat. Use frameRead or frameAct with a verified frameId and request matching browser_frame_read or browser_frame_act without tabId, revision or frameId. Reinspect after frame navigation. Use outcome with outcomes [{label,condition}] and expect to gate later steps. For input verification add stopOn [{label,condition}] to stop immediately on other stable results. Use find with query and optional target for text matches. Use probe with tests to read multiple conditions, selection with target to read an editable value and range, or datasets with optional target, sample, offset and limit to discover rendered rows. Read the trace at a checkpoint before choosing a new action. Use screenshot with label and optional target for visual evidence. At most four images including final observation. Avoid sensitive screens. Optional when checks one current page condition before each step. False skips only that step. Use require with condition to stop on mismatch. A click may include destination {url,selector,text?,timeout?} for one expected same-origin navigation in this tab. Verify exact URL and a unique visible marker before continuing. For a verified target=_blank link add destination.newTab:true. For a button opening a known URL also set destination.popupButton to its exact accessible name. Use returnToOpener with selector and optional text to return to the previous unchanged source tab without closing the child. Follows only an exact URL from the opener. Cross-origin opens checkpoint before subsequent steps. Resume using the returned tabId and revision. Stops on failure or unexpected navigation and returns a per-step trace. Never replay completed writes. Use verify {condition, stopOn?: [{label,condition}], stableMs?, timeout?, network?} on an in-page input to require a new matching page state before advancing. Network requires method and pathIncludes, with an automatic cursor. Do not combine verify with destination. Inspect before repeating an uncertain input.',
       program,
       runProgram,
       120000,

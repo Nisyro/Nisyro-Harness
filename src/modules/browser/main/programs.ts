@@ -117,8 +117,7 @@ export class ProgramLedger {
       for (const [id, item] of this.entries) if (item.progress.tabId === tabId) this.retire(id);
     if (this.live && (!tabId || this.live.progress.tabId === tabId)) this.live = undefined;
   }
-  start(plan: Plan, signal: AbortSignal) {
-    signal.throwIfAborted();
+  private prepare(plan: Plan) {
     if (this.live) throw new Error('Another browser program is running.');
     const programId = plan.programId ?? randomUUID();
     if (this.retired.has(programId))
@@ -150,6 +149,18 @@ export class ProgramLedger {
         throw new Error('Read browser_program_status and supply the exact resumeFrom index.');
     } else if (plan.resumeFrom !== undefined)
       throw new Error('No matching checkpoint in this chat. Inspect the tab before continuing.');
+    return { programId, fingerprint, previous };
+  }
+  checkPlan(plan: Plan) {
+    const { previous } = this.prepare(plan);
+    return {
+      state: previous?.progress.status ?? 'new',
+      nextStep: previous?.progress.nextStep ?? 0,
+    };
+  }
+  start(plan: Plan, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const { programId, fingerprint, previous } = this.prepare(plan);
     const entry: Entry = {
       fingerprint,
       steps: previous?.steps.slice(0, previous.progress.nextStep) ?? [],

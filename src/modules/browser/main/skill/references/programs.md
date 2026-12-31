@@ -2,7 +2,7 @@
 
 ## Check a proposed command before execution
 
-Use browser_validate with a command name and its full input. The check uses the live command schema, including constraints between steps. It never runs the proposed command, reads a page or reserves a program ID. A valid result only confirms the argument shape. Check the active tab, revision, permissions and live targets separately. Never pass secrets to validation.
+Use browser_validate with a command name and its full input. The check uses the live command schema, including constraints between steps. It never runs the proposed command, reads a page or reserves a program ID. Include programId to check the normalized steps and the checkpoint in this chat. A new ID returns checkpoint.state new. An interrupted or paused plan needs the exact resumeFrom, tabId and revision from browser_program_status. A rejected checkpoint returns a next request for status. Never change the steps to resume or reuse an ID to repeat a completed write. The check reserves nothing. Check the active tab, revision, permissions and live targets separately. Never pass secrets to validation.
 
 ```js
 const input = {
@@ -25,6 +25,12 @@ return checked.data;
 ```
 
 Errors use JSON pointer paths relative to the proposed input. The empty path describes the whole command. Step indexes start at zero. For a union, diagnostics select a likely branch. Check the action list when an action name is unknown. Use an error's guide object as input to browser_guide for the relevant action. At most twelve errors are returned. Correct them and validate the complete request again. A successful validation gives no authority to perform an external action.
+
+## Limit the results of a long program
+
+Pass resultSteps with distinct zero-based indexes to keep just those step payloads. Use [] for a status trace. Every step still runs normally. Skipped steps, verification, failures, screenshots and the final observe remain visible. An omitted payload reports omittedChars in serialized UTF-16 units, not tokens. Only retained step payloads count toward the 32000 character limit. Choose evidence needed to make the next decision. Never repeat a write to recover an omitted result.
+
+For example, use resultSteps: [2] with a read saved as baseline, a comparison and a final read. Fetch baseline with browser_program_results if needed. Only explicitly saved text is recoverable. On resume, the indexes still refer to the original plan. resultSteps can change without invalidating the checkpoint.
 
 ## Send wheel input to a custom control
 

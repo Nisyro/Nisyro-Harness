@@ -1321,3 +1321,55 @@ it('validates proposed browser operations without touching a tab or echoing the 
   );
   expect(browser(session).tabs.size).toBe(0);
 });
+
+it('checks proposed retries without allocating a program or replaying an input', async () => {
+  const owner = browser(session);
+  const plan = {
+    programId: crypto.randomUUID(),
+    tabId: crypto.randomUUID(),
+    revision: 0,
+    steps: [
+      { action: 'read', target: { selector: 'h2' } },
+      { action: 'read', target: { selector: 'p' } },
+    ],
+  };
+  const validate = (changes: object = {}) =>
+    tools.browser_validate.execute(
+      { command: 'browser_program', input: { ...plan, ...changes } },
+      session,
+    );
+  for (const changes of [
+    { resumeFrom: 0, programId: undefined },
+    { resumeFrom: 2 },
+    { resultSteps: [2] },
+    { resultSteps: [0, 0] },
+    { resultSteps: [-1] },
+  ])
+    expect(await validate(changes)).toMatchObject({ valid: false, executed: false });
+  expect(await validate({ resumeFrom: 0 })).toMatchObject({
+    valid: false,
+    errors: [{ code: 'checkpoint' }],
+    next: { command: 'browser_program_status', input: { programId: plan.programId } },
+  });
+  for (const resultSteps of [[], [1, 0], undefined])
+    expect(await validate({ resultSteps })).toMatchObject({
+      valid: true,
+      checkpoint: { state: 'new', nextStep: 0 },
+    });
+  expect(owner.programs.list()).toEqual([]);
+  const normalized = z
+    .object({ steps: z.array(z.unknown()) })
+    .parse(tools.browser_program.schema.parse(plan));
+  const run = owner.programs.start(
+    { ...plan, steps: normalized.steps },
+    new AbortController().signal,
+  );
+  run.advance();
+  run.advance();
+  expect(await validate()).toMatchObject({
+    valid: false,
+    executed: false,
+    errors: [{ code: 'checkpoint', message: expect.stringMatching(/completed/) }],
+  });
+  expect(owner.programs.list()).toMatchObject([{ status: 'complete' }]);
+});

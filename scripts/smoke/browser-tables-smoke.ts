@@ -2189,8 +2189,35 @@ async function run() {
           { action: 'hover', target: { selector: '#cell' } },
         ],
       };
-      z.object({ resumeFrom: z.literal(1) }).parse(await runBrowser('browser_program', plan));
+      const reduced = z.object({
+        resumeFrom: z.literal(1),
+        trace: z.tuple([
+          z.object({ omittedChars: z.number().positive(), untrusted: z.never().optional() }),
+        ]),
+      });
+      reduced.parse(await runBrowser('browser_program', { ...plan, resultSteps: [1] }));
       const status = () => runBrowser('browser_program_status', { programId });
+      const preflight = (overrides: object = {}) =>
+        runBrowser('browser_validate', {
+          command: 'browser_program',
+          input: { ...plan, resumeFrom: 1, resultSteps: [], ...overrides },
+        });
+      const rejected = z.object({
+        valid: z.literal(false),
+        executed: z.literal(false),
+        errors: z.tuple([z.object({ code: z.literal('checkpoint') })]),
+      });
+      rejected.parse(await preflight({ resumeFrom: 0 }));
+      rejected.parse(
+        await preflight({
+          steps: [plan.steps[0], { action: 'read', target: { selector: '#cell' } }],
+        }),
+      );
+      z.object({
+        valid: z.literal(true),
+        executed: z.literal(false),
+        checkpoint: z.object({ state: z.literal('checkpoint'), nextStep: z.literal(1) }),
+      }).parse(await preflight());
       z.object({ recovery: z.object({ resumeFrom: z.literal(1) }) }).parse(await status());
       const handoff = () => runBrowser('browser_handoff', request);
       const state = async () =>
@@ -2218,6 +2245,7 @@ async function run() {
       assert.equal((await state()).handoff, undefined);
       await assert.rejects(handoff(), /revision/);
       const checkpoint = await status();
+      rejected.parse(await preflight());
       assert.doesNotMatch(
         JSON.stringify(checkpoint),
         /"resumeFrom"/,

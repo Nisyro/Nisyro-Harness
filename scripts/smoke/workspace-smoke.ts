@@ -2089,6 +2089,14 @@ app
       await assert.rejects(runBrowser('browser_program', { ...plan, resumeFrom: 0 }), /resumeFrom/);
       await assert.rejects(
         runBrowser('browser_program', { ...plan, resumeFrom: 1, steps: plan.steps.slice(0, 1) }),
+        /Resume at an existing step/,
+      );
+      await assert.rejects(
+        runBrowser('browser_program', {
+          ...plan,
+          resumeFrom: 1,
+          steps: [plan.steps[0], { action: 'read', target: { selector: 'h1' } }],
+        }),
         /another plan/,
       );
       const continuation = await runBrowser('browser_program', { ...plan, resumeFrom: 1 });

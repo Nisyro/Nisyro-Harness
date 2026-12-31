@@ -1,3 +1,4 @@
+import type { ProgramLedger } from './programs';
 import { z } from 'zod';
 import type { Command } from '../../../core/capabilities/commands';
 
@@ -6,6 +7,12 @@ export const validationRequest = z.strictObject({
   input: z.record(z.string(), z.unknown()),
 });
 const steps = z.object({ steps: z.array(z.unknown()) });
+const boundPlan = steps.extend({
+  programId: z.uuid(),
+  tabId: z.uuid(),
+  revision: z.int(),
+  resumeFrom: z.int().optional(),
+});
 const action = z.object({ action: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/) });
 function details(issue: z.core.$ZodIssue) {
   switch (issue.code) {
@@ -75,13 +82,31 @@ function messages(
 export function validateBrowserInput(
   { command, input }: z.output<typeof validationRequest>,
   registry: Record<string, Command>,
+  ledger: ProgramLedger,
 ) {
   if (command === 'browser_validate' || !Object.hasOwn(registry, command))
     throw new Error('Choose another registered browser command. Use help with domain browser.');
   const definition = registry[command]!;
   const parsed = definition.schema.safeParse(input);
   const metadata = { command, effect: definition.effect, executed: false };
-  if (parsed.success) return { ...metadata, valid: true };
+  if (parsed.success) {
+    if (command === 'browser_program' && input.programId !== undefined) {
+      const plan = boundPlan.parse(parsed.data);
+      try {
+        return { ...metadata, valid: true, checkpoint: ledger.checkPlan(plan) };
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return {
+          ...metadata,
+          valid: false,
+          truncated: false,
+          errors: [{ path: '/programId', code: 'checkpoint', message: error.message }],
+          next: { command: 'browser_program_status', input: { programId: plan.programId } },
+        };
+      }
+    }
+    return { ...metadata, valid: true };
+  }
   const problems = messages(parsed.error.issues);
   const program = command === 'browser_program' ? steps.safeParse(input) : undefined;
   const errors = problems.slice(0, 12).map((problem) => {
