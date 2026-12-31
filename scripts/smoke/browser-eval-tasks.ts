@@ -1,3 +1,4 @@
+import { zoomScenario } from './browser-eval-zoom';
 import { revisionScenario } from './browser-eval-revision';
 import { routingScenario } from './browser-eval-routing';
 import { recoveryScenario } from './browser-eval-recovery';
@@ -103,6 +104,7 @@ export const tasks = [
   'list',
   'editor',
   'canvas',
+  'zoom',
 ] as const;
 export type Task = (typeof tasks)[number];
 function frameScenario(task: 'frame-save' | 'frame-review', seed: number) {
@@ -231,6 +233,7 @@ function researchScenario(seed: number) {
   return { random, task: 'research' as const, html, prompt, events, score, pageFor };
 }
 export function scenario(task: Task, seed: number) {
+  if (task === 'zoom') return zoomScenario(seed);
   if (task === 'revision') return revisionScenario(seed);
   if (task === 'routing') return routingScenario(seed);
   if (task === 'recovery') return recoveryScenario(seed);

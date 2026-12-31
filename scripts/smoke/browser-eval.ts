@@ -1,3 +1,4 @@
+import { checkZoomScore } from './browser-eval-zoom';
 import { revisionDecision, checkRevisionScore } from './browser-eval-revision';
 import { routingDecision, checkRoutingScore } from './browser-eval-routing';
 import { recoverDecision, recoveryScenario } from './browser-eval-recovery';
@@ -35,7 +36,7 @@ process.on('uncaughtException', (error) => {
 });
 const fixture = process.argv.includes('--fixture');
 const vision = fixture || process.env.NISYRO_BROWSER_EVAL_VISION === '1';
-const selectedTasks = tasks.filter((task) => vision || task !== 'canvas');
+const selectedTasks = tasks.filter((task) => vision || (task !== 'canvas' && task !== 'zoom'));
 const catalog = vision ? [...allowed, 'browser_screenshot', 'browser_visual_target'] : allowed;
 const seed = z.coerce
   .number()
@@ -270,6 +271,39 @@ const local = async () => {
               },
             };
           else output = { answer: latest.data?.observation?.untrusted?.text || 'missing receipt' };
+        } else if (first.task.startsWith('Map board.')) {
+          if (step === 1 || step === 4) {
+            if (step === 4) assert.equal(latest.data?.verified, true, JSON.stringify(latest));
+            output = {
+              command: 'browser_screenshot',
+              input: { ...binding, selector: 'canvas', padding: 0 },
+            };
+          } else if (step === 2 || step === 5) {
+            if (typeof last === 'string') throw Error('Expected a board screenshot');
+            const imagePoint = {
+              captureId: latest.data.captureId,
+              unit: 'pixel',
+              ...blueCenter(last[1].image_url.url),
+            };
+            output = { command: 'browser_visual_target', input: { ...binding, imagePoint } };
+          } else if (step === 3 || step === 6) {
+            assert.equal(latest.data?.untrusted?.role, 'canvas', JSON.stringify(latest));
+            const preview = JSON.parse(z.string().parse(messages.at(-2)!.content));
+            output = {
+              command: 'browser_act',
+              input: {
+                ...binding,
+                imagePoint: preview.input.imagePoint,
+                ...(step === 3 ? { action: 'wheel', deltaY: -120 } : { action: 'click' }),
+                verify: {
+                  condition: { selector: 'output', text: step === 3 ? 'Zoomed' : 'MAP-' },
+                  timeout: 3500,
+                },
+                observe: { kind: 'text', selector: 'output' },
+              },
+            };
+          } else
+            output = { answer: latest.data?.observation?.untrusted?.text || 'missing receipt' };
         } else if (first.task.includes('blue circle')) {
           if (step === 1)
             output = {
@@ -683,6 +717,7 @@ async function main() {
       guardedStop.safeParse({ ok: false, outcome: { status: 'matched', label: 'manual' } }).success,
       false,
     );
+    checkZoomScore();
     checkRevisionScore();
     checkRoutingScore();
     const research = scenario('research', 0);
@@ -761,7 +796,8 @@ async function main() {
         assert.equal(result.guardedStops, task === 'frame-review' ? 1 : 0);
         assert.equal(result.errors, 0);
       }
-      if (fixture && (task === 'routing' || task === 'revision')) assert.equal(result.errors, 0);
+      if (fixture && (task === 'routing' || task === 'revision' || task === 'zoom'))
+        assert.equal(result.errors, 0);
       if (fixture && task === 'recovery') {
         assert.equal(result.errors, 0);
         assert.deepEqual(result.recovery, {
@@ -776,7 +812,7 @@ async function main() {
       console.log(JSON.stringify(result));
     }
     const report = {
-      version: 8,
+      version: 9,
       vision,
       mode: fixture ? 'fixture' : 'local-model',
       seed,
