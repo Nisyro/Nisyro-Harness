@@ -1,3 +1,4 @@
+import { wheelAction, hasDistance, wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { formAssertion } from './form-assertion';
 import { programTarget, resolveLocator } from './locator';
 import { locatorFilter } from './locator-filter';
@@ -204,6 +205,9 @@ function oneBinding(input: { ref?: string; target?: unknown }) {
 }
 function inputActions<T extends z.ZodRawShape>(scope: T) {
   return [
+    z
+      .strictObject({ ...scope, ...binding, ...wheelAction, verify })
+      .refine(hasDistance, 'Supply a nonzero deltaX or deltaY.'),
     z.strictObject({ ...scope, ...binding, action: z.literal('hover') }),
     z.strictObject({
       ...scope,
@@ -696,9 +700,12 @@ export async function visitFrame(
       if (required) await verifyForm();
       const first = await bounds(undefined, !confirm);
       if (!first.exposed) throw new Error('Frame is obscured. Check for overlays.');
-      const point = location.parse(
-        await evaluate({ action: 'locate', ref: boundRef, documentOnly: true }),
-      );
+      const readWheel = async () =>
+        wheelPoint.parse(await readDocument({ action: 'wheelPoint', ref: boundRef }));
+      const initialWheel = act.action === 'wheel' ? await readWheel() : undefined;
+      const point =
+        initialWheel ??
+        location.parse(await evaluate({ action: 'locate', ref: boundRef, documentOnly: true }));
       const rendered = async () => {
         const settled = await send(
           'Runtime.evaluate',
@@ -715,6 +722,30 @@ export async function visitFrame(
           throw new Error('Frame did not finish rendering. Inspect again.');
       };
       await rendered();
+      if (act.action === 'wheel' && initialWheel) {
+        verifyWheelPoint(initialWheel, await readWheel());
+        const before = await bounds(point);
+        if (!before.exposed) throw new Error('Wheel target is obscured by the containing page.');
+        await send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          button: 'none',
+          x: before.x,
+          y: before.y,
+        });
+        await rendered();
+        await preflight();
+        await validate();
+        verifyWheelPoint(initialWheel, await readWheel());
+        const after = await bounds(point);
+        if (!after.exposed || after.x !== before.x || after.y !== before.y)
+          throw new Error('Frame moved or became obscured before wheel input. Inspect it again.');
+        check();
+        dispatched?.();
+        await send('Input.dispatchMouseEvent', wheelEvent(after, act));
+        await rendered();
+        await verifyDocument();
+        return { ...info, dispatched: true, ref: boundRef, deltaX: act.deltaX, deltaY: act.deltaY };
+      }
       const stable = location.parse(
         await evaluate({ action: 'locate', ref: boundRef, documentOnly: true }),
       );

@@ -1,3 +1,4 @@
+import { wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { confirmControlState } from './control-state';
 import { checkControl } from './check-control';
 import { preparedSelection, type SelectValue } from './select-options';
@@ -225,6 +226,7 @@ export async function visualTarget(tab: VisibleTab, input: ImagePoint, verify = 
 }
 type Interaction = Target & {
   action:
+    | 'wheel'
     | 'hover'
     | 'click'
     | 'doubleClick'
@@ -237,6 +239,8 @@ type Interaction = Target & {
     | 'selectText'
     | 'replaceText';
   range?: SelectionGuard;
+  deltaX?: number;
+  deltaY?: number;
   start?: number;
   end?: number;
   expected?: string;
@@ -310,7 +314,8 @@ export async function interact(
       throw new Error('The page changed. Inspect before repeating any action.');
     if (
       method === 'insertText' ||
-      ('type' in args && (args.type === 'keyDown' || args.type === 'mousePressed'))
+      ('type' in args &&
+        (args.type === 'keyDown' || args.type === 'mouseWheel' || args.type === 'mousePressed'))
     ) {
       if (validate) {
         await validate();
@@ -460,6 +465,31 @@ export async function interact(
         },
         preflight: beforePress,
       });
+    if (input.action === 'wheel') {
+      const read = async () => {
+        const { x, y } = input.imagePoint ? await visualTarget(tab, input.imagePoint) : input;
+        return wheelPoint.parse(
+          await page(tab, {
+            action: 'wheelPoint',
+            ref: input.ref,
+            selector: input.selector,
+            x,
+            y,
+            documentOnly: true,
+          }),
+        );
+      };
+      const initial = await read();
+      await mouse('mouseMoved', initial);
+      await waitForPaint(tab.contents);
+      check();
+      await beforePress?.();
+      verifyWheelPoint(initial, await read());
+      await send('dispatchMouseEvent', wheelEvent(initial, input));
+      await waitForPaint(tab.contents);
+      check();
+      return { dispatched: true, ref: initial.ref, deltaX: input.deltaX, deltaY: input.deltaY };
+    }
     const start = drag?.start ?? (await locate(tab, input));
     await mouse('mouseMoved', start);
     if (input.action === 'hover') return;

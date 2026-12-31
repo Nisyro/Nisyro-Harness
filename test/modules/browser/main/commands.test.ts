@@ -27,6 +27,50 @@ vi.mock('../../../../src/core/agent/sandbox/scoped-files', () => ({
 vi.mock('electron', () => ({}));
 const session = crypto.randomUUID();
 const tools = browserDomain.commands;
+it('requires bounded nonzero wheel movement and one target across direct and planned inputs', () => {
+  const binding = { tabId: crypto.randomUUID(), revision: 0 };
+  const frameId = 'a'.repeat(32);
+  const target = { role: 'canvas', name: 'Chart' };
+  for (const [delta, valid] of [
+    [{ deltaY: -245 }, true],
+    [{ deltaX: 100, deltaY: 0 }, true],
+    [{ deltaX: 1, deltaY: -4000 }, true],
+    [{ deltaY: 4001 }, false],
+    [{ deltaY: 1.1 }, false],
+    [{}, false],
+    [{ deltaY: 0 }, false],
+  ] as const) {
+    const request = { action: 'wheel', target, ...delta };
+    expect(
+      tools.browser_act.schema.safeParse({ ...binding, action: 'wheel', x: 0, y: 0, ...delta })
+        .success,
+    ).toBe(valid);
+    expect(
+      tools.browser_frame_act.schema.safeParse({ ...binding, frameId, ...request }).success,
+    ).toBe(valid);
+    for (const step of [request, { action: 'frameAct', frameId, request }])
+      expect(tools.browser_program.schema.safeParse({ ...binding, steps: [step] }).success).toBe(
+        valid,
+      );
+  }
+  const request = { action: 'wheel', deltaY: 20 };
+  for (const spec of [
+    {},
+    { ref: 'r' },
+    { ...binding, ref: 'r', x: 1, y: 1 },
+    { ...binding, x: 20 },
+    { ...binding, ref: 'r', selector: 'canvas' },
+    { ...binding },
+  ])
+    expect(tools.browser_act.schema.safeParse({ ...request, ...spec }).success).toBe(false);
+  expect(
+    tools.browser_act.schema.safeParse({
+      ...binding,
+      ...request,
+      imagePoint: { captureId: crypto.randomUUID(), unit: 'fraction', x: 0.5, y: 0.5 },
+    }).success,
+  ).toBe(true);
+});
 it('binds range selection to reviewed controls in the correct document', () => {
   const binding = { tabId: crypto.randomUUID(), revision: 0 };
   const frameId = 'b'.repeat(32);

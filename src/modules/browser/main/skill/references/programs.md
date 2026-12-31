@@ -1,5 +1,21 @@
 # Programs
 
+## Send wheel input to a custom control
+
+Use wheel when a visible canvas, chart or custom list responds to wheel events. Use browser_scroll for ordinary scroll containers. Inspect the target first. Supply integer deltaX or deltaY in CSS pixels, positive for right or down, up to 4000 per axis. Begin with a small movement. A wheel event can zoom or change a selection. Check the result with verify or a fresh observation before sending another event. If the pointer target changes on hover, inspect again. Wheel does not bring offscreen controls into view.
+
+```js
+const steps = [
+  {
+    action: 'wheel',
+    target: { selector: '#chart' },
+    deltaY: 120,
+    verify: { condition: { selector: 'output', text: 'Level 2' } },
+  },
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
 ## Recheck fields at click time
 
 Use requireForm on a click when a later change could invalidate the intended submission. Supply the same array of up to 20 distinct {target, expected} entries as the fields of assertForm. The browser checks the current document before preparing the click and again after hover. A resumed click runs these checks again. Use a ref or selector with tabId and revision for browser_act, or a target for a program step. A frame click checks fields in that frame only. Use an immediate target without waitMs for each required field. Check the outcome separately with verify. A website can change state during a click or after dispatch. Inspect an uncertain write before further input.

@@ -2463,6 +2463,43 @@ export default function pageAction(input, nonce, generation) {
       throw Error('Choose distinct drag endpoints.');
     return { start, end };
   }
+  if (input.action === 'wheelPoint') {
+    const control = input.ref || input.selector ? target() : null;
+    let { x, y } = input;
+    if (control) {
+      if (!visible(control)) throw Error('Wheel target is hidden. Inspect the page again.');
+      const box = position(control);
+      const left = Math.max(0, box.left),
+        top = Math.max(0, box.top),
+        right = Math.min(innerWidth, box.right),
+        bottom = Math.min(innerHeight, box.bottom);
+      if (left >= right || top >= bottom)
+        throw Error('Wheel target is outside the viewport. Scroll it into view first.');
+      x = (left + right) / 2;
+      y = (top + bottom) / 2;
+    }
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      x < 0 ||
+      y < 0 ||
+      x >= innerWidth ||
+      y >= innerHeight
+    )
+      throw Error('Wheel point outside viewport.');
+    const node = hit(x, y);
+    if (
+      !node ||
+      !visible(node) ||
+      node.ownerDocument !== document ||
+      node.matches('iframe,frame,webview,object,embed') ||
+      (control && !control.contains(node))
+    )
+      throw Error('Wheel target is obscured or in another document. Inspect it again.');
+    ensureOrdinaryField(control ?? node);
+    ensureOrdinaryField(node);
+    return { x, y, ref: reference(control ?? node), hitRef: reference(node) };
+  }
   if (input.action === 'point') {
     if (input.x < 0 || input.y < 0 || input.x >= innerWidth || input.y >= innerHeight)
       throw Error('Point outside viewport');

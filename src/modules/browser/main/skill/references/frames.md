@@ -1,5 +1,11 @@
 # Frames
 
+## Send wheel input to a custom control
+
+Use wheel when a visible canvas, chart or custom list responds to wheel events. Use browser_scroll for ordinary scroll containers. Inspect the target first. Supply integer deltaX or deltaY in CSS pixels, positive for right or down, up to 4000 per axis. Begin with a small movement. A wheel event can zoom or change a selection. Check the result with verify or a fresh observation before sending another event. If the pointer target changes on hover, inspect again. Wheel does not bring offscreen controls into view.
+
+Use browser_frame_act or frameAct with an inspected frameId and either ref or target. The frame and the target must both be visible. Verify a change inside the same frame.
+
 ## Select a precise range without replacing text
 
 Read the current selection first. Supply selectText with range {value,start,end}. Use the entire editable value and UTF-16 offsets with an exclusive end. Equal offsets place a caret. For browser_act provide tabId, revision and the inspected ref. For a program step use target. In an embedded document use browser_frame_act or frameAct with its frameId and frame-local ref or target. The tool checks the value, focuses the field and verifies the selection after rendering. If the page changes the selection, inspect it before continuing. Use the same range as requireSelection on a subsequent formatting or deletion key.

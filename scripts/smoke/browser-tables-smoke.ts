@@ -24,6 +24,13 @@ async function run() {
   const runBrowser = (name: string, input: object = {}) =>
     executeDomainCommand(name, input, undefined, session);
   const site = createServer((request, response) => {
+    if (request.url === '/wheel') {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(`<!doctype html><style>canvas{background:#bce} #far{margin-top:1300px}</style><canvas width="200" height="110" id="chart" aria-label="Chart"></canvas><canvas id="moving" width="100" height="110" onmouseenter="this.replaceWith(this.cloneNode())"></canvas><output>Idle</output><div id="far">Far</div><script>
+        let hits=0;document.addEventListener('wheel',e=>{e.preventDefault();document.querySelector('output').textContent=[++hits,e.target.id,e.deltaX,e.deltaY,e.isTrusted].join(' ')},{passive:false});
+      </script>`);
+      return;
+    }
     if (request.url === '/orders') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(`<!doctype html><main></main><output>Idle</output><div><textarea id="story">North Harbor</textarea><input id="redirectFocus" onfocus="document.getElementById('story').focus()"><div contenteditable="true" id="articleEdit">Plain</div><div contenteditable="true" id="repeatedEdit">City <i>City</i> City</div></div><div><input id="guardField" value="ready"><button id="guardSave" onmouseenter="document.getElementById('guardField').value='changed'" onclick="document.querySelector('output').textContent='Wrong'">Submit</button><button id="restore" onclick="document.getElementById('guardField').value='ready'">Restore</button></div><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
@@ -158,6 +165,124 @@ async function run() {
     const address = site.address();
     assert.ok(address && typeof address !== 'string');
     const url = 'http://127.0.0.1:' + address.port;
+    {
+      const parent = createServer((_req, res) => {
+        res.setHeader('Content-Type', 'text/html');
+        res.end(
+          `<!doctype html><canvas id="chart" width="120" height="32"></canvas><output>Idle</output><br><iframe title="Chart" width="620" height="300" src="${url}/wheel"></iframe>`,
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        parent.once('error', reject);
+        parent.listen(0, '127.0.0.1', resolve);
+      });
+      try {
+        const host = parent.address();
+        assert.ok(host && typeof host === 'object');
+        const open = async (address: string) => {
+          const opened = z
+            .object({ tabId: z.uuid() })
+            .parse(await runBrowser('browser_open', { url: address }));
+          await browserModule.ipc!.call('placement', {
+            id: opened.tabId,
+            lease: randomUUID(),
+            bounds: { x: 0, y: 0, width: 720, height: 500 },
+          });
+          await runBrowser('browser_wait', { ...opened, selector: '#chart' });
+          return z
+            .object({ tabId: z.uuid(), revision: z.number() })
+            .parse(await runBrowser('browser_inspect', opened));
+        };
+        const binding = await open(url + '/wheel');
+        const verify = (text: string) => ({
+          condition: { selector: 'output', text },
+          timeout: 2400,
+        });
+        const wheel = { action: 'wheel', target: { selector: '#chart' }, deltaY: 120, deltaX: -24 };
+        const moved = await runBrowser('browser_program', {
+          ...binding,
+          steps: [{ ...wheel, target: { selector: '#moving' } }],
+        });
+        const stopped = z
+          .object({
+            ok: z.literal(false),
+            stoppedAt: z.literal(0),
+            programId: z.uuid(),
+            error: z.string().regex(/changed|stale/i),
+          })
+          .parse(moved);
+        z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+          await runBrowser('browser_program_status', { programId: stopped.programId }),
+        );
+        await assert.rejects(
+          runBrowser('browser_act', { ...binding, action: 'wheel', selector: '#far', deltaY: 40 }),
+          /outside the viewport/i,
+        );
+        const program = await runBrowser('browser_program', {
+          ...binding,
+          steps: [{ ...wheel, verify: verify('1 chart -24 120 true') }],
+        });
+        assert.ok(
+          z.object({ complete: z.literal(true) }).safeParse(program).success,
+          JSON.stringify(program),
+        );
+        const capture = z
+          .object({ captureId: z.uuid() })
+          .parse(await runBrowser('browser_screenshot', { tabId: binding.tabId }));
+        const direct = await runBrowser('browser_act', {
+          ...binding,
+          action: 'wheel',
+          imagePoint: { captureId: capture.captureId, unit: 'fraction', x: 0.1, y: 0.1 },
+          deltaY: -90,
+          verify: verify('2 chart 0 -90 true'),
+        });
+        assert.ok(
+          z.object({ verified: z.literal(true) }).safeParse(direct).success,
+          JSON.stringify(direct),
+        );
+        await runBrowser('browser_tab', { tabId: binding.tabId, action: 'close' });
+        const outer = await open('http://127.0.0.1:' + host.port);
+        await runBrowser('browser_wait', { tabId: outer.tabId, selector: 'iframe' });
+        const { frameId } = z
+          .object({
+            untrusted: z.object({
+              frames: z.tuple([z.object({ frameId: z.string(), origin: z.literal(url) })]),
+            }),
+          })
+          .parse(await runBrowser('browser_frame_read', { ...outer, action: 'list' })).untrusted
+          .frames[0];
+        await assert.rejects(
+          runBrowser('browser_frame_act', {
+            ...outer,
+            frameId,
+            ...wheel,
+            target: { selector: '#moving' },
+          }),
+          /changed|stale/i,
+        );
+        const result = await runBrowser('browser_program', {
+          ...outer,
+          steps: [
+            {
+              action: 'frameAct',
+              frameId,
+              request: { ...wheel, verify: verify('1 chart -24 120 true') },
+            },
+          ],
+        });
+        assert.ok(
+          z.object({ complete: z.literal(true) }).safeParse(result).success,
+          JSON.stringify(result),
+        );
+        z.object({ untrusted: z.object({ text: z.literal('Idle') }) }).parse(
+          await runBrowser('browser_text', { ...outer, selector: 'output' }),
+        );
+        await runBrowser('browser_tab', { tabId: outer.tabId, action: 'close' });
+      } finally {
+        parent.close();
+        parent.closeAllConnections();
+      }
+    }
     {
       const opened = z
         .object({ tabId: z.uuid() })
