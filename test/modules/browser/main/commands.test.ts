@@ -47,6 +47,16 @@ it('uses exactly one frame-local locator or pinned ref for direct and planned fr
     ).toBe(valid);
   };
   accepts({ action: 'locate', ...within }, true, true);
+  for (const action of ['form', 'text', 'inspect', 'options', 'selection']) {
+    accepts({ action, target }, true, true);
+    accepts({ action, target, selector: 'article' }, action === 'inspect', true);
+    accepts({ action, target, ref: 'other' }, false, true);
+    accepts({ action }, ['form', 'text', 'inspect'].includes(action), true);
+  }
+  accepts({ action: 'assertText', target, expected: 'Open' }, true, true);
+  accepts({ action: 'assertText', target, expected: '  ' }, false, true);
+  accepts({ action: 'assertText', target, expected: 'x'.repeat(2001) }, false, true);
+  accepts({ action: 'assertText', expected: 'Open' }, false, true);
   accepts({ action: 'locate', hasText: 'x' }, false, true);
   accepts({ action: 'locate', selector: 'article', within }, false, true);
   for (const action of [

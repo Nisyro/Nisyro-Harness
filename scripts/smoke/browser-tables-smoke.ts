@@ -29,7 +29,7 @@ async function run() {
       response.end(`<!doctype html><main></main><output>Idle</output><section id="unstable"><b>Before</b><button onmouseenter="this.previousElementSibling.textContent='After'" onclick="document.querySelector('output').textContent='Wrong'">Confirm</button></section><script>
         const main=document.querySelector('main');
         const rows=[['North 107','Open'],['North 107','Archived'],['North 1070','Open'],['South 107','Open']];
-        function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button>';main.append(row);const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
+        function render(){main.replaceChildren();for(const [id,status] of rows){const row=document.createElement('article');row.innerHTML='<strong>'+id+'</strong> <span>'+status+'</span><i hidden>Removed</i><button>Review</button><button>Save</button><input aria-label="Note"><select aria-label="Region"><option>North</option><option>South</option></select>';main.append(row);row.querySelector('input').value=id+' '+status;row.querySelector('select').selectedIndex=id.startsWith('North')?0:1;const [review,save]=row.querySelectorAll('button');review.onclick=()=>{document.querySelector('output').textContent='Review '+id+' '+status;rows.reverse();render()};save.onclick=()=>{document.querySelector('output').textContent+=' / Save '+id+' '+status}}}
         render();
       </script>`);
       return;
@@ -289,17 +289,70 @@ async function run() {
             .object({ untrusted: z.object({ text: z.string() }) })
             .parse(await read({ action: 'text', selector: 'output' })).untrusted.text;
         assert.equal(await output(), 'Idle');
+        const note = { role: 'textbox', name: 'Note', within };
+        const region = { role: 'combobox', name: 'Region', within };
+        const status = { selector: 'span', within };
+        const inFrame = (request: object) => ({ action: 'frameRead', frameId, request });
+        const write = (request: object) => ({ action: 'frameAct', frameId, request });
+        const gate = { action: 'assertText', target: status, expected: 'Open' };
+        const save = write(click('Save', within));
+        const denied = await runBrowser('browser_program', {
+          ...binding,
+          steps: [inFrame({ ...gate, expected: 'Closed' }), save],
+        });
+        const failure = z
+          .object({
+            ok: z.literal(false),
+            stoppedAt: z.literal(0),
+            programId: z.uuid(),
+            error: z.string().regex(/text did not match/i),
+          })
+          .parse(denied);
+        z.object({ writes: z.array(z.unknown()).length(0) }).parse(
+          await runBrowser('browser_program_status', { programId: failure.programId }),
+        );
+        assert.equal(await output(), 'Idle');
+        await assert.rejects(
+          read({ action: 'text', target: { selector: 'article', has } }),
+          /Matched 2 targets/i,
+        );
         const steps = [
-          { action: 'frameRead', frameId, request: { action: 'locate', ...within } },
-          ...['Review', 'Save'].map((name) => ({
-            action: 'frameAct',
-            frameId,
-            request: click(name, within),
-          })),
+          inFrame({ action: 'locate', ...within }),
+          write(click('Review', within)),
+          inFrame(gate),
+          inFrame({ action: 'selection', target: note }),
+          write({ action: 'fill', target: note, text: 'Reviewed' }),
+          inFrame({ action: 'selection', target: note }),
+          write({ action: 'select', target: region, value: 'South' }),
+          inFrame({ action: 'options', target: region, selectedOnly: true }),
+          inFrame({ action: 'text', target: status }),
+          save,
         ];
         const executed = await runBrowser('browser_program', { ...binding, steps });
-        z.object({ complete: z.literal(true) }).parse(executed);
+        const trace = z
+          .object({ complete: z.literal(true), trace: z.array(z.unknown()).length(steps.length) })
+          .parse(executed).trace;
+        const evidence = (value: unknown) =>
+          z.object({ untrusted: z.object({ untrusted: z.unknown() }) }).parse(value).untrusted
+            .untrusted;
+        z.object({ matched: z.literal(true) }).parse(evidence(trace[2]));
+        z.object({ value: z.literal('North 107 Open') }).parse(evidence(trace[3]));
+        z.object({ value: z.literal('Reviewed') }).parse(evidence(trace[5]));
+        z.object({
+          options: z.tuple([z.object({ label: z.literal('South'), selected: z.literal(true) })]),
+        }).parse(evidence(trace[7]));
+        z.object({ text: z.literal('Open') }).parse(evidence(trace[8]));
         assert.equal(await output(), 'Review North 107 Open / Save North 107 Open');
+        z.object({ untrusted: z.object({ fields: z.array(z.unknown()).length(2) }) }).parse(
+          await read({ action: 'form', target: within }),
+        );
+        z.object({ untrusted: z.object({ elements: z.array(z.unknown()).length(2) }) }).parse(
+          await read({ action: 'inspect', target: within, role: 'button' }),
+        );
+        await assert.rejects(
+          read({ action: 'text', target: { ref: button.matches[0]!.ref } }),
+          /stale/i,
+        );
         await assert.rejects(act({ action: 'click', ref: button.matches[0]!.ref }), /stale/i);
         await runBrowser('browser_tab', { ...opened, action: 'close' });
       } finally {

@@ -27,9 +27,28 @@ return await tools.nisyro({ command: 'browser_program', input: { tabId, revision
 
 A missing region can be awaited. Multiple matches stop immediately. If a hover or focus changes which row matches, inspect again. A replaced document always requires a fresh frame list.
 
+## Read the same row after it moves
+
+For text and form use a target or a unique selector. For inspect use target to scope the results and selector or role to filter controls inside it. For selection and options choose either a target or a frame ref. After the page rebuilds a list, use the original identifying fields to locate the row again. The browser checks that the target still resolves to the same element after each read. A different document requires a fresh frame list.
+
+Use assertText with a small, visible target before a dependent step. It compares the complete rendered text, collapsing whitespace and preserving case. A partial match or an incomplete read stops the program. For asynchronous changes, wait for the page outcome first. This example checks the status within the previously identified row and reads the current selection.
+
+```js
+const read = (request) => ({ action: 'frameRead', frameId, request });
+const steps = [
+  read({ action: 'assertText', target: { selector: '.status', within }, expected: 'Open' }),
+  read({
+    action: 'options',
+    target: { role: 'combobox', name: 'Region', within },
+    selectedOnly: true,
+  }),
+];
+return await tools.nisyro({ command: 'browser_program', input: { tabId, revision, steps } });
+```
+
 ## Cross-origin embedded pages
 
-Use browser_frames first. When an embedded document is marked inaccessible, use browser_frame_read with action list, tabId and revision for the visible active tab. Check the returned ancestors, origin and title against the user's intended destination. With the returned frameId, call browser_frame_read with inspect, form or text. The controls, positions and refs are scoped to that frame. Use browser_frame_act with the same tabId, revision, frameId and an inspected ref for click, hover, fill, select, press or replaceText. For targeted keys send the exact ref, key and optional shift. For partial edits use browser_frame_read with action selection and a ref from that exact frame. Use the entire untrusted.value as expected, UTF-16 start and exclusive end, and nonempty text in browser_frame_act. Read the selection again to confirm the change. For rich editors check the surrounding formatting. Input requires a focused, exposed chain of frames. A nested document needs its own frameId and refs. If an operation is interrupted, inspect the original tab, list the frames again and verify the field before further input. For ordinary buttons, checkboxes and radio buttons, click uses the control's built-in activation after checking the target. Sites requiring a trusted pointer event may ignore this activation. Check the result and ask the user to take over if needed. For asynchronous changes use browser_frame_read with action wait, a selector, optional text or state and a timeout in milliseconds, then read the changed region. If it times out, verify before retrying. A frame navigation invalidates its handle even if the surrounding page did not change. List again and inspect the destination. Never send passwords, verification codes or payment details. HTTP(S) frame chains up to eight levels are supported. Every ancestor must expose the target. If truncated is true, the list is incomplete. After any ancestor reloads, refresh the list before acting. Two-dimensional translation, scaling, rotation and skew are supported. Leave hidden, perspective, three-dimensional or ambiguous frames to the user.
+Use browser_frames first. When an embedded document is marked inaccessible, use browser_frame_read with action list, tabId and revision for the visible active tab. Check the returned ancestors, origin and title against the user's intended destination. With the returned frameId, call browser_frame_read with inspect, form or text. The controls, positions and refs are scoped to that frame. Use browser_frame_act with the same tabId, revision, frameId and an inspected ref or target for click, hover, fill, select, press or replaceText. For targeted keys send the ref or target, key and optional shift. For partial edits use browser_frame_read with action selection and a ref from that exact frame. Use the entire untrusted.value as expected, UTF-16 start and exclusive end, and nonempty text in browser_frame_act. Read the selection again to confirm the change. For rich editors check the surrounding formatting. Input requires a focused, exposed chain of frames. A nested document needs its own frameId and refs. If an operation is interrupted, inspect the original tab, list the frames again and verify the field before further input. For ordinary buttons, checkboxes and radio buttons, click uses the control's built-in activation after checking the target. Sites requiring a trusted pointer event may ignore this activation. Check the result and ask the user to take over if needed. For asynchronous changes use browser_frame_read with action wait, a selector, optional text or state and a timeout in milliseconds, then read the changed region. If it times out, verify before retrying. A frame navigation invalidates its handle even if the surrounding page did not change. List again and inspect the destination. Never send passwords, verification codes or payment details. HTTP(S) frame chains up to eight levels are supported. Every ancestor must expose the target. If truncated is true, the list is incomplete. After any ancestor reloads, refresh the list before acting. Two-dimensional translation, scaling, rotation and skew are supported. Leave hidden, perspective, three-dimensional or ambiguous frames to the user.
 
 ## Read and change a native select in a frame
 

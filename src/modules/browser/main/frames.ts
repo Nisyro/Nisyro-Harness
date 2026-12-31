@@ -63,6 +63,16 @@ const verify = z
   .strictObject({ condition: pageTest, stopOn: stopOn.optional(), ...timing })
   .refine(validTiming, 'Verification timeout must exceed stableMs.')
   .optional();
+const binding = { ref: ref.optional(), target: programTarget.optional() };
+function validReadScope(input: object) {
+  if (!('action' in input)) return false;
+  const targeted = 'target' in input && !!input.target;
+  if (input.action === 'options' || input.action === 'selection')
+    return targeted !== ('ref' in input && !!input.ref);
+  if (input.action === 'form' || input.action === 'text')
+    return !targeted || !('selector' in input && input.selector);
+  return true;
+}
 function readActions<T extends z.ZodRawShape>(scope: T) {
   return [
     z
@@ -95,8 +105,14 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
       ),
     z.strictObject({ ...scope, action: z.literal('datasets'), ...datasetQuery }),
     z.strictObject({ ...scope, action: z.literal('rows'), ...rowQuery }),
-    z.strictObject({ ...scope, action: z.literal('selection'), ref }),
-    z.strictObject({ ...scope, action: z.literal('options'), ref, ...optionQuery }),
+    z.strictObject({ ...scope, action: z.literal('selection'), ...binding }),
+    z.strictObject({ ...scope, action: z.literal('options'), ...binding, ...optionQuery }),
+    z.strictObject({
+      ...scope,
+      action: z.literal('assertText'),
+      target: programTarget,
+      expected: z.string().trim().min(1).max(2000),
+    }),
     z.strictObject({
       ...scope,
       action: z.literal('wait'),
@@ -122,6 +138,7 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
     z.strictObject({
       ...scope,
       action: z.literal('inspect'),
+      target: programTarget.optional(),
       selector: selector.optional(),
       role: z.string().max(120).optional(),
       text: z.string().max(200).optional(),
@@ -130,36 +147,48 @@ function readActions<T extends z.ZodRawShape>(scope: T) {
     z.strictObject({
       ...scope,
       action: z.literal('form'),
+      target: programTarget.optional(),
       selector: selector.optional(),
       ...pagination,
     }),
     z.strictObject({
       ...scope,
       action: z.literal('text'),
+      target: programTarget.optional(),
       selector: selector.optional(),
       offset,
       limit: z.int().positive().max(10000).default(4000),
     }),
   ] as const;
 }
-export const frameRead = z.discriminatedUnion('action', [
-  z.strictObject({ ...frameScope, action: z.literal('list') }),
-  z
-    .strictObject({ ...scope, action: z.literal('outcome'), ...outcomeOptions })
-    .refine(validTiming, 'Timeout must exceed stableMs.'),
-  ...readActions(scope),
-]);
-export const embeddedRead = z.discriminatedUnion('action', [
-  ...readActions({}),
-  z
-    .strictObject({ action: z.literal('outcome'), ...outcomeOptions, expect: z.string() })
-    .refine(validTiming, 'Timeout must exceed stableMs.')
-    .refine(
-      (input) => input.outcomes.some((item) => item.label === input.expect),
-      'Choose an expected outcome label.',
-    ),
-]);
-const binding = { ref: ref.optional(), target: programTarget.optional() };
+export const frameRead = z
+  .discriminatedUnion('action', [
+    z.strictObject({ ...frameScope, action: z.literal('list') }),
+    z
+      .strictObject({ ...scope, action: z.literal('outcome'), ...outcomeOptions })
+      .refine(validTiming, 'Timeout must exceed stableMs.'),
+    ...readActions(scope),
+  ])
+  .refine(
+    validReadScope,
+    'For options or selection supply one ref or target. For form or text choose at most one selector or target.',
+  );
+export const embeddedRead = z
+  .discriminatedUnion('action', [
+    ...readActions({}),
+    z
+      .strictObject({ action: z.literal('outcome'), ...outcomeOptions, expect: z.string() })
+      .refine(validTiming, 'Timeout must exceed stableMs.')
+      .refine(
+        (input) => input.outcomes.some((item) => item.label === input.expect),
+        'Choose an expected outcome label.',
+      ),
+  ])
+  .refine(
+    validReadScope,
+    'For options or selection supply one ref or target. For form or text choose at most one selector or target.',
+  );
+
 function oneBinding(input: { ref?: string; target?: unknown }) {
   return Boolean(input.ref) !== Boolean(input.target);
 }
@@ -404,7 +433,7 @@ export async function visitFrame(
     if (!path || !child)
       throw new Error('Frame changed. List embedded pages again before continuing.');
     const bounds = await route(path);
-    const viewport = await bounds();
+    await bounds();
     const contextId = await world(child);
     const childSession = child.session;
     const evaluate = async (request: object) => {
@@ -486,7 +515,51 @@ export async function visitFrame(
     };
     if (input.action === 'locate')
       return { ...info, untrusted: await readDocument({ ...input, action: 'locateAll' }) };
-    if (input.action === 'options') return { ...info, untrusted: await readDocument(input) };
+    if (
+      input.action === 'options' ||
+      input.action === 'selection' ||
+      input.action === 'form' ||
+      input.action === 'text' ||
+      input.action === 'inspect' ||
+      input.action === 'assertText'
+    ) {
+      const { target, ...request } = input;
+      const pinned = target
+        ? await resolveLocator(target, readDocument, check, options.signal, 'frame')
+        : undefined;
+      const operation =
+        input.action === 'assertText'
+          ? { action: 'text', ref: pinned, offset: 0, limit: 10000 }
+          : pinned
+            ? { ...request, ...(input.action === 'inspect' ? { within: pinned } : { ref: pinned }) }
+            : request;
+      const untrusted = await readDocument(operation);
+      if (target) {
+        const current = await resolveLocator(
+          'ref' in target ? target : { ...target, waitMs: 0 },
+          readDocument,
+          check,
+          options.signal,
+          'frame',
+        );
+        if (current !== pinned)
+          throw new Error('Frame target changed during reading. Inspect this frame again.');
+      }
+      if (input.action === 'assertText') {
+        const result = z
+          .object({ text: z.string(), nextOffset: z.number().nullable() })
+          .parse(untrusted);
+        if (result.nextOffset !== null)
+          throw new Error('Frame text is incomplete. Choose a smaller target.');
+        const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
+        if (normalize(result.text) !== normalize(input.expected))
+          throw new Error(
+            'Frame text did not match the expected text. Inspect the frame before continuing.',
+          );
+        return { ...info, untrusted: { matched: true, ref: pinned } };
+      }
+      return { ...info, untrusted };
+    }
     if (input.action === 'find') return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'probe')
       return { ...info, untrusted: { tests: await probe(input.tests) } };
@@ -495,12 +568,6 @@ export async function visitFrame(
       if ('expect' in input && (outcome.status !== 'matched' || outcome.label !== input.expect))
         throw new OutcomeMismatch(outcome);
       return { ...info, outcome };
-    }
-    if (input.action === 'selection') {
-      await verifyDocument();
-      const untrusted = await evaluate({ action: 'selection', ref: input.ref, documentOnly: true });
-      await verifyDocument();
-      return { ...info, untrusted };
     }
     if (input.action === 'wait') {
       const deadline = Date.now() + input.timeout;
@@ -514,22 +581,8 @@ export async function visitFrame(
         'Frame wait timed out. Check its current document before repeating any action.',
       );
     }
-    if (
-      input.action === 'datasets' ||
-      input.action === 'rows' ||
-      input.action === 'inspect' ||
-      input.action === 'text' ||
-      input.action === 'form'
-    ) {
-      if (!viewport.exposed)
-        throw new Error('Frame is offscreen or obscured. Scroll the page and check for overlays.');
-      const untrusted = await evaluate(
-        input.action === 'rows' ? { ...input, documentOnly: true } : input,
-      );
-      await verifyDocument();
-      if (!(await bounds()).exposed) throw new Error('Frame visibility changed. Inspect again.');
-      return { ...info, untrusted };
-    }
+    if (input.action === 'datasets' || input.action === 'rows')
+      return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'collect' || input.action === 'paginate') {
       const read = readDocument;
       const result =
