@@ -1045,6 +1045,117 @@ export default function pageAction(input, nonce, generation) {
       truncated: events.length > input.limit,
     };
   }
+  if (input.action === 'dom') {
+    const root = input.ref || input.selector ? target() : document.body;
+    const blocked =
+      'script,style,template,noscript,head,meta,link,object,embed,canvas,svg,math,[hidden],[inert],[aria-hidden="true" i],[contenteditable]:not([contenteditable="false" i]),[role="textbox" i],[role="searchbox" i]';
+    const leaf = 'input,textarea,select,option,iframe,audio,video';
+    function allowed(el) {
+      if (
+        el.matches(blocked) ||
+        sensitive(el) ||
+        el.isContentEditable ||
+        el.matches(
+          '[autocomplete*="password" i],[autocomplete*="cc-" i],[autocomplete~="one-time-code" i]',
+        )
+      )
+        return false;
+      const style = getComputedStyle(el);
+      if (
+        style.display === 'none' ||
+        style.visibility !== 'visible' ||
+        style.opacity === '0' ||
+        style.contentVisibility === 'hidden'
+      )
+        return false;
+      return style.display === 'contents' || el.getClientRects().length > 0;
+    }
+    if (!root || root.ownerDocument !== document)
+      throw Error('Choose a root in the current document.');
+    let ancestry = 0;
+    for (let el = root; el; el = el.assignedSlot ?? el.parentElement ?? el.getRootNode().host) {
+      if (++ancestry > 250 || !allowed(el) || (el !== root && el.matches(leaf)))
+        throw Error('This DOM region is unavailable. Choose a visible, non-sensitive region.');
+    }
+    const nodes = [];
+    let offset = 0,
+      visited = 0,
+      bytes = 0,
+      nextOffset = null,
+      truncated = false;
+    function* children(el) {
+      if (el.matches(leaf)) return;
+      if (el.localName === 'slot') {
+        const assigned = el.assignedNodes();
+        if (assigned.length) {
+          yield* assigned;
+          return;
+        }
+      }
+      yield* (el.shadowRoot ?? el).childNodes;
+    }
+    function collect(el, depth, parent) {
+      if (offset >= 5000) {
+        truncated = true;
+        return false;
+      }
+      const index = offset++;
+      if (index >= input.offset + input.limit) {
+        nextOffset = index;
+        return false;
+      }
+      const nested = [];
+      let text = '',
+        textTruncated = false;
+      for (const child of children(el)) {
+        if (++visited > 15000) {
+          truncated = true;
+          break;
+        }
+        if (child.nodeType === 1) {
+          if (allowed(child)) nested.push(child);
+          continue;
+        }
+        if (index < input.offset || child.nodeType !== 3 || textTruncated) continue;
+        const raw = child.data;
+        const part = raw.slice(0, 2048).replace(/\s+/g, ' ').trim();
+        if (part) text += (text ? ' ' : '') + part;
+        if (raw.length > 2048 || text.length > 240) {
+          textTruncated = true;
+          text = text.slice(0, 240).replace(/[\ud800-\udbff]$/, '');
+        }
+      }
+      const ref = reference(el);
+      if (index >= input.offset) {
+        const role = semanticRole(el);
+        const node = {
+          index,
+          depth,
+          ref,
+          tag: el.localName.slice(0, 64),
+          ...(parent ? { parent } : {}),
+          ...(role && role !== el.localName ? { role: role.slice(0, 64) } : {}),
+          ...(text ? { text } : {}),
+          ...(textTruncated ? { textTruncated: true } : {}),
+          ...(el.shadowRoot ? { shadow: true } : {}),
+          ...(nested.length && depth === input.depth ? { deeper: true } : {}),
+          ...(el.matches(':disabled,[aria-disabled="true"]') ? { disabled: true } : {}),
+        };
+        bytes += JSON.stringify(node).length + 1;
+        if (bytes > 18000) {
+          nextOffset = index;
+          return false;
+        }
+        nodes.push(node);
+      }
+      if (truncated) return false;
+      if (depth < input.depth)
+        for (const child of nested) if (!collect(child, depth + 1, ref)) return false;
+      return true;
+    }
+    collect(root, 0);
+    return { root: reference(root), nodes, nextOffset, truncated };
+  }
   if (input.action === 'outline') {
     const groupSelector =
       'main,nav,form,fieldset,section,article,aside,header,footer,dialog,table,thead,tbody,tr,li,ul,ol,details,iframe,[role=dialog],[role=alertdialog],[role=region],[role=group],[role=toolbar],[role=navigation],[role=main],[role=treeitem],[role=row],[role=listitem],[role=menu],[role=tablist]';

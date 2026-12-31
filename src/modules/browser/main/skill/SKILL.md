@@ -19,7 +19,7 @@ Start with browser_tabs for an existing page or browser_open for a new one. Insp
 Use browser_guide with an empty input to choose a topic. Read only the relevant reference below, relative to this file. If file access is unavailable, request the same content with browser_guide and topic. Follow nextOffset when present.
 
 - [research](references/research.md) — Open, wait for, compare and search background sources. Release disposable tabs.
-- [controls](references/controls.md) — Inspect page structure, disambiguate controls, edit forms and verify changes.
+- [controls](references/controls.md) — Read nested elements with browser_dom, locate controls, edit and verify forms.
 - [programs](references/programs.md) — Plan guarded steps, wait for outcomes and verify asynchronous updates.
 - [recovery](references/recovery.md) — Save and compare text across checkpoints, recover interrupted work and avoid duplicate input.
 - [frames](references/frames.md) — Read and operate embedded documents and collect tables inside frames.

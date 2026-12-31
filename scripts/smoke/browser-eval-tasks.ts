@@ -35,6 +35,7 @@ export const allowed = [
   'browser_text',
   'browser_find',
   'browser_outline',
+  'browser_dom',
   'browser_locate',
   'browser_context',
   'browser_rows',

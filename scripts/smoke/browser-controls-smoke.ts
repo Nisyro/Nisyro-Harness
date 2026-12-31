@@ -24,6 +24,13 @@ async function run() {
   const runBrowser = (name: string, input: object = {}) =>
     executeDomainCommand(name, input, undefined, session);
   const site = createServer((request, response) => {
+    if (request.url === '/structure') {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(
+        `<!doctype html><main><article id="card" data-note="PRIVATE-attribute" onclick="void 'PRIVATE-event'">Plan <span>North</span><div><b>Price</b> 42</div><div hidden>PRIVATE-hidden</div><aside style="opacity:0"><span id="hidden">PRIVATE-opacity</span></aside><input value="PRIVATE-field"><textarea>PRIVATE-area</textarea><select><option>PRIVATE-option</option></select><input type="password" value="PRIVATE-password"><section contenteditable="true"><b id="private">PRIVATE-edit</b></section><output aria-hidden="true">PRIVATE-aria</output><!--PRIVATE-comment--><a href="/PRIVATE-url">Review</a><button disabled>Save</button><div id="host"><span>Slotted</span></div><p></p></article></main><script>document.querySelector('p').textContent='x'.repeat(250);document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<section><slot></slot><em>Shadow</em></section>';const ignored='PRIVATE-script';</script>`,
+      );
+      return;
+    }
     if (request.url === '/wheel') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(`<!doctype html><style>canvas{background:#bce} #far{margin-top:1300px}</style><canvas width="200" height="110" id="chart" aria-label="Chart"></canvas><canvas id="moving" width="100" height="110" onmouseenter="this.replaceWith(this.cloneNode())"></canvas><output>Idle</output><div id="far">Far</div><script>
@@ -114,6 +121,68 @@ async function run() {
             .object({ tabId: z.uuid(), revision: z.number() })
             .parse(await runBrowser('browser_inspect', opened));
         };
+        const structured = z.object({ tabId: z.uuid(), revision: z.int() }).parse(
+          await runBrowser('browser_open', {
+            url: url + '/structure',
+            observe: { kind: 'inspect', wait: { selector: '#card' } },
+          }),
+        );
+        await browserModule.ipc!.call('placement', {
+          id: structured.tabId,
+          lease: randomUUID(),
+          bounds: { x: 0, y: 0, width: 720, height: 500 },
+        });
+        const readDom = (options: object) =>
+          runBrowser('browser_dom', { ...structured, ...options });
+        const tree = z.object({
+          untrusted: z.object({
+            root: z.string(),
+            nodes: z.array(
+              z.object({
+                index: z.int(),
+                ref: z.string(),
+                parent: z.string().optional(),
+                text: z.string().optional(),
+                tag: z.string(),
+                deeper: z.boolean().optional(),
+                disabled: z.boolean().optional(),
+                textTruncated: z.boolean().optional(),
+              }),
+            ),
+            nextOffset: z.int().nullable(),
+            truncated: z.literal(false),
+          }),
+        });
+        const full = await readDom({ selector: '#card' });
+        assert.doesNotMatch(JSON.stringify(full), /PRIVATE/);
+        const { nodes, root } = tree.parse(full).untrusted;
+        assert.equal(nodes[0]?.text, 'Plan');
+        assert.equal(nodes.find((node) => node.text === 'North')?.parent, root);
+        assert.equal(
+          nodes.find((node) => node.text === 'Price')?.parent,
+          nodes.find((node) => node.text === '42')?.ref,
+        );
+        assert.ok(nodes.some((node) => node.text === 'Shadow'));
+        assert.equal(nodes.filter((node) => node.text === 'Slotted').length, 1);
+        assert.ok(nodes.some((node) => node.disabled && node.text === 'Save'));
+        assert.equal(nodes.find((node) => node.textTruncated)?.text?.length, 240);
+        const first = tree.parse(await readDom({ ref: root, limit: 3 })).untrusted;
+        assert.equal(first.nextOffset, 3);
+        const rest = tree.parse(await readDom({ ref: root, offset: first.nextOffset })).untrusted;
+        assert.deepEqual([...first.nodes, ...rest.nodes], nodes);
+        const shallow = tree.parse(await readDom({ ref: root, depth: 1 })).untrusted;
+        assert.ok(shallow.nodes.some((node) => node.deeper && node.text === '42'));
+        for (const selector of ['#hidden', '#private', 'input[type=password]'])
+          await assert.rejects(readDom({ selector }), /unavailable/);
+        await assert.rejects(readDom({ selector: 'div' }), /exactly one/);
+        const scope = nodes.find((node) => node.text === '42')!.ref;
+        const nested = await runBrowser('browser_program', {
+          ...structured,
+          steps: [{ action: 'dom', ref: scope }],
+        });
+        z.object({ complete: z.literal(true), trace: z.tuple([tree]) }).parse(nested);
+        assert.match(JSON.stringify(nested), /Price/);
+        await runBrowser('browser_tab', { tabId: structured.tabId, action: 'close' });
         const binding = await open(url + '/wheel');
         const verify = (text: string) => ({
           condition: { selector: 'output', text },
@@ -172,6 +241,21 @@ async function run() {
           })
           .parse(await runBrowser('browser_frame_read', { ...outer, action: 'list' })).untrusted
           .frames[0];
+        const frameTree = tree.parse(
+          await runBrowser('browser_frame_read', {
+            ...outer,
+            frameId,
+            action: 'dom',
+            selector: 'output',
+          }),
+        );
+        assert.equal(frameTree.untrusted.nodes[0]?.text, 'Idle');
+        await assert.rejects(
+          runBrowser('browser_dom', { ...outer, ref: frameTree.untrusted.root }),
+          /stale/i,
+        );
+        const parentTree = await runBrowser('browser_dom', outer);
+        assert.doesNotMatch(JSON.stringify(parentTree), /Outside|Far/);
         await assert.rejects(
           runBrowser('browser_frame_act', {
             ...outer,

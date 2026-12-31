@@ -1,5 +1,9 @@
 # Frames
 
+## Inspect structure in one frame
+
+Use browser_frame_read with action dom, the inspected tabId, revision and frameId. Set a unique selector or a frame-local ref to narrow the tree. Use nextOffset on an unchanged page. Keep the frameId with every returned ref. See the controls guide for node fields and omissions.
+
 ## Send wheel input to a custom control
 
 Use wheel when a visible canvas, chart or custom list responds to wheel events. Use browser_scroll for ordinary scroll containers. Inspect the target first. Supply integer deltaX or deltaY in CSS pixels, positive for right or down, up to 4000 per axis. Begin with a small movement. A wheel event can zoom or change a selection. Check the result with verify or a fresh observation before sending another event. If the pointer target changes on hover, inspect again. Wheel does not bring offscreen controls into view.

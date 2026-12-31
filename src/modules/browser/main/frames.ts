@@ -1,3 +1,4 @@
+import { domStep, singleDomRoot, domScopeMessage } from './dom';
 import { fieldsStep, fieldAssertion, clickGuards } from './read-fields';
 import { wheelAction, hasDistance, wheelEvent, wheelPoint, verifyWheelPoint } from './wheel';
 import { formAssertion } from './form-assertion';
@@ -87,6 +88,7 @@ function validReadScope(input: object) {
 }
 function readActions<T extends z.ZodRawShape>(scope: T) {
   return [
+    z.strictObject({ ...scope, ...domStep }).refine(singleDomRoot, domScopeMessage),
     z.strictObject({ ...scope, ...formAssertion }),
     z.strictObject({ ...scope, ...fieldAssertion }),
     z.strictObject({ ...scope, ...fieldsStep }),
@@ -615,7 +617,7 @@ export async function visitFrame(
         'Frame wait timed out. Check its current document before repeating any action.',
       );
     }
-    if (input.action === 'datasets' || input.action === 'rows')
+    if (input.action === 'dom' || input.action === 'datasets' || input.action === 'rows')
       return { ...info, untrusted: await readDocument(input) };
     if (input.action === 'collect' || input.action === 'paginate') {
       const read = readDocument;

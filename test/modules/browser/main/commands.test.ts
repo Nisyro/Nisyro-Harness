@@ -1373,3 +1373,31 @@ it('checks proposed retries without allocating a program or replaying an input',
   });
   expect(owner.programs.list()).toMatchObject([{ status: 'complete' }]);
 });
+
+it('bounds read-only structure queries consistently across documents, frames and programs', () => {
+  const scope = { tabId: crypto.randomUUID(), revision: 1 };
+  const frameId = 'e'.repeat(32);
+  expect(tools.browser_dom.effect).toBe('read');
+  for (const [input, valid] of [
+    [{}, true],
+    [{ selector: 'article', depth: 0, limit: 1 }, true],
+    [{ ref: 'item', offset: 12 }, true],
+    [{ ref: 'item', selector: 'b' }, false],
+    [{ selector: ' ' }, false],
+    [{ depth: 25 }, false],
+    [{ depth: -1 }, false],
+    [{ offset: 5000 }, false],
+    [{ limit: 121 }, false],
+    [{ includeValues: true }, false],
+  ] as const) {
+    const request = { action: 'dom', ...input };
+    expect(tools.browser_dom.schema.safeParse({ ...scope, ...input }).success).toBe(valid);
+    expect(
+      tools.browser_frame_read.schema.safeParse({ ...scope, frameId, ...request }).success,
+    ).toBe(valid);
+    for (const step of [request, { action: 'frameRead', frameId, request }])
+      expect(tools.browser_program.schema.safeParse({ ...scope, steps: [step] }).success).toBe(
+        valid,
+      );
+  }
+});
