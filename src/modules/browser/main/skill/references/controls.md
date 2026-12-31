@@ -11,7 +11,7 @@ return await tools.nisyro({
 });
 ```
 
-Read untrusted.nodes in document order. Match parent to ref to reconstruct the hierarchy. Each node has only its direct text. Use a node ref as the next root when deeper is true. Open shadow trees follow their host. Frames are leaves. Text can be shortened at 240 characters. Check textTruncated before quoting. Input values, editable content, source attributes, scripts and hidden subtrees are omitted. Use browser_form for ordinary editable values when appropriate. A missing node cannot prove absence. Use nextOffset as offset with the same root and depth on an unchanged page. If the page changes, restart. A truncated scan reached the traversal budget. Narrow the root.
+Read untrusted.nodes in document order. Match parent to ref to reconstruct the hierarchy. Each node has only its direct text. Use a node ref as the next root when deeper is true. Open shadow trees follow their host. Frames are leaves. Text can be shortened at 240 characters. Check textTruncated before quoting. Input values, editable content, source attributes, scripts and hidden subtrees are omitted. Use browser_form for ordinary editable values when appropriate. A missing node cannot prove absence. Pass nextCursor as cursor with the same root and depth. Stop at null. The browser checks previously returned nodes and the first pending node. A change or expired cursor requires a fresh read. Discard the earlier pages before restarting. The unread remainder can still change. Only the three latest cursors in this document are retained for up to two minutes. A truncated scan reached the traversal budget. Narrow the root.
 
 ## Wait for a complete field update
 

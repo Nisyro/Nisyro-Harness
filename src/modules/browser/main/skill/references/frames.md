@@ -2,7 +2,7 @@
 
 ## Inspect structure in one frame
 
-Use browser_frame_read with action dom, the inspected tabId, revision and frameId. Set a unique selector or a frame-local ref to narrow the tree. Use nextOffset on an unchanged page. Keep the frameId with every returned ref. See the controls guide for node fields and omissions.
+Use browser_frame_read with action dom, the inspected tabId, revision and frameId. Set a unique selector or a frame-local ref to narrow the tree. Use nextCursor as cursor with the same root and depth. Restart without cursor after a change. Keep the frameId with every returned ref. See the controls guide for node fields and omissions.
 
 ## Send wheel input to a custom control
 

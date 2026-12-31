@@ -16,6 +16,7 @@ export default function pageAction(input, nonce, generation) {
     state.references = new WeakMap();
     state.snapshots.clear();
     state.searchCursors?.clear();
+    state.domCursors?.clear();
     state.editRange = undefined;
     state.selectionProof = undefined;
   }
@@ -1077,11 +1078,21 @@ export default function pageAction(input, nonce, generation) {
       if (++ancestry > 250 || !allowed(el) || (el !== root && el.matches(leaf)))
         throw Error('This DOM region is unavailable. Choose a visible, non-sensitive region.');
     }
+    const cursors = (state.domCursors ??= new Map());
+    for (const [id, entry] of cursors) if (Date.now() - entry.created > 120000) cursors.delete(id);
+    const prior = input.cursor ? cursors.get(input.cursor) : undefined;
+    function changed() {
+      throw Error('DOM cursor expired or the region changed. Restart without cursor.');
+    }
+    if (input.cursor && (!prior || prior.root.deref() !== root || prior.depth !== input.depth))
+      changed();
+    const start = prior?.offset ?? 0;
+    const prefix = [];
     const nodes = [];
     let offset = 0,
       visited = 0,
       bytes = 0,
-      nextOffset = null,
+      nextCursor = null,
       truncated = false;
     function* children(el) {
       if (el.matches(leaf)) return;
@@ -1100,10 +1111,6 @@ export default function pageAction(input, nonce, generation) {
         return false;
       }
       const index = offset++;
-      if (index >= input.offset + input.limit) {
-        nextOffset = index;
-        return false;
-      }
       const nested = [];
       let text = '',
         textTruncated = false;
@@ -1116,7 +1123,7 @@ export default function pageAction(input, nonce, generation) {
           if (allowed(child)) nested.push(child);
           continue;
         }
-        if (index < input.offset || child.nodeType !== 3 || textTruncated) continue;
+        if (child.nodeType !== 3 || textTruncated) continue;
         const raw = child.data;
         const part = raw.slice(0, 2048).replace(/\s+/g, ' ').trim();
         if (part) text += (text ? ' ' : '') + part;
@@ -1126,7 +1133,7 @@ export default function pageAction(input, nonce, generation) {
         }
       }
       const ref = reference(el);
-      if (index >= input.offset) {
+      {
         const role = semanticRole(el);
         const node = {
           index,
@@ -1141,12 +1148,27 @@ export default function pageAction(input, nonce, generation) {
           ...(nested.length && depth === input.depth ? { deeper: true } : {}),
           ...(el.matches(':disabled,[aria-disabled="true"]') ? { disabled: true } : {}),
         };
-        bytes += JSON.stringify(node).length + 1;
-        if (bytes > 18000) {
-          nextOffset = index;
-          return false;
+        const snapshot = JSON.stringify(node);
+        if (prior && index <= start && prior.prefix[index] !== snapshot) changed();
+        prefix.push(snapshot);
+        if (index >= start) {
+          bytes += snapshot.length + 1;
+          if (nodes.length >= input.limit || bytes > 18000) {
+            if (!truncated) {
+              nextCursor = nonce;
+              cursors.set(nonce, {
+                root: new WeakRef(root),
+                depth: input.depth,
+                offset: index,
+                prefix,
+                created: Date.now(),
+              });
+              while (cursors.size > 3) cursors.delete(cursors.keys().next().value);
+            }
+            return false;
+          }
+          nodes.push(node);
         }
-        nodes.push(node);
       }
       if (truncated) return false;
       if (depth < input.depth)
@@ -1154,7 +1176,8 @@ export default function pageAction(input, nonce, generation) {
       return true;
     }
     collect(root, 0);
-    return { root: reference(root), nodes, nextOffset, truncated };
+    if (prior && (offset <= start || (truncated && nodes.length === 0))) changed();
+    return { root: reference(root), nodes, nextCursor, truncated };
   }
   if (input.action === 'outline') {
     const groupSelector =

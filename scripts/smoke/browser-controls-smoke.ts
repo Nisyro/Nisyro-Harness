@@ -27,7 +27,7 @@ async function run() {
     if (request.url === '/structure') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end(
-        `<!doctype html><main><article id="card" data-note="PRIVATE-attribute" onclick="void 'PRIVATE-event'">Plan <span>North</span><div><b>Price</b> 42</div><div hidden>PRIVATE-hidden</div><aside style="opacity:0"><span id="hidden">PRIVATE-opacity</span></aside><input value="PRIVATE-field"><textarea>PRIVATE-area</textarea><select><option>PRIVATE-option</option></select><input type="password" value="PRIVATE-password"><section contenteditable="true"><b id="private">PRIVATE-edit</b></section><output aria-hidden="true">PRIVATE-aria</output><!--PRIVATE-comment--><a href="/PRIVATE-url">Review</a><button disabled>Save</button><div id="host"><span>Slotted</span></div><p></p></article></main><script>document.querySelector('p').textContent='x'.repeat(250);document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<section><slot></slot><em>Shadow</em></section>';const ignored='PRIVATE-script';</script>`,
+        `<!doctype html><main><button id="insert" onclick="document.querySelector('#card').prepend(document.createElement('hr'))">Insert</button><button id="rewrite" onclick="document.querySelector('#card span').textContent='South'">Rewrite</button><button id="replaceNext" onclick="const item=document.querySelector('#card b');item.replaceWith(item.cloneNode(true))">Replace next</button><button id="append" onclick="document.querySelector('#card').append(document.createElement('hr'))">Append</button><article id="card" data-note="PRIVATE-attribute" onclick="void 'PRIVATE-event'">Plan <span>North</span><div><b>Price</b> 42</div><div hidden>PRIVATE-hidden</div><aside style="opacity:0"><span id="hidden">PRIVATE-opacity</span></aside><input value="PRIVATE-field"><textarea>PRIVATE-area</textarea><select><option>PRIVATE-option</option></select><input type="password" value="PRIVATE-password"><section contenteditable="true"><b id="private">PRIVATE-edit</b></section><output aria-hidden="true">PRIVATE-aria</output><!--PRIVATE-comment--><a href="/PRIVATE-url">Review</a><button disabled>Save</button><div id="host"><span>Slotted</span></div><p></p></article></main><script>document.querySelector('p').textContent='x'.repeat(250);document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<section><slot></slot><em>Shadow</em></section>';const ignored='PRIVATE-script';</script>`,
       );
       return;
     }
@@ -149,7 +149,7 @@ async function run() {
                 textTruncated: z.boolean().optional(),
               }),
             ),
-            nextOffset: z.int().nullable(),
+            nextCursor: z.string().nullable(),
             truncated: z.literal(false),
           }),
         });
@@ -167,8 +167,17 @@ async function run() {
         assert.ok(nodes.some((node) => node.disabled && node.text === 'Save'));
         assert.equal(nodes.find((node) => node.textTruncated)?.text?.length, 240);
         const first = tree.parse(await readDom({ ref: root, limit: 3 })).untrusted;
-        assert.equal(first.nextOffset, 3);
-        const rest = tree.parse(await readDom({ ref: root, offset: first.nextOffset })).untrusted;
+        assert.ok(first.nextCursor);
+        const rest = tree.parse(await readDom({ ref: root, cursor: first.nextCursor })).untrusted;
+        assert.equal(rest.nextCursor, null);
+        await assert.rejects(
+          readDom({ ref: root, depth: 2, cursor: first.nextCursor }),
+          /cursor expired/,
+        );
+        await assert.rejects(
+          readDom({ selector: 'main', cursor: first.nextCursor }),
+          /cursor expired/,
+        );
         assert.deepEqual([...first.nodes, ...rest.nodes], nodes);
         const shallow = tree.parse(await readDom({ ref: root, depth: 1 })).untrusted;
         assert.ok(shallow.nodes.some((node) => node.deeper && node.text === '42'));
@@ -182,6 +191,15 @@ async function run() {
         });
         z.object({ complete: z.literal(true), trace: z.tuple([tree]) }).parse(nested);
         assert.match(JSON.stringify(nested), /Price/);
+        for (const selector of ['#append', '#replaceNext', '#rewrite', '#insert']) {
+          const { nextCursor } = tree.parse(await readDom({ ref: root, limit: 3 })).untrusted;
+          assert.ok(nextCursor);
+          await runBrowser('browser_act', { ...structured, action: 'click', selector });
+          const continuation = readDom({ ref: root, cursor: nextCursor });
+          if (selector === '#append')
+            assert.equal(tree.parse(await continuation).untrusted.nodes.at(-1)?.tag, 'hr');
+          else await assert.rejects(continuation, /region changed/);
+        }
         await runBrowser('browser_tab', { tabId: structured.tabId, action: 'close' });
         const binding = await open(url + '/wheel');
         const verify = (text: string) => ({

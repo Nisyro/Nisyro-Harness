@@ -1381,7 +1381,9 @@ it('bounds read-only structure queries consistently across documents, frames and
   for (const [input, valid] of [
     [{}, true],
     [{ selector: 'article', depth: 0, limit: 1 }, true],
-    [{ ref: 'item', offset: 12 }, true],
+    [{ ref: 'item', cursor: 'a0123b45-123' }, true],
+    [{ cursor: 'wrong' }, false],
+    [{ offset: 1 }, false],
     [{ ref: 'item', selector: 'b' }, false],
     [{ selector: ' ' }, false],
     [{ depth: 25 }, false],
