@@ -1241,3 +1241,83 @@ it('locates nested action and command fields through exact live help pointers', 
   for (const path of [[], ['__proto__'], ['/properties'], [-1], [0.5], Array(25).fill('nested')])
     expect(tools.browser_guide.schema.safeParse({ command, action, path }).success).toBe(false);
 });
+
+it('validates proposed browser operations without touching a tab or echoing the proposed text', async () => {
+  const validate = (command: string, input: object) =>
+    tools.browser_validate.execute({ command, input }, session);
+  expect(tools.browser_validate.effect).toBe('read');
+  const scope = { tabId: crypto.randomUUID(), revision: 3 };
+  const fill = { action: 'fill', target: { selector: '#title' }, text: 'Do not echo this draft' };
+  const program = {
+    ...scope,
+    steps: [fill, { action: 'click', target: { selector: '#preview' } }],
+  };
+  expect(await validate('browser_program', program)).toEqual({
+    command: 'browser_program',
+    effect: 'restrictedWrite',
+    valid: true,
+    executed: false,
+  });
+  expect(browser(session).tabs.size).toBe(0);
+  const invalid = await validate('browser_program', {
+    ...scope,
+    steps: [
+      fill,
+      {
+        action: 'click',
+        target: { selector: '#preview' },
+        verify: { condition: { selector: 'output' }, timeout: 5 },
+      },
+    ],
+  });
+  expect(invalid).toMatchObject({
+    executed: false,
+    valid: false,
+    truncated: false,
+    errors: [
+      {
+        step: 1,
+        path: '/steps/1/verify/timeout',
+        code: 'too_small',
+        guide: { command: 'browser_program', action: 'click' },
+      },
+      {
+        step: 1,
+        path: '/steps/1/verify',
+        code: 'custom',
+        message: 'Verification timeout must exceed stableMs.',
+      },
+    ],
+  });
+  expect(JSON.stringify(invalid)).not.toContain(fill.text);
+  expect(
+    await validate('browser_program', {
+      ...scope,
+      steps: [
+        { action: 'read', target: { selector: 'b' }, saveAs: 'x' },
+        { action: 'read', target: { selector: 'i' }, saveAs: 'x' },
+      ],
+    }),
+  ).toMatchObject({ valid: false, errors: [{ path: '', code: 'custom' }] });
+  expect(
+    await validate('browser_act', {
+      ...scope,
+      action: 'click',
+      selector: '#title',
+      extra: fill.text,
+    }),
+  ).toMatchObject({ valid: false, errors: [{ path: '/extra' }] });
+  const many = await validate(
+    'browser_tabs',
+    Object.fromEntries(Array.from({ length: 15 }, (_, i) => ['bad' + i, fill.text])),
+  );
+  expect(many).toMatchObject({ valid: false, truncated: true });
+  expect(z.object({ errors: z.array(z.unknown()).length(12) }).safeParse(many).success).toBe(true);
+  expect(JSON.stringify(many)).not.toContain(fill.text);
+  for (const name of ['browser_missing', 'browser_validate'])
+    await expect(validate(name, {})).rejects.toThrow(/registered browser command/);
+  expect(tools.browser_validate.schema.safeParse({ command: 'other', input: {} }).success).toBe(
+    false,
+  );
+  expect(browser(session).tabs.size).toBe(0);
+});

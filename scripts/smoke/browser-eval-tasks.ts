@@ -29,6 +29,7 @@ export type Message = {
 };
 export const allowed = [
   'browser_guide',
+  'browser_validate',
   'help',
   'browser_inspect',
   'browser_text',

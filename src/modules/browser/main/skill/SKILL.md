@@ -27,6 +27,8 @@ Use browser_guide with an empty input to choose a topic. Read only the relevant 
 - [visual](references/visual.md) — Target screenshots, inspect long pages, gather visual evidence and export PDF.
 - [navigation](references/navigation.md) — Resolve dynamic regions, follow links and popups and return to the original tab.
 
+Use browser_validate with {command,input} to check a plan without executing it. See programs for limits.
+
 ## Look up one action
 
 Call browser_guide with command set to browser_program, browser_act, browser_frame_read, browser_frame_act or browser_tab. Choose an action from the returned list. Add action to get its required fields and an exact help request. For a program the action describes one entry in steps. For a frameRead or frameAct step use the matching frame command to inspect the nested request, then omit tabId, revision and frameId from that request.

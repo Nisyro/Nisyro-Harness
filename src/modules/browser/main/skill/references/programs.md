@@ -1,5 +1,31 @@
 # Programs
 
+## Check a proposed command before execution
+
+Use browser_validate with a command name and its full input. The check uses the live command schema, including constraints between steps. It never runs the proposed command, reads a page or reserves a program ID. A valid result only confirms the argument shape. Check the active tab, revision, permissions and live targets separately. Never pass secrets to validation.
+
+```js
+const input = {
+  tabId,
+  revision,
+  steps: [
+    {
+      action: 'click',
+      target: { role: 'button', name: 'Preview' },
+      verify: { condition: { selector: 'output', text: 'Ready' } },
+    },
+  ],
+};
+const checked = await tools.nisyro({
+  command: 'browser_validate',
+  input: { command: 'browser_program', input },
+});
+if (checked.isError || !checked.data.valid) return checked;
+return checked.data;
+```
+
+Errors use JSON pointer paths relative to the proposed input. The empty path describes the whole command. Step indexes start at zero. For a union, diagnostics select a likely branch. Check the action list when an action name is unknown. Use an error's guide object as input to browser_guide for the relevant action. At most twelve errors are returned. Correct them and validate the complete request again. A successful validation gives no authority to perform an external action.
+
 ## Send wheel input to a custom control
 
 Use wheel when a visible canvas, chart or custom list responds to wheel events. Use browser_scroll for ordinary scroll containers. Inspect the target first. Supply integer deltaX or deltaY in CSS pixels, positive for right or down, up to 4000 per axis. Begin with a small movement. A wheel event can zoom or change a selection. Check the result with verify or a fresh observation before sending another event. If the pointer target changes on hover, inspect again. Wheel does not bring offscreen controls into view.
