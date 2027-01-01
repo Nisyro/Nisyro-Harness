@@ -28,7 +28,7 @@ const reviewSurfaceCSS =
 
 const splitSurfaceCSS =
   reviewSurfaceCSS +
-  ' [data-separator=line-info-basic], [data-expand-button], [data-separator-content] { background-color: transparent; } [data-content-buffer] { background-image: none; }';
+  ' [data-diff] { --diffs-gap-style: none; } [data-expand-button], [data-separator-content] { background-color: transparent; } [data-content-buffer] { background-image: none; }';
 
 const transparentSurfaceCSS =
   reviewSurfaceCSS + ' [data-separator] [data-expand-button] { display: none; }';

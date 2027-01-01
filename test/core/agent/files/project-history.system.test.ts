@@ -84,6 +84,7 @@ it('按确认范围暂存、取消暂存、提交与修改，拒绝过期的暂�
   write('new [1].txt', 'new');
   await updateGitIndex(root, clean.version, ['a.md', 'new [1].txt'], true);
   const both = await gitIndex(root);
+  expect(both.stat).toEqual({ added: 2, deleted: 1 });
   expect(both.paths).toEqual(['a.md', 'new [1].txt']);
   await updateGitIndex(root, both.version, ['new [1].txt'], false);
   const index = await gitIndex(root);
@@ -118,6 +119,31 @@ it('按确认范围暂存、取消暂存、提交与修改，拒绝过期的暂�
   expect(git(['show', 'HEAD:b.md'])).toBe('working');
   expect(git(['diff', '--name-only']).trim()).toBe('a.md');
   await expect(updateGitIndex(root, clean.version, ['../outside'], true)).rejects.toThrow();
+});
+
+it('明确包含未暂存更改时，提交暂存内容和指定的工作区更改', async () => {
+  git(['config', 'user.name', 'Tester']);
+  git(['config', 'user.email', 'tester@example.com']);
+  git(['branch', '-M', 'main']);
+  write('a.md', 'staged');
+  git(['add', 'a.md']);
+  write('a.md', 'partial');
+  write('b.md', 'working');
+  write('unrelated.txt', 'later');
+  const index = await gitIndex(root);
+  expect(index.stat).toEqual({ added: 1, deleted: 1 });
+  await commitProject(root, {
+    head: git(['rev-parse', 'HEAD']).trim(),
+    branch: 'main',
+    version: index.version,
+    paths: ['a.md', 'b.md'],
+    includeUnstaged: true,
+    message: 'mixed',
+    amend: false,
+  });
+  expect(git(['show', 'HEAD:a.md'])).toBe('partial');
+  expect(git(['show', 'HEAD:b.md'])).toBe('working');
+  expect(git(['status', '--porcelain']).trim()).toBe('?? unrelated.txt');
 });
 
 it('子目录不得连带提交外部暂存文件，重命名和二进制文件保留准确统计', async () => {

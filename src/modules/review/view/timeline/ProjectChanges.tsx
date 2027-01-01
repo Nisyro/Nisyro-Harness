@@ -97,9 +97,7 @@ export function ProjectChanges({
             <span className="truncate">{branchName}</span>
           </span>
         )}
-        <span className="ml-auto text-ui-subhead tabular-nums">
-          {summary?.available && files.length + extra.length > 0 && files.length + extra.length}
-        </span>
+        <div className="flex-1" />
         <IconButton
           aria-label={i18nT('review.refresh_changes')}
           disabled={changes.isFetching}
@@ -133,7 +131,7 @@ export function ProjectChanges({
           />
         )}
       </div>
-      {summary?.available && <CommitControls control={control} paths={paths} />}
+      {summary?.available && <CommitControls control={control} files={files} />}
       <div
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
         data-slot="project-changes-content"

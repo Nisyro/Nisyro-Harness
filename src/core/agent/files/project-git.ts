@@ -216,6 +216,7 @@ export async function gitIndex(directory: string) {
     'diff',
     '--cached',
     '--raw',
+    '--numstat',
     '-z',
     '--no-abbrev',
     '--no-relative',
@@ -225,12 +226,20 @@ export async function gitIndex(directory: string) {
   const parts = text(raw).split('\0');
   const paths: string[] = [];
   let blocked = false;
-  for (let i = 0; i + 1 < parts.length; i += 2) {
+  let i = 0;
+  for (; parts[i]?.startsWith(':') && i + 1 < parts.length; i += 2) {
     const path = parts[i + 1]!;
     if (parts[i]!.endsWith(' U') || !path.startsWith(repository.prefix)) blocked = true;
     else paths.push(path.slice(repository.prefix.length));
   }
-  return { paths, blocked, version: createHash('sha256').update(raw).digest('hex') };
+  const stat = { added: 0, deleted: 0 };
+  for (; i < parts.length; i++) {
+    const match = /^(\d+)\t(\d+)\t/.exec(parts[i]!);
+    if (!match) continue;
+    stat.added += Number(match[1]);
+    stat.deleted += Number(match[2]);
+  }
+  return { paths, blocked, stat, version: createHash('sha256').update(raw).digest('hex') };
 }
 
 async function stageFiles(directory: string, paths: string[], stage: boolean) {
@@ -293,6 +302,7 @@ export async function commitProject(
     paths: string[];
     message: string;
     amend: boolean;
+    includeUnstaged?: boolean;
   },
 ) {
   const [index, head, tracking] = await Promise.all([
@@ -305,7 +315,7 @@ export async function commitProject(
     index.version !== input.version ||
     head !== input.head ||
     tracking.branch !== input.branch ||
-    (index.paths.length && input.paths.length) ||
+    (index.paths.length && input.paths.length && !input.includeUnstaged) ||
     (input.amend && !head)
   )
     throw new Error(i18nT('review.index_changed'));

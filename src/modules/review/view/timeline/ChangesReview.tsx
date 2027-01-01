@@ -69,15 +69,17 @@ function SourceMenu({
             {t('review.committed')}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="max-w-96 overflow-y-auto">
-            {graph?.commits.map(({ hash, message }) => (
-              <DropdownMenuItem key={hash} onSelect={() => select({ kind: 'commit', hash })}>
-                <span className="font-mono text-ui-subhead text-ink-2">{hash.slice(0, 8)}</span>
-                <span className="truncate">{message.split('\n')[0]}</span>
-                {source.kind === 'commit' && source.hash === hash && (
-                  <CheckIcon className="ml-auto" />
-                )}
-              </DropdownMenuItem>
-            ))}
+            <div className="max-h-72 overflow-y-auto overscroll-contain">
+              {graph?.commits.map(({ hash, message }) => (
+                <DropdownMenuItem key={hash} onSelect={() => select({ kind: 'commit', hash })}>
+                  <span className="font-mono text-ui-subhead text-ink-2">{hash.slice(0, 8)}</span>
+                  <span className="truncate">{message.split('\n')[0]}</span>
+                  {source.kind === 'commit' && source.hash === hash && (
+                    <CheckIcon className="ml-auto" />
+                  )}
+                </DropdownMenuItem>
+              ))}
+            </div>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSub>
@@ -85,14 +87,16 @@ function SourceMenu({
             {t('review.branch')}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="max-w-96 overflow-y-auto">
-            {refs.map(({ ref, name }) => (
-              <DropdownMenuItem key={ref} onSelect={() => select({ kind: 'branch', ref, name })}>
-                <span className="truncate">{name}</span>
-                {source.kind === 'branch' && source.ref === ref && (
-                  <CheckIcon className="ml-auto" />
-                )}
-              </DropdownMenuItem>
-            ))}
+            <div className="max-h-72 overflow-y-auto overscroll-contain">
+              {refs.map(({ ref, name }) => (
+                <DropdownMenuItem key={ref} onSelect={() => select({ kind: 'branch', ref, name })}>
+                  <span className="truncate">{name}</span>
+                  {source.kind === 'branch' && source.ref === ref && (
+                    <CheckIcon className="ml-auto" />
+                  )}
+                </DropdownMenuItem>
+              ))}
+            </div>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       </DropdownMenuContent>
@@ -194,9 +198,7 @@ export function ChangesReview({ projectId }: { projectId: string }) {
       source={<SourceMenu graph={graph} source={source} select={select} />}
       actions={
         source.kind === 'local' &&
-        local.data?.available && (
-          <CommitControls toolbar control={control} paths={files.map((f) => f.path)} />
-        )
+        local.data?.available && <CommitControls toolbar control={control} files={files} />
       }
       files={files}
       targetFor={targetFor}

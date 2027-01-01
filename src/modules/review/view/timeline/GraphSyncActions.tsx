@@ -149,7 +149,11 @@ export function GraphSyncActions({
               <EllipsisHorizontalIcon />
             </IconButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onCloseAutoFocus={afterMenu.onCloseAutoFocus}>
+          <DropdownMenuContent
+            align="start"
+            className="w-56"
+            onCloseAutoFocus={afterMenu.onCloseAutoFocus}
+          >
             {buttons.map(({ kind, enabled, title }) => (
               <DropdownMenuItem
                 key={kind}
@@ -174,19 +178,21 @@ export function GraphSyncActions({
                 {i18nT('review.check_out')}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="max-w-80 overflow-y-auto">
-                {branches.map(({ name, ref, hash }) => (
-                  <DropdownMenuItem
-                    key={ref}
-                    onSelect={() =>
-                      requestAction(hash, {
-                        kind: ref.startsWith('refs/heads/') ? 'checkout' : 'track',
-                        name,
-                      })
-                    }
-                  >
-                    <span className="truncate">{name}</span>
-                  </DropdownMenuItem>
-                ))}
+                <div className="max-h-72 overflow-y-auto overscroll-contain">
+                  {branches.map(({ name, ref, hash }) => (
+                    <DropdownMenuItem
+                      key={ref}
+                      onSelect={() =>
+                        requestAction(hash, {
+                          kind: ref.startsWith('refs/heads/') ? 'checkout' : 'track',
+                          name,
+                        })
+                      }
+                    >
+                      <span className="truncate">{name}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </div>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuItem

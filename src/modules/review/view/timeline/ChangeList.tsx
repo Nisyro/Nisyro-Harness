@@ -28,7 +28,17 @@ export type ChangeFile = {
   stat?: DiffStat | null;
 };
 
-function Stats({ stat }: { stat?: DiffStat | null }) {
+export function changeStats(files: ChangeFile[]) {
+  return files.reduce(
+    (sum, { stat }) => ({
+      added: sum.added + (stat?.added ?? 0),
+      deleted: sum.deleted + (stat?.deleted ?? 0),
+    }),
+    { added: 0, deleted: 0 },
+  );
+}
+
+export function Stats({ stat }: { stat?: DiffStat | null }) {
   if (!stat || (!stat.added && !stat.deleted)) return null;
   return (
     <span className="inline-flex shrink-0 gap-2 font-mono text-ui-subhead tabular-nums">
@@ -116,13 +126,7 @@ export function ChangeList({
   const [expanded, setExpanded] = useState(new Set<string>());
   const [split, setSplit] = useState(false);
   const all = files.length > 0 && files.every((f) => expanded.has(f.path));
-  const total = files.reduce(
-    (sum, { stat }) => ({
-      added: sum.added + (stat?.added ?? 0),
-      deleted: sum.deleted + (stat?.deleted ?? 0),
-    }),
-    { added: 0, deleted: 0 },
-  );
+  const total = changeStats(files);
   const toggleLabel = t(all ? 'review.collapse_files' : 'review.expand_files');
   const layoutLabel = t(split ? 'review.layout_inline' : 'review.layout_split');
 

@@ -138,7 +138,12 @@ const procedures = {
   },
   projectIndex: {
     input: projectId,
-    output: z.object({ paths: z.array(filePath), blocked: z.boolean(), version: z.string() }),
+    output: z.object({
+      paths: z.array(filePath),
+      blocked: z.boolean(),
+      version: z.string(),
+      stat: z.object({ added: z.number(), deleted: z.number() }),
+    }),
   },
   updateIndex: {
     input: z.object({
@@ -163,6 +168,7 @@ const procedures = {
         .max(65536)
         .regex(/^[^\0]+$/),
       amend: z.boolean(),
+      includeUnstaged: z.boolean().optional(),
     }),
     output: z.void(),
   },

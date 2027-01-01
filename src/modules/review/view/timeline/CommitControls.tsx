@@ -1,15 +1,26 @@
 import { useState } from 'react';
 import { useMutation, useIsMutating } from '@tanstack/react-query';
 import { create } from 'zustand';
-import { CheckIcon, ChevronDownIcon, CloudArrowUpIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloudArrowUpIcon,
+} from '@heroicons/react/24/outline';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { t } from '../../../../core/protocol/i18n';
+import { BranchIcon } from '../../../../ui/BranchIcon';
+import { Checkbox } from '../../../../ui/Checkbox';
+import { cn } from '../../../../ui/cn';
+import { changeStats, Stats, type ChangeFile } from './ChangeList';
 import { Button } from '../../../../ui/Button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
+  DialogClose,
+  DialogHeader,
   DialogTitle,
 } from '../../../../ui/Dialog';
 import {
@@ -41,23 +52,30 @@ const actions = {
   push: 'review.push_commit',
   publish: 'review.publish_commit',
   sync: 'review.sync_commit',
+  pushOnly: 'review.push',
+  publishOnly: 'review.release_branch',
 } as const;
 type Kind = keyof typeof actions;
 type Request = {
   kind: Kind;
   input: Parameters<typeof reviewClient.commitProject>[0];
   staged: string[];
+  stagedStat: { added: number; deleted: number };
+  files: ChangeFile[];
+  include: boolean;
+  remotes: string[];
+  send: 'push' | 'publish';
   remote: string;
   target: string;
 };
 
 export function CommitControls({
   control,
-  paths,
+  files,
   toolbar = false,
 }: {
   control: SourceControl;
-  paths: string[];
+  files: ChangeFile[];
   toolbar?: boolean;
 }) {
   const { projectId, graph, index, refresh } = control;
@@ -70,35 +88,48 @@ export function CommitControls({
   const commit = useMutation({
     mutationKey,
     mutationFn: async ({ kind, input, remote, target }: Request) => {
-      await reviewClient.commitProject(input);
-      if (useMessages.getState()[projectId] === input.message) setMessage('');
-      if (input.branch && (kind === 'push' || kind === 'sync' || kind === 'publish')) {
-        const destination = { remote, branch: input.branch, target };
-        try {
-          if (kind === 'sync')
+      if (kind === 'pushOnly' || kind === 'publishOnly') {
+        if (!input.branch) throw new Error(t('review.head_detached'));
+        await reviewClient.syncGitBranch({
+          projectId,
+          action: {
+            kind: kind === 'pushOnly' ? 'push' : 'publish',
+            branch: input.branch,
+            remote,
+            target,
+          },
+        });
+      } else {
+        await reviewClient.commitProject(input);
+        if (useMessages.getState()[projectId] === input.message) setMessage('');
+        if (input.branch && (kind === 'push' || kind === 'sync' || kind === 'publish')) {
+          const destination = { remote, branch: input.branch, target };
+          try {
+            if (kind === 'sync')
+              await reviewClient.syncGitBranch({
+                projectId,
+                action: { kind: 'pull', ...destination },
+              });
             await reviewClient.syncGitBranch({
               projectId,
-              action: { kind: 'pull', ...destination },
+              action: { kind: kind === 'publish' ? 'publish' : 'push', ...destination },
             });
-          await reviewClient.syncGitBranch({
-            projectId,
-            action: { kind: kind === 'publish' ? 'publish' : 'push', ...destination },
-          });
-        } catch (cause) {
-          showToast({
-            variant: 'error',
-            title: t('review.push_failed'),
-            description: errorMessage(cause),
-          });
-          return;
+          } catch (cause) {
+            showToast({
+              variant: 'error',
+              title: t('review.push_failed'),
+              description: errorMessage(cause),
+            });
+            return;
+          }
         }
       }
       showToast({ variant: 'success', title: t('review.completed', { value0: t(actions[kind]) }) });
     },
-    onError: (cause) =>
+    onError: (cause, { kind }) =>
       showToast({
         variant: 'error',
-        title: t('review.failed', { value0: t('review.commit') }),
+        title: t('review.failed', { value0: t(actions[kind]) }),
         description: errorMessage(cause),
       }),
     onSettled: refresh,
@@ -108,7 +139,7 @@ export function CommitControls({
   const canPush = Boolean(graph?.branch && remote && graph.remoteNames.includes(remote));
   const send = graph?.upstream ? 'push' : 'publish';
   const ready = Boolean(index && graph && !index.blocked && !busy && !control.error);
-  const dirty = Boolean(index?.paths.length || paths.length);
+  const dirty = Boolean(index?.paths.length || files.length);
   const canCommit = ready && dirty;
   const start = (kind: Kind) => {
     if (!index || !graph || !ready) return;
@@ -117,13 +148,18 @@ export function CommitControls({
       remote: remote ?? '',
       target: graph.upstream?.branch ?? branch,
       staged: index.paths,
+      stagedStat: index.stat,
+      files,
+      include: !index.paths.length && !!files.length,
+      remotes: canPush ? graph.remoteNames : [],
+      send,
       input: {
         projectId,
         branch: graph.branch,
         head: graph.head,
         version: index.version,
         amend: kind === 'amend',
-        paths: index.paths.length ? [] : paths,
+        paths: [],
         message:
           kind === 'amend' && !message.trim()
             ? (graph.commits.find((c) => c.current)?.message ?? '')
@@ -134,12 +170,6 @@ export function CommitControls({
       commit.mutate(request);
     else setPending(request);
   };
-  const submit = () => {
-    if (!pending || busy || !pending.input.message.trim()) return;
-    setMessage(pending.input.message);
-    commit.mutate(pending);
-    setPending(null);
-  };
   const placeholder = t('review.commit_hint', { value0: branch });
   const issue = control.error
     ? errorMessage(control.error)
@@ -148,15 +178,15 @@ export function CommitControls({
       : null;
   const syncPrimary =
     graph && !dirty && canPush && graph.head && (!graph.upstream || graph.upstream.ahead > 0);
-  const label = t(actions[canPush ? send : 'commit']);
+  const label = t(canPush ? 'review.commit_or_push' : 'review.commit');
   return (
     <>
       {toolbar ? (
         <IconButton
           aria-label={label}
           title={issue ?? label}
-          disabled={!canCommit}
-          onClick={() => start(canPush ? send : 'commit')}
+          disabled={!canCommit && !(ready && canPush && graph?.head)}
+          onClick={() => start(canCommit ? 'commit' : send === 'push' ? 'pushOnly' : 'publishOnly')}
         >
           {canPush ? <CloudArrowUpIcon /> : <CheckIcon />}
         </IconButton>
@@ -204,7 +234,11 @@ export function CommitControls({
                   <ChevronDownIcon />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" onCloseAutoFocus={afterMenu.onCloseAutoFocus}>
+              <DropdownMenuContent
+                align="start"
+                className="w-56"
+                onCloseAutoFocus={afterMenu.onCloseAutoFocus}
+              >
                 <DropdownMenuItem
                   disabled={!canCommit}
                   onSelect={() => afterMenu.defer(() => start('commit'))}
@@ -241,65 +275,111 @@ export function CommitControls({
         </div>
       )}
       {pending && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setPending(null);
+        <CommitDialog
+          initial={pending}
+          busy={busy}
+          close={() => setPending(null)}
+          confirm={(request) => {
+            setMessage(request.input.message);
+            commit.mutate(request);
+            setPending(null);
           }}
-        >
-          <DialogContent compact>
-            <DialogTitle>{t(actions[pending.kind])}</DialogTitle>
-            <DialogDescription className="mb-2 wrap-anywhere">
-              {pending.input.branch ?? 'HEAD'}{' '}
-              {pending.remote &&
-                pending.kind !== 'commit' &&
-                pending.kind !== 'amend' &&
-                `→ ${pending.remote}/${pending.target}`}
-              {pending.kind === 'amend' && (
-                <span className="block">
-                  {t('review.amend_confirm', { value0: pending.input.head?.slice(0, 8) ?? '' })}
-                </span>
-              )}
-              {pending.kind === 'sync' && <span className="block">{t('review.sync_confirm')}</span>}
-              {(pending.staged.length > 0 || pending.input.paths.length > 0) && (
-                <span className="block">
-                  {pending.staged.length
-                    ? t('review.staged_confirm', { count: pending.staged.length })
-                    : t('review.all_confirm', { count: pending.input.paths.length })}
-                </span>
-              )}
-            </DialogDescription>
-            {pending.kind === 'publish' && graph && graph.remoteNames.length > 1 && (
-              <Select
-                value={pending.remote}
-                onValueChange={(remote) => setPending({ ...pending, remote })}
-              >
-                <SelectTrigger aria-label={t('review.remote_warehouse')}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {graph.remoteNames.map((name) => (
-                    <SelectItem value={name} key={name}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <ul className="mb-3 max-h-40 overflow-auto text-ui-callout text-ink-2">
-              {(pending.staged.length ? pending.staged : pending.input.paths).map((path) => (
-                <li key={path} className="wrap-anywhere">
-                  {path}
-                </li>
-              ))}
-            </ul>
+        />
+      )}
+    </>
+  );
+}
+
+function CommitDialog({
+  initial,
+  busy,
+  close,
+  confirm,
+}: {
+  initial: Request;
+  busy: boolean;
+  close: () => void;
+  confirm: (request: Request) => void;
+}) {
+  const [kind, setKind] = useState(initial.kind);
+  const [message, setMessage] = useState(initial.input.message);
+  const [remote, setRemote] = useState(initial.remote);
+  const [showFiles, setShowFiles] = useState(false);
+  const [include, setInclude] = useState(initial.include);
+  const { files, staged, stagedStat, remotes, send, input, target } = initial;
+  const standalone = kind === 'pushOnly' || kind === 'publishOnly';
+  const special = kind === 'amend' || kind === 'sync';
+  const choices: Kind[] = special ? [kind] : ['commit'];
+  if (!special && remotes.length) {
+    choices.push(send);
+    if (input.head) choices.push(send === 'push' ? 'pushOnly' : 'publishOnly');
+  }
+  const branch = input.branch ?? 'HEAD';
+  const paths = include ? files.map((f) => f.path) : [];
+  const selected = new Set([...staged, ...paths]);
+  const canCommit = selected.size > 0 || kind === 'amend';
+  const enabled = !busy && (standalone || (canCommit && !!message.trim()));
+  const submit = () => {
+    if (!enabled) return;
+    confirm({
+      ...initial,
+      kind,
+      remote,
+      input: {
+        ...input,
+        message,
+        paths,
+        ...(include && staged.length ? { includeUnstaged: true } : {}),
+      },
+    });
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent
+        onOpenAutoFocus={(event) => {
+          const field =
+            event.currentTarget instanceof HTMLElement
+              ? event.currentTarget.querySelector('textarea')
+              : null;
+          if (field) {
+            event.preventDefault();
+            field.focus();
+          }
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {t(special || !remotes.length ? actions[kind] : 'review.commit_or_push')}
+          </DialogTitle>
+          <DialogClose />
+        </DialogHeader>
+        <DialogDescription className="mt-3 mb-4 flex items-center gap-2 text-ui-body">
+          <BranchIcon className="size-5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate" title={branch}>
+            {branch}
+          </span>
+          {!standalone && <Stats stat={include ? changeStats(files) : stagedStat} />}
+        </DialogDescription>
+        {special && (
+          <p className="mb-3 text-ui-callout text-ink-2">
+            {kind === 'amend'
+              ? t('review.amend_confirm', { value0: input.head?.slice(0, 8) ?? '' })
+              : t('review.sync_confirm')}
+          </p>
+        )}
+        {!standalone && (
+          <>
             <Textarea
               aria-label={t('review.commit_message')}
               placeholder={t('review.commit_message')}
-              value={pending.input.message}
-              onChange={(e) =>
-                setPending({ ...pending, input: { ...pending.input, message: e.target.value } })
-              }
+              className="h-28 resize-none bg-transparent p-3 focus-visible:shadow-hairline-strong"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
               onKeyDown={(e) => {
                 if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
@@ -308,21 +388,115 @@ export function CommitControls({
                 }
               }}
             />
-            <DialogFooter>
-              <Button variant="secondary" onClick={() => setPending(null)}>
-                {t('review.cancel')}
-              </Button>
-              <Button
-                variant="accent"
-                onClick={submit}
-                disabled={busy || !pending.input.message.trim()}
+            <div className="flex min-h-12 items-center gap-3 px-2 text-ui-body text-ink-2">
+              {!!files.length && (
+                <label className="flex min-w-0 cursor-pointer items-center gap-2 py-2">
+                  <Checkbox
+                    checked={include}
+                    onChange={(e) => setInclude(e.currentTarget.checked)}
+                  />
+                  <span className="truncate" title={t('review.include_unstaged')}>
+                    {t('review.include_unstaged')}
+                  </span>
+                </label>
+              )}
+              {!!selected.size && (
+                <button
+                  type="button"
+                  aria-expanded={showFiles}
+                  onClick={() => setShowFiles(!showFiles)}
+                  className="ml-auto flex min-h-8 shrink-0 items-center gap-1 rounded-control px-1 hover:bg-hover hover:text-ink"
+                >
+                  <ChevronRightIcon
+                    className={cn('size-4 transition-transform', showFiles && 'rotate-90')}
+                  />
+                  {t('review.file_count', { count: selected.size })}
+                </button>
+              )}
+            </div>
+            {showFiles && !!selected.size && (
+              <ul
+                aria-label={t('review.submitting_files')}
+                className="mb-3 max-h-36 overflow-y-auto overscroll-contain px-2 text-ui-callout text-ink-2"
               >
-                {t(actions[pending.kind])}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+                {Array.from(selected, (path) => (
+                  <li key={path} title={path} className="flex min-h-7 items-center gap-2">
+                    <span className="truncate">{path}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+        {kind !== 'commit' && kind !== 'amend' && (
+          <div className="mb-3 flex min-w-0 items-center gap-2 text-ui-callout text-ink-2">
+            {send === 'publish' && remotes.length > 1 ? (
+              <Select value={remote} onValueChange={setRemote}>
+                <SelectTrigger aria-label={t('review.remote_warehouse')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {remotes.map((name) => (
+                    <SelectItem value={name} key={name}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <span className="truncate" title={`${remote}/${target}`}>
+                {t('review.push_to_2', { value0: remote, value1: target })}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="flex flex-col gap-1 border-t border-line pt-3">
+          {choices.map((choice) => {
+            const active = choice === kind;
+            const Icon =
+              choice === 'commit' || choice === 'amend'
+                ? CheckIcon
+                : choice === 'pushOnly'
+                  ? ArrowUpIcon
+                  : CloudArrowUpIcon;
+            return (
+              <div
+                key={choice}
+                className={cn(
+                  'flex min-h-10 items-center gap-2 rounded-control px-2',
+                  active ? 'bg-field' : 'hover:bg-hover',
+                )}
+              >
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  disabled={
+                    !files.length &&
+                    !staged.length &&
+                    (choice === 'commit' || choice === 'push' || choice === 'publish')
+                  }
+                  className="flex min-h-10 min-w-0 flex-1 items-center gap-2 px-1 text-left text-ui-body text-ink disabled:opacity-50"
+                  onClick={() => setKind(choice)}
+                >
+                  <Icon className="size-5 shrink-0" />
+                  {t(actions[choice])}
+                </button>
+                {active && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="rounded-control bg-surface"
+                    onClick={submit}
+                    disabled={!enabled}
+                  >
+                    {t('core.continue')}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

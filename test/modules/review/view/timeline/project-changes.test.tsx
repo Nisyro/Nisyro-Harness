@@ -15,9 +15,12 @@ import { layoutCommits } from '../../../../../src/modules/review/view/timeline/c
 const { api, nisyro } = vi.hoisted(() => {
   const api = {
     latestProjectTurn: vi.fn<typeof reviewClient.latestProjectTurn>(),
-    projectIndex: vi
-      .fn<typeof reviewClient.projectIndex>()
-      .mockResolvedValue({ version: 'a'.repeat(64), paths: [], blocked: false }),
+    projectIndex: vi.fn<typeof reviewClient.projectIndex>().mockResolvedValue({
+      version: 'a'.repeat(64),
+      paths: [],
+      blocked: false,
+      stat: { added: 0, deleted: 0 },
+    }),
     commitProject: vi.fn<typeof reviewClient.commitProject>(),
     updateIndex: vi.fn<typeof reviewClient.updateIndex>(),
     readProjectCommit: vi.fn<typeof reviewClient.readProjectCommit>(),
@@ -714,8 +717,12 @@ it('侧栏快捷键确认后只暂存并提交列出的文件', async () => {
   );
   expect(api.commitProject).not.toHaveBeenCalled();
   const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).not.toContain('new.py');
+  await act(async () =>
+    dialog.querySelector<HTMLButtonElement>('button[aria-expanded=false]')!.click(),
+  );
   expect(dialog.textContent).toContain('new.py');
-  await act(async () => dialog.querySelector<HTMLButtonElement>('button:last-child')!.click());
+  await act(async () => dialog.querySelector<HTMLButtonElement>('[data-slot=button]')!.click());
   expect(api.commitProject).toHaveBeenCalledExactlyOnceWith({
     projectId,
     branch: 'main',
@@ -724,6 +731,68 @@ it('侧栏快捷键确认后只暂存并提交列出的文件', async () => {
     message: 'feat: add file',
     paths: ['src/app.ts', 'new.py'],
     amend: false,
+  });
+});
+
+it('提交弹窗按勾选范围更新统计，默认保护暂存内容', async () => {
+  api.projectIndex.mockResolvedValueOnce({
+    version: 'a'.repeat(64),
+    paths: ['src/app.ts'],
+    blocked: false,
+    stat: { added: 2, deleted: 1 },
+  });
+  const summary = summaryFixture();
+  summary.files[0]!.stat = { added: 4, deleted: 2 };
+  summary.files[1]!.stat = { added: 5, deleted: 0 };
+  api.readUncommittedChanges.mockResolvedValue(summary);
+  await showReview();
+  await vi.waitFor(() => expect(byLabel('提交')?.disabled).toBe(false));
+  await act(async () => byLabel('提交').click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const include = dialog.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+  expect(include.checked).toBe(false);
+  expect(dialog.textContent).toContain('+2');
+  expect(dialog.querySelector('button[aria-expanded=false]')?.textContent).toContain('1 个文件');
+  await act(async () => include.click());
+  expect(dialog.textContent).toContain('+9');
+  await inputMessage(dialog.querySelector('textarea')!, 'mixed');
+  await act(async () => dialog.querySelector<HTMLButtonElement>('[data-slot=button]')!.click());
+  expect(api.commitProject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      paths: ['src/app.ts', 'new.py'],
+      includeUnstaged: true,
+      message: 'mixed',
+    }),
+  );
+});
+
+it('弹窗选择推送时保留草稿且不创建提交', async () => {
+  api.projectGraph.mockResolvedValueOnce({
+    commits: [],
+    hasMore: false,
+    head: 'd'.repeat(40),
+    branch: 'main',
+    defaultBranch: 'main',
+    remoteNames: ['origin'],
+    upstream: { remote: 'origin', branch: 'test', ahead: 1, behind: 0, gone: false },
+  });
+  await showReview();
+  await vi.waitFor(() => expect(byLabel('提交或推送')?.disabled).toBe(false));
+  await act(async () => byLabel('提交或推送').click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const action = (label: string) =>
+    Array.from(dialog.querySelectorAll('button')).find((e) => e.textContent === label)!;
+  await inputMessage(dialog.querySelector('textarea')!, 'draft');
+  await act(async () => action('推送').click());
+  expect(api.syncGitBranch).not.toHaveBeenCalled();
+  await act(async () => action('提交').click());
+  expect(dialog.querySelector('textarea')?.value).toBe('draft');
+  await act(async () => action('推送').click());
+  await act(async () => action('继续').click());
+  expect(api.commitProject).not.toHaveBeenCalled();
+  expect(api.syncGitBranch).toHaveBeenCalledExactlyOnceWith({
+    projectId,
+    action: { kind: 'push', remote: 'origin', branch: 'main', target: 'test' },
   });
 });
 
