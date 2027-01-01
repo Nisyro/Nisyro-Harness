@@ -144,7 +144,7 @@ async function run(window: BrowserWindow) {
   assert.ok(address && typeof address === 'object');
   const url = 'http://127.0.0.1:' + address.port + '/first';
   window.show();
-  await wait(() => js('!!document.querySelector("[data-browser-open]")'), 'shell');
+  await wait(() => js('!!document.querySelector("[data-new-tab]")'), 'shell');
   await wait(() => js('!!document.querySelector("[data-slot=prompt-input-toolbar]")'), 'chat');
   const scope = await js('document.querySelector("[data-tab^=\\"chat:\\"]").dataset.tab.slice(5)');
   const call = (name: string, input?: unknown) =>
@@ -698,15 +698,37 @@ async function run(window: BrowserWindow) {
     async () => (await call('preferences')).internal === false,
     'toggle default link handling',
   );
+  await js('document.querySelector("header button[aria-label=后退]").click()');
+  await wait(() => js('!!document.querySelector("[data-new-tab]")'), 'return to workbench');
+  await js(
+    `document.querySelector('[data-new-tab]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`,
+  );
+  await wait(() => js('!!document.querySelector("[data-browser-open]")'), 'browser menu item');
   await js('document.querySelector("[data-browser-open]").click()');
   await wait(
     async () =>
       (await state()).tabs.length === 1 &&
       (await js('!!document.querySelector("[data-tab^=browser]")')),
-    'new browser tab from settings',
+    'new browser tab from the tab bar',
   );
   const blank = (await state()).active;
-  await wait(() => js('!!document.querySelector("form input[placeholder]")'), 'address bar');
+  assert.equal(
+    await js(`(() => {
+      const list = document.querySelector('[data-tab^=browser]').closest('[role=tablist]');
+      return list.scrollHeight === list.clientHeight;
+    })()`),
+    true,
+    'the tab strip must not scroll vertically',
+  );
+  await wait(() => js('!!document.querySelector("[data-browser-toolbar] input")'), 'address bar');
+  assert.equal(await js('document.activeElement.matches("[data-browser-toolbar] input")'), false);
+  assert.deepEqual(
+    await js(`(() => {
+      const style = getComputedStyle(document.querySelector('[data-browser-toolbar]'));
+      return [style.backgroundColor, style.backdropFilter];
+    })()`),
+    ['rgba(0, 0, 0, 0)', 'none'],
+  );
   await capture('browser-start');
   await js(`(() => {
     const input = document.querySelector('form input[placeholder]');

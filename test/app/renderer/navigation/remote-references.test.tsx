@@ -14,7 +14,7 @@ const remoteReferences = vi.hoisted(() => {
   } as never;
   return remoteReferences;
 });
-import { useRemoteReferences } from '../../../../src/app/renderer/navigation/remote-references';
+import { useRemoteReferenceFiles } from '../../../../src/app/renderer/navigation/remote-references';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -28,7 +28,7 @@ const renderProbe = (projectId: string | null) =>
   );
 
 function Probe({ projectId }: { projectId: string | null }) {
-  const entries = useRemoteReferences(projectId);
+  const entries = useRemoteReferenceFiles(projectId).data ?? [];
   return <span>{entries.map((entry) => entry.title).join(',')}</span>;
 }
 

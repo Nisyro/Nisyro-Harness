@@ -1,6 +1,10 @@
 import { t as i18nT } from '../../core/protocol/i18n';
 import { defineModule } from '../../app/module';
-import { readUncommittedChanges, readUncommittedFileChange } from '../../core/agent/files/changes';
+import {
+  readTurnChanges,
+  readUncommittedChanges,
+  readUncommittedFileChange,
+} from '../../core/agent/files/changes';
 import {
   chatTurnReverted,
   compareChatFileVersions,
@@ -14,6 +18,9 @@ import {
 import {
   applyCommitAction,
   comparisonBase,
+  commitProject,
+  gitIndex,
+  updateGitIndex,
   gitGraph,
   syncGitBranch,
 } from '../../core/agent/files/project-git';
@@ -108,6 +115,26 @@ export const reviewModule = defineModule({
       readChatFileVersionChange(sessionId, fromEventId, toEventId, path),
     projectGraph: ({ projectId, limit, allBranches }) =>
       gitGraph(localProjectDirectory(projectId), limit, allBranches),
+    latestProjectTurn: async (projectId) => {
+      localProjectDirectory(projectId);
+      const record = hostPorts()
+        .database()
+        .prepare(
+          `SELECT session_id, turn_id FROM agent_turns JOIN sessions ON sessions.id=agent_turns.session_id
+         WHERE sessions.project_id=? AND sessions.parent_id IS NULL AND sessions.archived=0
+         AND agent_turns.state IN ('completed','failed','stopped')
+         ORDER BY agent_turns.updated_at DESC LIMIT 1`,
+        )
+        .get(projectId) as { session_id: string; turn_id: string } | undefined;
+      if (!record) return null;
+      const turn = await readTurnChanges(record.session_id, record.turn_id, true);
+      return turn ? { sessionId: record.session_id, turn } : null;
+    },
+    projectIndex: (projectId) => gitIndex(localProjectDirectory(projectId)),
+    updateIndex: ({ projectId, version, paths, stage }) =>
+      updateGitIndex(localProjectDirectory(projectId), version, paths, stage),
+    commitProject: ({ projectId, ...input }) =>
+      commitProject(localProjectDirectory(projectId), input),
     syncGitBranch: ({ projectId, action }) =>
       syncGitBranch(localProjectDirectory(projectId), action),
     projectTimeline: ({ projectId, path, limit }) => projectFileTimeline(projectId, path, limit),

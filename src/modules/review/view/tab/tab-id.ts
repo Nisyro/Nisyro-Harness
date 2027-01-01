@@ -60,6 +60,7 @@ type DiffReviewTarget =
   | { kind: 'uncommitted'; projectId: string; path: string };
 
 export type ReviewTabTarget =
+  | { kind: 'changes'; projectId: string }
   | SnapshotReviewTarget
   | DiffReviewTarget
   | { kind: 'commit'; projectId: string; hash: string; base?: string };
@@ -107,6 +108,10 @@ const decoders: readonly {
   pattern: RegExp;
   decode(match: RegExpExecArray): ReviewTabTarget;
 }[] = [
+  {
+    pattern: /^([0-9a-f-]{36}):changes$/,
+    decode: ([, projectId]) => ({ kind: 'changes', projectId: projectId! }),
+  },
   {
     pattern: COMMIT_PAYLOAD,
     decode: ([, projectId, base, hash]) => ({
@@ -203,6 +208,8 @@ const decoders: readonly {
 
 export function reviewTabId(target: ReviewTabTarget): TabId {
   switch (target.kind) {
+    case 'changes':
+      return `review:${target.projectId}:changes`;
     case 'turn':
       return `review:${target.sessionId}:${target.turnId}:${target.path}`;
     case 'version':
@@ -253,6 +260,7 @@ export function reviewedProjectPath(tabId: TabId | null, projectId: string | nul
 export function reviewTabTitle(tabId: TabId): string {
   const target = parseReviewTabId(tabId);
   if (!target) return i18nT('review.change_review');
+  if (target.kind === 'changes') return i18nT('review.project_changes');
   if (target.kind === 'commit')
     return target.base
       ? `${target.base.slice(0, 8)} → ${target.hash.slice(0, 8)}`

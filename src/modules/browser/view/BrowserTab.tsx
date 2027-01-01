@@ -233,7 +233,7 @@ function Page({
       }
     >
       <div
-        data-browser-toolbar=""
+        data-browser-toolbar={empty ? 'empty' : 'page'}
         className="flex min-w-0 shrink-0 items-center gap-0.5 p-1 in-data-wallpaper:[&_button:not([aria-pressed=true])]:text-ink"
       >
         <IconButton
@@ -273,7 +273,6 @@ function Page({
         >
           <Input
             ref={address}
-            autoFocus={empty}
             variant="ghost"
             aria-label={t('browser.address')}
             placeholder={t('browser.address')}

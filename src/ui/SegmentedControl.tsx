@@ -1,9 +1,10 @@
 'use client';
 
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode, SVGProps } from 'react';
 import { DropdownMenu, DropdownMenuTrigger } from './DropdownMenu';
-import type { OutlineIcon } from './outline-icon';
+
+type SegmentIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 export function SegmentedControl<T extends string>({
   options,
@@ -18,7 +19,7 @@ export function SegmentedControl<T extends string>({
 }: {
   options: readonly T[];
   labels?: Readonly<Record<T, string>>;
-  icons?: Readonly<Partial<Record<T, OutlineIcon>>>;
+  icons?: Readonly<Partial<Record<T, SegmentIcon>>>;
   menus?: Readonly<Partial<Record<T, ReactNode>>>;
   value: T | null;
   onChange: (v: T) => void;
@@ -47,7 +48,7 @@ export function SegmentedControl<T extends string>({
       }}
     >
       {options.map((opt) => {
-        const Icon: OutlineIcon | undefined = icons?.[opt];
+        const Icon: SegmentIcon | undefined = icons?.[opt];
         const text = labels?.[opt] ?? opt;
         const menu = menus?.[opt];
         const button = (

@@ -89,7 +89,7 @@ export const registry: Record<TabKind, TabDescriptor> = {
     tabIcon: BrowserIcon,
     title: browserTitle,
   },
-  terminal: { component: TerminalTab, icon: SquareTerminal, title: () => 'Terminal' },
+  terminal: { component: TerminalTab, icon: SquareTerminal, title: () => t('shell.tab_terminal') },
 };
 
 export function kindOf(tabId: TabId): TabKind {

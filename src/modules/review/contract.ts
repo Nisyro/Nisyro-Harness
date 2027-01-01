@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { FileChangeDetail } from '../../core/protocol/agent';
+import type { FileChangeDetail, TurnChanges } from '../../core/protocol/agent';
 import type { UncommittedChanges } from '../../core/protocol/changes';
 import { defineContract } from '../../core/protocol/contract';
 
@@ -108,6 +108,9 @@ const procedures = {
       head: gitHash.nullable(),
       branch: z.string().nullable(),
       defaultBranch: z.string(),
+      branchRefs: z
+        .array(z.object({ hash: gitHash, name: z.string(), ref: z.string() }))
+        .optional(),
       remoteNames: z.array(z.string()),
       upstream: z
         .object({
@@ -128,6 +131,46 @@ const procedures = {
       ),
       hasMore: z.boolean(),
     }),
+  },
+  latestProjectTurn: {
+    input: projectId,
+    output: z.object({ sessionId, turn: z.custom<TurnChanges>() }).nullable(),
+  },
+  projectIndex: {
+    input: projectId,
+    output: z.object({
+      paths: z.array(filePath),
+      blocked: z.boolean(),
+      version: z.string(),
+      stat: z.object({ added: z.number(), deleted: z.number() }),
+    }),
+  },
+  updateIndex: {
+    input: z.object({
+      projectId,
+      version: z.string().length(64),
+      paths: z.array(filePath).min(1).max(10000),
+      stage: z.boolean(),
+    }),
+    output: z.void(),
+  },
+  commitProject: {
+    input: z.object({
+      projectId,
+      branch: z.string().nullable(),
+      head: gitHash.nullable(),
+      version: z.string().length(64),
+      paths: z.array(filePath).max(10000),
+      message: z
+        .string()
+        .trim()
+        .min(1)
+        .max(65536)
+        .regex(/^[^\0]+$/),
+      amend: z.boolean(),
+      includeUnstaged: z.boolean().optional(),
+    }),
+    output: z.void(),
   },
   syncGitBranch: {
     input: z.object({
@@ -190,7 +233,9 @@ const procedures = {
     input: projectCommit.extend({ base: gitHash.optional() }),
     output: z.object({
       commit: gitCommit,
-      files: z.array(gitFile),
+      files: z.array(
+        gitFile.extend({ stat: z.object({ added: z.number(), deleted: z.number() }).nullable() }),
+      ),
       stats: z.object({
         files: z.number().int(),
         insertions: z.number().int(),

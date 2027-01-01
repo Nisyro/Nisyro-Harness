@@ -1,7 +1,7 @@
 import { Fragment, useSyncExternalStore, type CSSProperties } from 'react';
 import { EllipsisHorizontalIcon } from '@heroicons/react/24/outline';
 import { parseDiffFromFile } from '@pierre/diffs';
-import { File, FileDiff } from '@pierre/diffs/react';
+import { File, FileDiff, MultiFileDiff } from '@pierre/diffs/react';
 import { t as i18nT } from '../../../../core/protocol/i18n';
 import { ToolCard } from '../../../../ui/agent/ToolCard';
 import { FileIcon } from '../../../../ui/FileIcon';
@@ -23,8 +23,15 @@ const tokenStyle = {
   '--diffs-dark-bg': 'transparent',
 } as CSSProperties;
 
+const reviewSurfaceCSS =
+  ':host, pre, code { --diffs-bg: transparent; --diffs-light-bg: transparent; --diffs-dark-bg: transparent; background-color: transparent; } [data-separator=line-info], [data-separator=line-info-basic] { background-color: var(--field); }';
+
+const splitSurfaceCSS =
+  reviewSurfaceCSS +
+  ' [data-diff] { --diffs-gap-style: none; } [data-expand-button], [data-separator-content] { background-color: transparent; } [data-content-buffer] { background-image: none; }';
+
 const transparentSurfaceCSS =
-  ':host, pre, code { --diffs-bg: transparent; --diffs-light-bg: transparent; --diffs-dark-bg: transparent; background-color: transparent; } [data-separator] [data-expand-button] { display: none; } [data-separator=line-info-basic] { background-color: var(--field); }';
+  reviewSurfaceCSS + ' [data-separator] [data-expand-button] { display: none; }';
 
 const baseOptions = {
   diffStyle: 'unified',
@@ -51,6 +58,42 @@ function useAppThemeType() {
 }
 
 const withFinalNewline = (text: string) => (text && !text.endsWith('\n') ? `${text}\n` : text);
+
+export function ReviewDiff({
+  path,
+  before,
+  after,
+  split,
+}: {
+  path: string;
+  before: string;
+  after: string;
+  split: boolean;
+}) {
+  const themeType = useAppThemeType();
+  return (
+    <MultiFileDiff
+      oldFile={{ name: path, contents: before }}
+      newFile={{ name: path, contents: after }}
+      options={{
+        ...baseOptions,
+        themeType,
+        overflow: 'wrap',
+        diffStyle: split ? 'split' : 'unified',
+        hunkSeparators: split ? 'line-info-basic' : 'line-info',
+        unsafeCSS: split ? splitSurfaceCSS : reviewSurfaceCSS,
+        onPostRender: (node, _instance, phase) => {
+          if (phase === 'unmount') return;
+          for (const label of node.shadowRoot?.querySelectorAll('[data-unmodified-lines]') ?? []) {
+            const match = /^(\d+)/.exec(label.textContent);
+            if (match) label.textContent = i18nT('review.unchanged', { count: Number(match[1]) });
+          }
+        },
+      }}
+      style={tokenStyle}
+    />
+  );
+}
 
 export function CodeFileCard({
   path,

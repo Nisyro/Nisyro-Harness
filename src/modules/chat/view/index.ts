@@ -38,3 +38,4 @@ export {
   useSessionTitle,
 } from './session/sessions';
 export { ChatTab } from './tab/ChatTab';
+export { useSubagents } from './tab/use-subagents';

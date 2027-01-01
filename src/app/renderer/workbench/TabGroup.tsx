@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { GroupNode, TabId } from '../../../core/protocol/workbench';
 import { ErrorBoundary } from '../shell/ErrorBoundary';
 import { cn } from '../../../ui/cn';
-import { ExplorerRevealButton } from './ExplorerState';
 import { walkGroups } from './layout-schema';
 import { useWorkbenchLayout } from './layout-store';
 import { kindOf, registry, titleOf } from './registry';
@@ -147,9 +146,6 @@ export function TabGroup({ group }: { group: GroupNode }) {
     >
       <TabBar group={group} unfocused={unfocused} showReveal={revealAnchor} />
 
-      {revealAnchor && !group.tabs.length && (
-        <ExplorerRevealButton className="absolute left-2 top-2 z-10" />
-      )}
       <div
         ref={contentRef}
         data-prompt-menu-boundary=""

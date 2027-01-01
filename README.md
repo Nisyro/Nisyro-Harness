@@ -76,9 +76,11 @@ In the sample project, the `dev` script calls Vite, but the README skips install
 
 ### Project workspace and Git review
 
-Open code, Markdown, or images from Files. Split the view to compare two files or keep the conversation beside the editor. In the Files header, select Open project terminal to run builds and tests, or Open project to choose an external editor or file manager.
+Open code, Markdown, or images from Files. Split the view to compare two files or keep the conversation beside the editor. Select **+** at the end of the tab bar to open a terminal, browser, file, Changes, or a subagent chat. Choose a file by name or path, or select an existing subagent.
 
 Click a file in the agent’s change summary to see what changed during that turn. In a Git project, Changes shows the working tree, including uncommitted edits you or another tool made outside the chat.
+
+Use the branch icon in the project sidebar to stage files, enter a commit message and press Ctrl+Enter. If nothing is staged, review the file list before committing. The commit menu also lets you amend, push or publish a branch. Open **+ → Changes** to compare local edits, the last chat turn, a commit or a branch. Expand files inline or side by side. Click the arrow on a file to open its own diff tab.
 
 ![README diff in the Git working tree. The added line on the right runs pnpm install --frozen-lockfile before pnpm dev](docs/screenshots/en-US/review.png)
 
@@ -90,7 +92,7 @@ In this example, only the local development section changed. For a second opinio
 
 ### Browser tabs
 
-Open a web link or choose the globe in the title bar. Pages share the workbench tab strip with chats and files. Drag a tab to the edge to compare pages, or use **Split right**. Open HTML files to run a local preview or edit the source. The preview can use relative scripts, styles, fonts and images under its folder. It cannot fetch remote content.
+Open a web link or choose **+ → Browser** in the tab bar. Pages share the workbench tab strip with chats and files. Drag a tab to the edge to compare pages, or use **Split right**. Open HTML files to run a local preview or edit the source. The preview can use relative scripts, styles, fonts and images under its folder. It cannot fetch remote content.
 
 Ask the agent to inspect a page, follow links, fill a form or check a screenshot. Tasks have separate tabs and model controls. All tasks share site data, cookies, cache, bookmarks and recent pages. Page content and screenshots returned by tools can reach the model provider. Use **Pause model access** before signing in or entering sensitive information. Under **Settings → Preference → Browser**, change link handling, search, zoom, scripts, downloads and model access. Closing a task keeps browsing data. Under **History**, search, reopen or remove pages and choose how long to keep them. The default is 90 days. Persistent cookies follow site expiry rules. Clear history by time range, cookies or cached files in Browser settings without affecting bookmarks or external browsers.
 

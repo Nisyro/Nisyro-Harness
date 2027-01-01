@@ -1,13 +1,15 @@
 import { t as i18nT } from '../../../../core/protocol/i18n';
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowPathIcon, DocumentIcon } from '@heroicons/react/24/outline';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowPathIcon, DocumentIcon, MinusIcon, PlusIcon } from '@heroicons/react/24/outline';
 import type { TabId } from '../../../../core/protocol/workbench';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { cn } from '../../../../ui/cn';
 import { BranchIcon } from '../../../../ui/BranchIcon';
 import { IconButton } from '../../../../ui/IconButton';
-import { SearchInput } from '../../../../ui/SearchInput';
+import { DropdownMenuItem } from '../../../../ui/DropdownMenu';
+import { CommitControls } from './CommitControls';
+import { GraphSyncActions } from './GraphSyncActions';
+import { useSourceControl } from './use-source-control';
 import { storageJoin, workspaceClient } from '../../../workspace/view';
 import { fileIconUrl } from '../../../../ui/file-icon-url';
 import { projectChangesQuery } from '../queries';
@@ -62,21 +64,15 @@ export function ProjectChanges({
   onOpen: (tabId: TabId) => void;
   onOpenFile: (path: string) => void;
 }) {
-  const [filter, setFilter] = useState('');
-  const queryClient = useQueryClient();
-  const { changes, summary, branch, branchName } = useProjectChanges(projectId);
-  const refreshGraph = () => {
-    void branch.refetch();
-    void queryClient.invalidateQueries({ queryKey: ['review', 'projectGraph', projectId] });
-  };
-  const refreshChanges = () => {
-    void changes.refetch();
-    if (summary?.available) refreshGraph();
-    void queryClient.invalidateQueries({ queryKey: ['review', 'uncommitted-file', projectId] });
-    void queryClient.invalidateQueries({ queryKey: ['review', 'projectTimeline', projectId] });
-  };
-  const query = filter.trim().toLowerCase();
-  const files = summary?.files.filter((file) => file.path.toLowerCase().includes(query)) ?? [];
+  const { changes, summary, branchName } = useProjectChanges(projectId);
+  const control = useSourceControl(projectId, !!summary?.available);
+  const { index, graph, update, refresh: refreshChanges } = control;
+  const files = summary?.files ?? [];
+  const paths = files.map((file) => file.path);
+  const visible = new Set(paths);
+  const staged = new Set(index?.paths);
+  const extra = index?.paths.filter((path) => !visible.has(path)) ?? [];
+  const stage = (paths: string[], stage: boolean) => update.mutate({ paths, stage });
   let message: string | null = null;
   if (changes.error) message = errorMessage(changes.error);
   else if (!summary) message = i18nT('review.reading_changes');
@@ -85,21 +81,11 @@ export function ProjectChanges({
       summary.reason === 'git-unavailable'
         ? i18nT('review.git_command_not_found')
         : i18nT('review.this_directory_is_not');
-  else if (summary.files.length === 0)
-    message = summary.warnings.length
-      ? i18nT('review.unable_to_confirm_if')
-      : i18nT('review.no_uncommitted_changes');
-  else if (files.length === 0) message = i18nT('review.no_matching_changes');
+  else if (!files.length && !extra.length && summary.warnings.length)
+    message = i18nT('review.unable_to_confirm_if');
 
   return (
     <>
-      <SearchInput
-        aria-label={i18nT('review.filter_changes')}
-        className="mx-2 mb-1"
-        onChange={(event) => setFilter(event.target.value)}
-        placeholder={i18nT('review.filter_changes_2')}
-        value={filter}
-      />
       <div className="flex shrink-0 items-center gap-1.5 py-1 pr-2 pl-3 text-ink-2">
         <h2 className="shrink-0 text-ui-callout text-ink">{i18nT('review.changes')}</h2>
         {summary?.available && branchName && (
@@ -111,9 +97,7 @@ export function ProjectChanges({
             <span className="truncate">{branchName}</span>
           </span>
         )}
-        <span className="ml-auto text-ui-subhead tabular-nums">
-          {summary?.available && summary.files.length > 0 && summary.files.length}
-        </span>
+        <div className="flex-1" />
         <IconButton
           aria-label={i18nT('review.refresh_changes')}
           disabled={changes.isFetching}
@@ -123,7 +107,31 @@ export function ProjectChanges({
         >
           <ArrowPathIcon />
         </IconButton>
+        {graph && (
+          <GraphSyncActions
+            projectId={projectId}
+            graph={graph}
+            onRefresh={refreshChanges}
+            menu={
+              <>
+                <DropdownMenuItem
+                  disabled={!index || !paths.length || update.isPending}
+                  onSelect={() => stage(paths, true)}
+                >
+                  {i18nT('review.stage_all')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!index?.paths.length || update.isPending}
+                  onSelect={() => index && stage(index.paths, false)}
+                >
+                  {i18nT('review.unstage_all')}
+                </DropdownMenuItem>
+              </>
+            }
+          />
+        )}
       </div>
+      {summary?.available && <CommitControls control={control} files={files} />}
       <div
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
         data-slot="project-changes-content"
@@ -139,11 +147,28 @@ export function ProjectChanges({
           </details>
         )}
         {message && (
-          <p className="px-3 py-1 text-ui-subhead text-ink-2" role="status">
+          <p className="px-3 py-1 text-ui-body text-ink-2" role="status">
             {message}
           </p>
         )}
         <ul aria-label={i18nT('review.change_file_list')} className="px-1 pb-1">
+          {extra.map((path) => (
+            <li key={path} className="flex h-7 items-center gap-2 px-2 text-ui-body">
+              <span className="min-w-0 flex-1 truncate" title={path}>
+                {path}
+              </span>
+              <span className="text-ui-subhead text-success">{i18nT('review.staged')}</span>
+              <IconButton
+                size="xs"
+                aria-label={i18nT('review.unstage')}
+                title={i18nT('review.unstage')}
+                disabled={update.isPending}
+                onClick={() => stage([path], false)}
+              >
+                <MinusIcon />
+              </IconButton>
+            </li>
+          ))}
           {summary &&
             files.map((file) => {
               const tabId = reviewTabId({ kind: 'uncommitted', projectId, path: file.path });
@@ -154,11 +179,11 @@ export function ProjectChanges({
               const directory = dirnameOf(file.path);
               const icon = fileIconUrl(name);
               return (
-                <li key={tabId}>
+                <li key={tabId} className="group flex items-center rounded-chip hover:bg-hover">
                   <button
                     aria-current={active || undefined}
                     className={cn(
-                      'flex h-7 w-full min-w-0 cursor-default items-center gap-1.5 rounded-chip pr-2 pl-2 text-left text-ui-body outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent',
+                      'flex h-7 min-w-0 flex-1 cursor-default items-center gap-1.5 rounded-chip pr-2 pl-2 text-left text-ui-body outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent',
                       active ? 'bg-selected text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink',
                     )}
                     onClick={() => (newFile === null ? onOpen(tabId) : onOpenFile(newFile))}
@@ -180,6 +205,22 @@ export function ProjectChanges({
                       <ChangeStatus status={file.status} />
                     </span>
                   </button>
+                  {index && (
+                    <IconButton
+                      size="xs"
+                      className={
+                        staged.has(file.path)
+                          ? 'text-success'
+                          : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                      }
+                      aria-label={i18nT(staged.has(file.path) ? 'review.unstage' : 'review.stage')}
+                      title={i18nT(staged.has(file.path) ? 'review.unstage' : 'review.stage')}
+                      disabled={update.isPending}
+                      onClick={() => stage([file.path], !staged.has(file.path))}
+                    >
+                      {staged.has(file.path) ? <MinusIcon /> : <PlusIcon />}
+                    </IconButton>
+                  )}
                 </li>
               );
             })}

@@ -14,6 +14,17 @@ import { layoutCommits } from '../../../../../src/modules/review/view/timeline/c
 
 const { api, nisyro } = vi.hoisted(() => {
   const api = {
+    latestProjectTurn: vi.fn<typeof reviewClient.latestProjectTurn>(),
+    projectIndex: vi.fn<typeof reviewClient.projectIndex>().mockResolvedValue({
+      version: 'a'.repeat(64),
+      paths: [],
+      blocked: false,
+      stat: { added: 0, deleted: 0 },
+    }),
+    commitProject: vi.fn<typeof reviewClient.commitProject>(),
+    updateIndex: vi.fn<typeof reviewClient.updateIndex>(),
+    readProjectCommit: vi.fn<typeof reviewClient.readProjectCommit>(),
+    readProjectCommitFile: vi.fn<typeof reviewClient.readProjectCommitFile>(),
     projectGraph: vi.fn<typeof reviewClient.projectGraph>(),
     projectCommitUrl: vi.fn<typeof reviewClient.projectCommitUrl>().mockResolvedValue(null),
     applyCommitAction: vi.fn<typeof reviewClient.applyCommitAction>(),
@@ -39,6 +50,7 @@ const { api, nisyro } = vi.hoisted(() => {
 });
 import { useDocumentDrafts } from '../../../../../src/modules/document/view';
 import { ProjectChanges } from '../../../../../src/modules/review/view/timeline/ProjectChanges';
+import { ReviewHostProvider } from '../../../../../src/modules/review/view/ReviewHost';
 import { ReviewTab } from '../../../../../src/modules/review/view/tab/ReviewTab';
 import { reviewTabId } from '../../../../../src/modules/review/view/tab/tab-id';
 
@@ -399,6 +411,7 @@ it('工作区干净时仍显示当前分支并可从图表打开提交详情', a
   await render();
   const commit = () => host.querySelector<HTMLButtonElement>('li button');
   await vi.waitFor(() => expect(commit()).not.toBeNull());
+  expect(host.textContent).not.toContain('没有未提交的改动');
   expect(host.querySelector('[title="feature/graph"]')).not.toBeNull();
   const badges = Array.from(
     commit()!.querySelectorAll('[role="img"]'),
@@ -601,7 +614,7 @@ it('默认展示全部分支，筛选当前分支不切换工作区', async () =
       expect.objectContaining({ projectId, allBranches: true }),
     ),
   );
-  const trigger = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="筛选分支，全部分支"]')!;
   await act(async () =>
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
   );
@@ -663,4 +676,260 @@ it('点击文件才打开对应的 diff 标签，刷新列表不会打开其他�
     projectId,
     path: 'src/app.ts',
   });
+});
+
+const byLabel = (label: string) =>
+  host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+async function showReview(hash?: string) {
+  const tabId = reviewTabId(
+    hash ? { kind: 'commit', projectId, hash } : { kind: 'changes', projectId },
+  );
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <ReviewHostProvider host={{ open: onOpen }}>
+          <ReviewTab groupId="primary" tabId={tabId} />
+        </ReviewHostProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await settle();
+}
+async function inputMessage(element: HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      element,
+      value,
+    );
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('侧栏快捷键确认后只暂存并提交列出的文件', async () => {
+  await render();
+  const field = host.querySelector('textarea')!;
+  expect(host.querySelector('[aria-label="筛选改动"]')).toBeNull();
+  await inputMessage(field, 'feat: add file');
+  await act(async () =>
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, ctrlKey: true, key: 'Enter' }),
+    ),
+  );
+  expect(api.commitProject).not.toHaveBeenCalled();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).not.toContain('new.py');
+  await act(async () =>
+    dialog.querySelector<HTMLButtonElement>('button[aria-expanded=false]')!.click(),
+  );
+  expect(dialog.textContent).toContain('new.py');
+  await act(async () =>
+    dialog
+      .querySelector<HTMLButtonElement>('[data-slot=dialog-footer] > button:last-child')!
+      .click(),
+  );
+  expect(api.commitProject).toHaveBeenCalledExactlyOnceWith({
+    projectId,
+    branch: 'main',
+    head: null,
+    version: 'a'.repeat(64),
+    message: 'feat: add file',
+    paths: ['src/app.ts', 'new.py'],
+    amend: false,
+  });
+});
+
+it('提交弹窗按勾选范围更新统计，默认保护暂存内容', async () => {
+  api.projectIndex.mockResolvedValueOnce({
+    version: 'a'.repeat(64),
+    paths: ['src/app.ts'],
+    blocked: false,
+    stat: { added: 2, deleted: 1 },
+  });
+  const summary = summaryFixture();
+  summary.files[0]!.stat = { added: 4, deleted: 2 };
+  summary.files[1]!.stat = { added: 5, deleted: 0 };
+  api.readUncommittedChanges.mockResolvedValue(summary);
+  await showReview();
+  await vi.waitFor(() => expect(byLabel('提交')?.disabled).toBe(false));
+  await act(async () => byLabel('提交').click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const include = dialog.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+  expect(include.checked).toBe(false);
+  expect(dialog.textContent).toContain('+2');
+  expect(dialog.querySelector('button[aria-expanded=false]')?.textContent).toContain('1 个文件');
+  await act(async () => include.click());
+  expect(dialog.textContent).toContain('+9');
+  await inputMessage(dialog.querySelector('textarea')!, 'mixed');
+  await act(async () =>
+    dialog
+      .querySelector<HTMLButtonElement>('[data-slot=dialog-footer] > button:last-child')!
+      .click(),
+  );
+  expect(api.commitProject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      paths: ['src/app.ts', 'new.py'],
+      includeUnstaged: true,
+      message: 'mixed',
+    }),
+  );
+});
+
+it('弹窗选择推送时保留草稿且不创建提交', async () => {
+  api.projectGraph.mockResolvedValueOnce({
+    commits: [],
+    hasMore: false,
+    head: 'd'.repeat(40),
+    branch: 'main',
+    defaultBranch: 'main',
+    remoteNames: ['origin'],
+    upstream: { remote: 'origin', branch: 'test', ahead: 1, behind: 0, gone: false },
+  });
+  await showReview();
+  await vi.waitFor(() => expect(byLabel('提交或推送')?.disabled).toBe(false));
+  await act(async () => byLabel('提交或推送').click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const action = (label: string) =>
+    Array.from(
+      dialog.querySelectorAll<HTMLButtonElement>('[data-slot=segmented-control] button'),
+    ).find((e) => e.textContent === label)!;
+  const message = dialog.querySelector('textarea')!;
+  expect(message.disabled).toBe(false);
+  await inputMessage(message, 'draft');
+  await act(async () => action('提交并推送').click());
+  expect(dialog.querySelector('textarea')).toBe(message);
+  expect(message.disabled).toBe(false);
+  await act(async () => action('推送').click());
+  expect(dialog.querySelector('textarea')).toBe(message);
+  expect(message.disabled).toBe(true);
+  expect(message.value).toBe('draft');
+  expect(api.syncGitBranch).not.toHaveBeenCalled();
+  await act(async () => action('提交').click());
+  expect(dialog.querySelector('textarea')).toBe(message);
+  expect(message.disabled).toBe(false);
+  expect(message.value).toBe('draft');
+  await act(async () => action('推送').click());
+  const confirm = dialog.querySelector<HTMLButtonElement>(
+    '[data-slot=dialog-footer] > button:last-child',
+  )!;
+  expect(confirm.textContent).toBe('推送');
+  await act(async () => confirm.click());
+  expect(api.commitProject).not.toHaveBeenCalled();
+  expect(api.syncGitBranch).toHaveBeenCalledExactlyOnceWith({
+    projectId,
+    action: { kind: 'push', remote: 'origin', branch: 'main', target: 'test' },
+  });
+});
+
+it('变更页按需加载，切换布局和折叠不会打开标签，跳转保留路径', async () => {
+  api.readUncommittedFileChange.mockImplementation(async ({ path }) => ({
+    ...detailOf(path),
+    textDiff: false,
+    note: 'binary',
+  }));
+  await showReview();
+  expect(host.textContent).not.toContain('2 个文件');
+  expect(api.readUncommittedFileChange).not.toHaveBeenCalled();
+  await act(async () => host.querySelector<HTMLButtonElement>('button[title="new.py"]')!.click());
+  await vi.waitFor(() => expect(host.textContent).toContain('binary'));
+  expect(api.readUncommittedFileChange).toHaveBeenCalledExactlyOnceWith({
+    projectId,
+    path: 'new.py',
+  });
+  await act(async () => byLabel('切换为左右两栏差异').click());
+  expect(byLabel('展开文件')).toBeNull();
+  expect(byLabel('折叠文件').title).toBe('折叠文件');
+  await act(async () => byLabel('折叠文件').click());
+  expect(host.querySelector('[data-diff-layout]')).toBeNull();
+  await act(async () => byLabel('展开文件').click());
+  expect(host.querySelectorAll('[data-diff-layout="split"]')).toHaveLength(2);
+  await act(async () => byLabel('折叠文件').click());
+  expect(host.querySelector('[data-diff-layout]')).toBeNull();
+  expect(onOpen).not.toHaveBeenCalled();
+  await act(async () => byLabel('打开差异标签页 new.py').click());
+  expect(onOpen).toHaveBeenCalledWith(
+    reviewTabId({ kind: 'uncommitted', projectId, path: 'new.py' }),
+  );
+});
+
+it('干净的变更页留空，选择上轮后跳转到该轮的差异', async () => {
+  api.readUncommittedChanges.mockResolvedValue(summaryFixture({ files: [] }));
+  api.latestProjectTurn.mockResolvedValue({
+    sessionId: projectId,
+    turn: {
+      turnId: projectId,
+      cwd: 'work',
+      startedAt: '',
+      finishedAt: '',
+      runStatus: 'completed',
+      state: 'complete',
+      warnings: [],
+      files: [detailOf('turn.ts')],
+    },
+  });
+  await showReview();
+  expect(host.textContent).not.toContain('没有未提交的改动');
+  const trigger = host.querySelector('button[title="选择变更来源"]')!;
+  await act(async () =>
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
+  );
+  await act(async () =>
+    Array.from(document.querySelectorAll<HTMLElement>('[role=menuitem]'))
+      .find((item) => item.textContent === '上轮对话')!
+      .click(),
+  );
+  await vi.waitFor(() => expect(byLabel('打开差异标签页 turn.ts')).not.toBeNull());
+  await act(async () => byLabel('打开差异标签页 turn.ts').click());
+  expect(onOpen).toHaveBeenCalledWith(
+    reviewTabId({ kind: 'turn', sessionId: projectId, turnId: projectId, path: 'turn.ts' }),
+  );
+});
+
+it('提交详情可折叠消息和展开文件，文件名直接跳到重命名前后的差异', async () => {
+  const hash = 'd'.repeat(40);
+  api.readProjectCommit.mockResolvedValue({
+    commit: {
+      hash,
+      parents: [],
+      author: 'Tester',
+      email: 'tester@example.com',
+      at: '2026-12-01T00:00:00Z',
+      message: 'Title\n\nLong body',
+    },
+    files: [
+      { path: 'after.ts', oldPath: 'before.ts', status: 'renamed', stat: { added: 5, deleted: 3 } },
+      { path: 'other.ts', status: 'modified', stat: { added: 1, deleted: 0 } },
+    ],
+    stats: { files: 2, insertions: 6, deletions: 3 },
+  });
+  api.readProjectCommitFile.mockResolvedValue({
+    ...detailOf('after.ts'),
+    textDiff: false,
+    note: 'binary',
+  });
+  await showReview(hash);
+  expect(host.textContent).toContain('2 个文件');
+  expect(host.querySelector('[title="选择变更来源"]')).toBeNull();
+  expect(byLabel('提交')).toBeNull();
+  expect(byLabel('刷新改动')).toBeNull();
+  expect(host.textContent).toContain('Long body');
+  await act(async () => byLabel('折叠提交消息').click());
+  expect(host.textContent).not.toContain('Long body');
+  expect(host.textContent).toContain('Title');
+  await act(async () => byLabel('展开文件 before.ts → after.ts').click());
+  await vi.waitFor(() => expect(host.textContent).toContain('binary'));
+  await act(async () => byLabel('展开提交消息').click());
+  expect(host.textContent).toContain('Long body');
+  expect(host.textContent).toContain('binary');
+  expect(byLabel('展开文件')).toBeNull();
+  expect(byLabel('折叠文件').title).toBe('折叠文件');
+  await act(async () => byLabel('折叠文件').click());
+  expect(host.querySelector('[data-diff-layout]')).toBeNull();
+  expect(byLabel('展开文件').title).toBe('展开文件');
+  expect(onOpen).not.toHaveBeenCalled();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[title="before.ts → after.ts"]')!.click(),
+  );
+  expect(onOpen).toHaveBeenCalledWith(
+    reviewTabId({ kind: 'commit-file', projectId, hash, path: 'after.ts', oldPath: 'before.ts' }),
+  );
 });

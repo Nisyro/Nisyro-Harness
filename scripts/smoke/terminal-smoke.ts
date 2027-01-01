@@ -113,11 +113,15 @@ async function run(window: BrowserWindow) {
   await js(
     `[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === '打开项目').click()`,
   );
-  await waitDom(
-    `!!document.querySelector('button[aria-label="打开项目终端"]')`,
-    'project sidebar terminal button',
+  await waitDom(`!!document.querySelector('[data-new-tab]')`, 'project tab bar');
+  await js(
+    `document.querySelector('[data-new-tab]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`,
   );
-  await js(`document.querySelector('button[aria-label="打开项目终端"]').click()`);
+  await waitDom(
+    `!!document.querySelector('[data-new-terminal]:not([data-disabled])')`,
+    'terminal menu item',
+  );
+  await js(`document.querySelector('[data-new-terminal]').click()`);
   await waitDom(`!!document.querySelector('.xterm-helper-textarea')`, 'Terminal tab and xterm');
   await wait(async () => {
     const items = await sessions();
