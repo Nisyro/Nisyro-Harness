@@ -2,6 +2,7 @@ import { projectionCost } from './text-cost';
 import { reduceRepeatedOutput } from './repeated-output';
 import { fitSchemaWindow } from './schema-window';
 import {
+  hasObservedPrefixCache,
   prefixBound,
   signed,
   projectPreviousModel,
@@ -115,9 +116,25 @@ export function prepareRequestHistory(
   const original = target ? replayForModel(replay, target.model) : replay;
   const trace = target?.trace;
   trace?.('model input', original);
-  if (target && prefixBound(target.model)) return { messages: original, rewrittenAt: undefined };
   const boundary =
     original.findLastIndex((message) => message.role === 'assistant' && signed(message)) + 1;
+  if (target && prefixBound(target.model)) {
+    const repeated = reduceRepeatedOutput(original, boundary);
+    trace?.('repeated outputs', repeated);
+    return { messages: repeated, rewrittenAt: undefined };
+  }
+  if (target && hasObservedPrefixCache(original, target.model)) {
+    const repeated = reduceRepeatedOutput(original, boundary);
+    trace?.('repeated outputs', repeated);
+    const switched = projectPreviousModel(
+      repeated,
+      target.model,
+      target.inputLimit,
+      target.estimate,
+    );
+    trace?.('model switch', switched);
+    return { messages: switched, rewrittenAt: undefined };
+  }
   const prefix = original.slice(0, boundary);
   const suffix = boundary ? original.slice(boundary) : original;
   const checkpoints = projectCheckpoints(suffix, target?.inputLimit ?? window, target?.model.id);

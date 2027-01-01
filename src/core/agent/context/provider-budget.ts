@@ -44,22 +44,43 @@ export function isValidAutomaticCompactionThreshold(
   return threshold > 0 && contextWindow > 0 && threshold < contextWindow;
 }
 
+export interface DynamicMaxTokensInput {
+  contextWindow: number;
+  maxTokens: number;
+  inputTokens: number;
+  safetyMargin?: number;
+  minOutputTokens?: number;
+}
+
 export function resolveContextLimits(input: ContextLimitInput): ContextLimits {
   const contextWindow = Math.max(0, Math.floor(input.contextWindow) || 0);
   const maxOutputTokens = Math.max(0, Math.floor(input.maxTokens) || 0);
   if (!contextWindow) {
     return { contextWindow: 0, maxOutputTokens, reserveTokens: 0, providerInputLimit: 0 };
   }
-  const reserve = Math.min(
-    Math.max(MIN_COMPACTION_RESERVE, maxOutputTokens),
-    Math.floor(contextWindow / 2),
-  );
+  const reserveCap =
+    contextWindow >= MIN_COMPACTION_RESERVE * 4
+      ? Math.floor(contextWindow / 4)
+      : Math.floor(contextWindow / 2);
+  const reserve = Math.min(Math.max(MIN_COMPACTION_RESERVE, maxOutputTokens), reserveCap);
   return {
     contextWindow,
     maxOutputTokens,
     reserveTokens: reserve,
     providerInputLimit: Math.max(0, contextWindow - reserve),
   };
+}
+
+export function resolveDynamicMaxTokens(input: DynamicMaxTokensInput): number | undefined {
+  const contextWindow = Math.max(0, Math.floor(input.contextWindow) || 0);
+  const maxTokens = Math.max(0, Math.floor(input.maxTokens) || 0);
+  const inputTokens = Math.max(0, Math.floor(input.inputTokens) || 0);
+  if (!contextWindow || !maxTokens || !inputTokens) return undefined;
+  const safetyMargin = Math.max(0, Math.floor(input.safetyMargin ?? 2048));
+  const minOutputTokens = Math.max(1, Math.floor(input.minOutputTokens ?? 1024));
+  const available = contextWindow - inputTokens - safetyMargin;
+  if (available >= maxTokens) return undefined;
+  return available > 0 ? Math.min(maxTokens, available) : Math.min(maxTokens, minOutputTokens);
 }
 
 export function resolveCompactionBudgets(

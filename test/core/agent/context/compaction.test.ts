@@ -14,6 +14,7 @@ import {
   compactionWindow,
   hasCompactionProgress,
 } from '../../../../src/core/agent/context/compaction';
+import { compactionThinkingLevel } from '../../../../src/core/agent/context/incremental-compaction';
 import { preloadPi } from '../../../../src/core/agent/session/store';
 
 beforeAll(preloadPi);
@@ -457,4 +458,14 @@ it('keeps the original result edges around images when the output itself contain
   expect(tail.text.endsWith('\ntail')).toBe(true);
   expect(head.text + tail.text).not.toContain('\ufffd');
   expect(Buffer.byteLength(head.text + '\n' + tail.text)).toBeLessThanOrEqual(8192);
+});
+
+it('clamps high compaction thinking levels to low while preserving low and off levels', () => {
+  expect(compactionThinkingLevel('xhigh')).toBe('low');
+  expect(compactionThinkingLevel('high')).toBe('low');
+  expect(compactionThinkingLevel('medium')).toBe('low');
+  expect(compactionThinkingLevel('low')).toBe('low');
+  expect(compactionThinkingLevel('minimal')).toBe('minimal');
+  expect(compactionThinkingLevel('off')).toBe('off');
+  expect(compactionThinkingLevel(undefined)).toBeUndefined();
 });

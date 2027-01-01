@@ -4,6 +4,7 @@ import {
   resolveCompactionBudgets,
   resolveCompactionProfile,
   resolveContextLimits,
+  resolveDynamicMaxTokens,
 } from '../../../../src/core/agent/context/provider-budget';
 
 it('derives the provider input limit from the output reserve and half-window cap', () => {
@@ -81,4 +82,28 @@ it('scales segment, rebuild, handoff, trim and activity budgets from the active 
     keepRecentTokens: 0,
     segmentRebuildBudget: 0,
   });
+});
+
+it('caps output reserve at a quarter of large windows and dynamically clamps maxTokens near the limit', () => {
+  expect(resolveContextLimits({ contextWindow: 200_000, maxTokens: 128_000 })).toEqual({
+    contextWindow: 200_000,
+    maxOutputTokens: 128_000,
+    reserveTokens: 50_000,
+    providerInputLimit: 150_000,
+  });
+  expect(resolveContextLimits({ contextWindow: 1_000_000, maxTokens: 128_000 })).toEqual({
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    reserveTokens: 128_000,
+    providerInputLimit: 872_000,
+  });
+  expect(
+    resolveDynamicMaxTokens({ contextWindow: 200_000, maxTokens: 128_000, inputTokens: 50_000 }),
+  ).toBeUndefined();
+  expect(
+    resolveDynamicMaxTokens({ contextWindow: 200_000, maxTokens: 128_000, inputTokens: 140_000 }),
+  ).toBe(57_952);
+  expect(
+    resolveDynamicMaxTokens({ contextWindow: 200_000, maxTokens: 128_000, inputTokens: 199_000 }),
+  ).toBe(1_024);
 });

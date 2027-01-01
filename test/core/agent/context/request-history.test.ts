@@ -255,3 +255,141 @@ it('keeps prefix-bound history stable under pressure and removes displaced signa
   );
   expect(reply.content).toHaveLength(2);
 });
+
+it('preserves observed cached prefixes on non-Claude models while still deduplicating repeated tail outputs', () => {
+  const model = {
+    id: 'minimax-m4',
+    provider: 'minimax',
+    api: 'openai-completions',
+  };
+  const firstWrite = batch('write-1', 6000);
+  const firstAssistant = firstWrite[0]!;
+  if (firstAssistant.role !== 'assistant') throw new Error('missing assistant');
+  firstAssistant.model = model.id;
+  firstAssistant.provider = model.provider;
+  firstAssistant.usage.cacheRead = 4096;
+
+  const repeatedOutput = 'stable output line\n'.repeat(300);
+  const makeCommand = (id: string): AgentMessage[] => [
+    {
+      role: 'assistant',
+      model: model.id,
+      provider: model.provider,
+      api: model.api,
+      timestamp: 3,
+      stopReason: 'toolUse',
+      content: [{ type: 'toolCall', name: 'command', id, arguments: { command: 'pnpm test' } }],
+      usage: {
+        input: 100,
+        output: 20,
+        cacheRead: 4096,
+        cacheWrite: 0,
+        totalTokens: 4216,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    },
+    {
+      role: 'toolResult',
+      toolCallId: id,
+      toolName: 'command',
+      timestamp: 4,
+      isError: false,
+      content: [{ type: 'text', text: repeatedOutput }],
+    },
+  ];
+  const turn1 = [...firstWrite, ...makeCommand('cmd-1')];
+  const turn2 = [...turn1, ...makeCommand('cmd-2')];
+  const projected1 = prepareRequestHistory(turn1, 4096, {
+    model,
+    inputLimit: 4096,
+    estimate: () => 100,
+  });
+  const projected2 = prepareRequestHistory(turn2, 4096, {
+    model,
+    inputLimit: 4096,
+    estimate: () => 100,
+  });
+  expect(projected1.messages).toEqual(turn1);
+  expect(projected2.messages.slice(0, turn1.length)).toEqual(projected1.messages);
+  const tailResult = projected2.messages.at(-1);
+  if (tailResult?.role !== 'toolResult' || tailResult.content[0]?.type !== 'text')
+    throw new Error('missing tail');
+  expect(tailResult.content[0].text).toContain('Returned text identical to recall_output');
+});
+
+it('deduplicates repeated tail outputs after the signed boundary on prefix-bound models without touching signed history', () => {
+  const model = {
+    id: 'claude-sonnet-4-6',
+    provider: 'anthropic',
+    api: 'anthropic-messages',
+  };
+  const body = 'repeated log line\n'.repeat(300);
+  const signedCmd: AgentMessage[] = [
+    {
+      role: 'assistant',
+      model: model.id,
+      provider: model.provider,
+      api: model.api,
+      timestamp: 1,
+      stopReason: 'toolUse',
+      content: [
+        { type: 'thinking', thinking: 'reason', thinkingSignature: 'sig-1' },
+        { type: 'toolCall', name: 'command', id: 'c1', arguments: { command: 'check' } },
+      ],
+      usage: {
+        input: 100,
+        output: 20,
+        cacheRead: 1000,
+        cacheWrite: 0,
+        totalTokens: 1120,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'c1',
+      toolName: 'command',
+      timestamp: 2,
+      isError: false,
+      content: [{ type: 'text', text: body }],
+    },
+  ];
+  const unsignedDuplicate: AgentMessage[] = [
+    {
+      role: 'assistant',
+      model: model.id,
+      provider: model.provider,
+      api: model.api,
+      timestamp: 3,
+      stopReason: 'toolUse',
+      content: [{ type: 'toolCall', name: 'command', id: 'c2', arguments: { command: 'check' } }],
+      usage: {
+        input: 100,
+        output: 20,
+        cacheRead: 1000,
+        cacheWrite: 0,
+        totalTokens: 1120,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'c2',
+      toolName: 'command',
+      timestamp: 4,
+      isError: false,
+      content: [{ type: 'text', text: body }],
+    },
+  ];
+  const history = [...signedCmd, ...unsignedDuplicate];
+  const projected = prepareRequestHistory(history, 128_000, {
+    model,
+    inputLimit: 96_000,
+    estimate: () => 100,
+  });
+  expect(projected.messages.slice(0, 2)).toEqual(signedCmd);
+  const tail = projected.messages[3];
+  if (tail?.role !== 'toolResult' || tail.content[0]?.type !== 'text')
+    throw new Error('missing tail');
+  expect(tail.content[0].text).toContain('Returned text identical to recall_output');
+});
