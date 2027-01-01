@@ -16,7 +16,16 @@ export function isLLMMediaContentRejectionMessage(text: string) {
     !/(?:context|payload) (?:length|limit|too large)/i.test(text)
   );
 }
+export function isTopicNamedRefusal(text: string): boolean {
+  return /stop_reason:\s*refusal;\s*category:\s*[^\s)]/i.test(text.slice(0, 8192));
+}
 const patterns = {
+  incomplete_stream:
+    /without (?:stop_reason|message_start)|before message_stop|ended without stop_reason|stream ended unexpectedly|incomplete stream/i,
+  refusal: /stop_reason:\s*refusal|model declined the request/i,
+  reply_loop: /repeated output|stuck in a loop|repeated the same few words/i,
+  context_overflow:
+    /context[_ -](?:length|window)|too many (?:input )?tokens|prompt is too long|input is too long|maximum context length/i,
   auth: /invalid[_ -]?(?:api[_ -]?)?key|unauthori[sz]ed|authentication_error|\b401\b/i,
   usage_limit: /quota|usage_limit|billing limit/i,
   credits_exhausted: /insufficient (?:funds|balance)|credits? exhausted/i,
@@ -27,9 +36,8 @@ const patterns = {
   timeout: /timed?[_ -]?out|\b(?:408|504)\b/i,
   network:
     /ECONN|EAI_AGAIN|UND_ERR_|socket hang up|network error|fetch failed|connection (?:reset|lost)|unexpected EOF/i,
-  overloaded: /overloaded|capacity exhausted/i,
+  overloaded: /overloaded|capacity exhausted|\b529\b/i,
   server_error: /\b5\d\d\b|server_error|service unavailable/i,
-  reply_loop: /repeated output/i,
 };
 export type LLMErrorReason = keyof typeof patterns | 'unknown';
 export function classifyLLMError(text: string): LLMErrorReason {

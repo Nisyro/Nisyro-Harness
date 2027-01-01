@@ -171,6 +171,7 @@ export function guardStream(
 
       let media: Awaited<ReturnType<typeof requestMedia>> | undefined;
       const replay = new MediaReplay(model);
+      let reasoningLoopRetried = false;
       for (;;) {
         metrics = observeStream(replay.strategy, scope, summary, chain);
         if (!metrics) {
@@ -307,10 +308,29 @@ export function guardStream(
             if (event.type !== 'start') watchdog.received();
             if (event.type === 'text_delta' || event.type === 'thinking_delta') {
               tails[event.type] = (tails[event.type] + event.delta).slice(-4096);
-              if (repeatingReply(tails[event.type]))
+              if (repeatingReply(tails[event.type])) {
+                if (
+                  event.type === 'thinking_delta' &&
+                  !loopGuard.hasSpoken &&
+                  !reasoningLoopRetried
+                ) {
+                  reasoningLoopRetried = true;
+                  termination.meter(partial ?? emptyReply());
+                  break;
+                }
                 return fail('Model stopped after repeated output', 'reply_loop');
+              }
               const trip = loopGuard.feed(event);
-              if (trip) return fail(replyLoopMessage(trip), 'reply_loop');
+              if (trip) {
+                if (trip.reasoning && !loopGuard.hasSpoken && !reasoningLoopRetried) {
+                  reasoningLoopRetried = true;
+                  termination.meter(partial ?? emptyReply());
+                  break;
+                }
+                return fail(replyLoopMessage(trip), 'reply_loop');
+              }
+            } else if (event.type === 'toolcall_start' || event.type === 'toolcall_delta') {
+              loopGuard.feed(event);
             }
 
             if (event.type === 'done') {

@@ -877,3 +877,95 @@ it('allows only one media retry even when both attempts throw before opening a s
   expect((await output.result()).stopReason).toBe('error');
   expect(provider).toHaveBeenCalledTimes(2);
 });
+
+it('strips images from failed tool results on anthropic-messages and strips non-native PDF/audio media', async () => {
+  const errorResult = {
+    role: 'toolResult' as const,
+    toolCallId: 'err-1',
+    toolName: 'run_code',
+    isError: true,
+    timestamp: 1,
+    content: [
+      { type: 'text' as const, text: 'command failed' },
+      { type: 'image' as const, mimeType: 'image/png', data: 'aW1hZ2U=' },
+    ],
+  };
+  const okResult = {
+    role: 'toolResult' as const,
+    toolCallId: 'ok-1',
+    toolName: 'read',
+    isError: false,
+    timestamp: 2,
+    content: [{ type: 'image' as const, mimeType: 'image/png', data: 'aW1hZ2U=' }],
+  };
+  const docMessage = {
+    role: 'user' as const,
+    timestamp: 3,
+    content: [
+      { type: 'image' as const, mimeType: 'application/pdf', data: 'JVBERi0=' },
+      { type: 'image' as const, mimeType: 'audio/mp3', data: 'SUQz' },
+    ],
+  };
+  const anthropicModel = { ...model, api: 'anthropic-messages' as const };
+  const projected = await requestMedia(
+    [errorResult, okResult, docMessage],
+    anthropicModel,
+    vi.fn(),
+    new AbortController().signal,
+  );
+  expect(projected.messages[0]?.content[1]).toMatchObject({
+    type: 'text',
+    text: expect.stringContaining('only text in a failed tool result'),
+  });
+  expect(projected.messages[1]?.content[0]).toMatchObject({ type: 'image' });
+  expect(projected.messages[2]?.content[0]).toMatchObject({
+    type: 'text',
+    text: expect.stringContaining('PDF omitted'),
+  });
+  expect(projected.messages[2]?.content[1]).toMatchObject({
+    type: 'text',
+    text: expect.stringContaining('audio omitted'),
+  });
+  expect(errorResult.content[1]?.type).toBe('image');
+
+  const geminiModel = { ...model, api: 'google-generative-ai' as const };
+  const geminiProjected = await requestMedia(
+    [docMessage],
+    geminiModel,
+    vi.fn(),
+    new AbortController().signal,
+  );
+  expect(geminiProjected.messages[0]?.content[0]).toMatchObject({
+    type: 'image',
+    mimeType: 'application/pdf',
+  });
+});
+
+it('retries once transparently when reasoning loops before emitting text or tool calls', async () => {
+  let attempt = 0;
+  const run = guardStream(() => {
+    attempt++;
+    const stream = createAssistantMessageEventStream();
+    stream.push({ type: 'start', partial });
+    if (attempt === 1) {
+      for (let i = 0; i < 20; i++)
+        stream.push({
+          type: 'thinking_delta',
+          partial,
+          contentIndex: 0,
+          delta: '这里是一段反复出现的思考。'.repeat(3),
+        });
+      return stream;
+    }
+    stream.push({
+      type: 'done',
+      reason: 'stop',
+      message: { ...partial, stopReason: 'stop', content: [{ type: 'text', text: 'recovered' }] },
+    });
+    return stream;
+  }, vi.fn());
+  const result = await (await run(model, context)).result();
+  expect(attempt).toBe(2);
+  expect(result.stopReason).toBe('stop');
+  expect(result.content).toEqual([{ type: 'text', text: 'recovered' }]);
+});

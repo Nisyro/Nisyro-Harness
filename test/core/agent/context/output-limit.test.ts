@@ -4,8 +4,11 @@ import {
   decideOutputLimitRecovery,
   emptyReply,
   emptyReplyDisposition,
+  isPostToolEmptyReply,
   outputLimitMode,
   OUTPUT_BUDGET_RETRIES,
+  OUTPUT_LIMIT_COMPACTED_REMINDER,
+  POST_TOOL_EMPTY_REPLY_REMINDER,
   reasoningExhausted,
 } from '../../../../src/core/agent/context/output-limit';
 import { isCompleteSystemReminderBlock } from '../../../../src/core/agent/context/system-reminder';
@@ -44,7 +47,10 @@ it('asks the model to continue when reasoning exhausts the output limit', () => 
   expect(decision).toMatchObject({ kind: 'retry', attempts: 1, mode: 'reasoning' });
   if (decision.kind !== 'retry') throw new Error('expected retry');
   expect(decision.prompt).toContain('whole output budget');
+  expect(decision.prompt).toContain('partial reasoning is kept above');
   expect(isCompleteSystemReminderBlock(decision.prompt)).toBe(true);
+  expect(isCompleteSystemReminderBlock(OUTPUT_LIMIT_COMPACTED_REMINDER)).toBe(true);
+  expect(isCompleteSystemReminderBlock(POST_TOOL_EMPTY_REPLY_REMINDER)).toBe(true);
 });
 
 it('distinguishes a tool call cut off by the output limit and uses its own prompt', () => {
@@ -89,4 +95,18 @@ it('classifies empty replies that count against the output budget', () => {
   ).toBe(false);
   expect(emptyReply(assistant('error', []))).toBe(false);
   expect(emptyReply(undefined)).toBe(false);
+  expect(isPostToolEmptyReply(assistant('stop', [], 'anthropic-messages'), true)).toBe(true);
+  expect(
+    isPostToolEmptyReply(
+      assistant('stop', [{ type: 'thinking', thinking: 'done' }], 'openai-responses'),
+      true,
+    ),
+  ).toBe(true);
+  expect(isPostToolEmptyReply(assistant('stop', [], 'anthropic-messages'), false)).toBe(false);
+  expect(
+    isPostToolEmptyReply(
+      assistant('stop', [{ type: 'text', text: 'Done.' }], 'anthropic-messages'),
+      true,
+    ),
+  ).toBe(false);
 });

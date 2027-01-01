@@ -40,7 +40,8 @@ function requestedDelay(status: number, headers: Record<string, string>, now: nu
   const fields = new Map(
     Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value.trim()]),
   );
-  const millis = decimal(fields.get('retry-after-ms'));
+  const millis =
+    decimal(fields.get('retry-after-ms')) ?? decimal(fields.get('x-ms-retry-after-ms'));
   if (millis !== undefined) return millis;
   const after = fields.get('retry-after');
   if (after) {

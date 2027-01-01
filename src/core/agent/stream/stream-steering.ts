@@ -20,7 +20,9 @@ export function interruptedDraft(partial: AssistantMessage | undefined) {
     if (block.type === 'toolCall') {
       label = '[tool call, did not run] ' + block.name + ' ';
       body = JSON.stringify(block.arguments, (key, value: unknown) =>
-        /^(?:password|secret|token|api[_-]?key|authorization|access[_-]?token)$/i.test(key)
+        /^(?:password|secret|token|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|cookie|bearer)$/i.test(
+          key,
+        )
           ? '[redacted]'
           : value,
       );
@@ -42,7 +44,7 @@ export function interruptedDraft(partial: AssistantMessage | undefined) {
     remaining -= label.length + excerpt.length + 1;
     if (remaining <= 0) break;
   }
-  return lines.reverse().join('\n');
+  return lines.reverse().join('\n').replaceAll('</discarded_response>', '<\\/discarded_response>');
 }
 
 export function isSteeringBoundary(message: AgentMessage) {

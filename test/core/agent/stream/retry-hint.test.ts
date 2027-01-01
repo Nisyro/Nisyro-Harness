@@ -82,6 +82,7 @@ it('falls through invalid hints, recognizes absolute millisecond timestamps and 
   );
   expect(delay(429, { 'retry-after': 'invalid', 'ratelimit-reset': '5' })).toBe(5000);
   expect(delay(429, { 'retry-after-ms': '0', 'retry-after': '10' })).toBe(0);
+  expect(delay(429, { 'x-ms-retry-after-ms': '750' })).toBe(750);
   expect(messageRetryDelayMs('Retry in 1 hour', 30000)).toBe(30000);
   expect(messageRetryDelayMs('Retry after 3 model requests', 30000)).toBeUndefined();
 });

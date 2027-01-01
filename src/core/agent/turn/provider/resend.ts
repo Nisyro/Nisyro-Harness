@@ -19,6 +19,7 @@ interface Attempt {
   cancelled: boolean;
   message: AssistantMessage;
   response?: ProviderResponse;
+  jitter?: () => number;
 }
 type StopReason =
   | 'cancelled'
@@ -33,6 +34,12 @@ type StopReason =
 type Decision =
   | { action: 'stop'; reason: StopReason }
   | { action: 'retry'; delayMs: number; source: 'header' | 'message' | 'backoff' };
+export const SYSTEM_SLEEP_GAP_MS = 30_000;
+
+export function overranSystemSleep(sleptFromMs: number, nowMs: number, delayMs: number): boolean {
+  return nowMs - sleptFromMs > delayMs + SYSTEM_SLEEP_GAP_MS;
+}
+
 const retryable = new Set([
   'timeout',
   'network',
@@ -40,6 +47,7 @@ const retryable = new Set([
   'rate_limited',
   'tpm_rate_limited',
   'server_error',
+  'incomplete_stream',
 ]);
 const terminal = new Set([
   'auth',
@@ -47,6 +55,8 @@ const terminal = new Set([
   'credits_exhausted',
   'bad_request',
   'content_filter',
+  'refusal',
+  'context_overflow',
   'reply_loop',
 ]);
 function bounded(value: number | undefined, fallback: number, ceiling: number) {
@@ -91,7 +101,11 @@ export function decideResend(input: Attempt): Decision {
     : undefined;
   const requested = messageRetryDelayMs(text, Infinity);
   const exponential = bounded(policy.baseDelayMs, 500, cap) * 2 ** (input.count - 1);
-  const delayMs = header ?? requested ?? Math.min(cap, exponential);
+  const capped = Math.min(cap, exponential);
+  const backoff = input.jitter
+    ? Math.floor(capped * (0.5 + 0.5 * Math.min(1, Math.max(0, input.jitter()))))
+    : capped;
+  const delayMs = header ?? requested ?? backoff;
   if (delayMs > cap) return { action: 'stop', reason: 'delay_limit' };
   if (delayMs >= remaining) return { action: 'stop', reason: 'deadline' };
   return {

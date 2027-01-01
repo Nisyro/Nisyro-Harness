@@ -140,11 +140,21 @@ function hasWord(text: string) {
 export class ReplyLoopGuard {
   private readonly thinking = new UnitRun();
   private readonly text = new UnitRun();
+  private spoke = false;
+
+  get hasSpoken() {
+    return this.spoke;
+  }
 
   feed(event: AssistantMessageEvent): ReplyLoopTrip | undefined {
     if (event.type === 'text_delta') {
+      if (event.delta.trim().length > 0) this.spoke = true;
       const trip = this.text.add(event.delta);
       return trip && { ...trip, reasoning: false };
+    }
+    if (event.type === 'toolcall_start' || event.type === 'toolcall_delta') {
+      this.spoke = true;
+      return undefined;
     }
     if (event.type === 'thinking_delta') {
       const trip = this.thinking.add(event.delta);

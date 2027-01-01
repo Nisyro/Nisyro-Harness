@@ -4,7 +4,13 @@ import { waitingQuestion } from './question-result';
 import { t as i18nT } from '../../../protocol/i18n';
 import { modelError } from '../../stream/stream-failure';
 import { RUNAWAY_STOP_AFTER } from '../../tools/runaway-guard';
-import { emptyReply, outputLimitMode, OUTPUT_BUDGET_RETRIES } from '../../context/output-limit';
+import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import {
+  emptyReply,
+  isPostToolEmptyReply,
+  outputLimitMode,
+  OUTPUT_BUDGET_RETRIES,
+} from '../../context/output-limit';
 import type { Run, Live } from '../../session/live';
 import { textOf } from '../../session/projection';
 export type TurnStatus = 'completed' | 'failed' | 'stopped';
@@ -15,6 +21,24 @@ export interface TurnOutcome {
   awaitingAnswer: boolean;
   autoAnswer?: string;
 }
+function endedAfterSuccessfulTools(
+  messages: readonly AgentMessage[],
+  reply: AgentMessage | undefined,
+): boolean {
+  if (!reply) return false;
+  const index = messages.lastIndexOf(reply);
+  if (index <= 0) return false;
+  let sawTool = false;
+  for (let i = index - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role === 'custom' || message.role === 'system') continue;
+    if (message.role !== 'toolResult') break;
+    if (message.isError) return false;
+    sawTool = true;
+  }
+  return sawTool;
+}
+
 export async function settleResponse(
   entry: Pick<Live, 'session' | 'hooks'>,
   run: Run,
@@ -33,6 +57,7 @@ export async function settleResponse(
       waiting: steeringPending(run),
       hooks: !!entry.hooks,
       current: !run.finishing && run.id === turnId,
+      afterTools: endedAfterSuccessfulTools(entry.session.messages, run.lastAssistant),
     }),
     review: async (reply, active) => {
       const hooks = entry.hooks;
@@ -84,7 +109,10 @@ function resolveOutcome(entry: Pick<Live, 'session'>, run: Run): TurnOutcome {
           })
         : i18nT('core.after_writing_times_the', { value0: OUTPUT_BUDGET_RETRIES });
     stopNotice = failure;
-  } else if (emptyReply(last)) {
+  } else if (
+    emptyReply(last) ||
+    isPostToolEmptyReply(last, endedAfterSuccessfulTools(entry.session.messages, last))
+  ) {
     status = 'failed';
     failure = i18nT('core.the_model_returned_empty');
     stopNotice = failure;

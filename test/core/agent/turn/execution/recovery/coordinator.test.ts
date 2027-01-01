@@ -84,3 +84,30 @@ it('stops when the runtime acknowledges a retry without advancing the reply', as
   expect(f.send).toHaveBeenCalledOnce();
   await expect(f.coordinator.settle()).rejects.toThrow(/already started/);
 });
+
+it('retries a post-tool empty reply once even on counted APIs like anthropic-messages', async () => {
+  const f = fixture();
+  const emptyAnthropic: AssistantMessage = {
+    ...reply('empty'),
+    api: 'anthropic-messages',
+    usage: {
+      input: 100,
+      output: 20,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 120,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+  f.state.reply = emptyAnthropic;
+  f.state.afterTools = true;
+  f.state.hooks = false;
+  f.send.mockImplementationOnce(async () => {
+    f.state.reply = reply('answer');
+  });
+  expect(await f.coordinator.settle()).toBe('complete');
+  expect(f.send).toHaveBeenCalledOnce();
+  expect(f.send.mock.calls[0]?.[0].content).toContain(
+    'The tools completed, but your response was empty',
+  );
+});
