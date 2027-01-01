@@ -75,11 +75,11 @@ function makeMcpTool(
   };
 }
 
-function answeredReply(model = 'minimax-m4'): AssistantMessage {
+function answeredReply(model = 'deepseek-chat'): AssistantMessage {
   return {
     role: 'assistant',
     api: 'openai-completions',
-    provider: 'minimax',
+    provider: 'deepseek',
     model,
     timestamp: Date.now(),
     stopReason: 'stop',
@@ -118,11 +118,11 @@ describe('kernel efficiency benchmarks', () => {
         connectors: new Set(connectors.map((tool) => tool.name)),
         disabled: new Set(),
         window: 200_000,
-        model: 'minimax-m4',
+        model: 'deepseek-chat',
         enabled: true,
         ptc: false,
         mode: 'full',
-        modelKey: 'minimax:minimax-m4',
+        modelKey: 'deepseek:deepseek-chat',
         windowState: disclosureWindow,
         publish: () => undefined,
       });
@@ -166,7 +166,7 @@ describe('kernel efficiency benchmarks', () => {
       },
     ];
     const baselineHistory = prepareRequestHistory(history, 8_192, {
-      model: { id: 'minimax-m4', provider: 'minimax', api: 'openai-completions' },
+      model: { id: 'deepseek-chat', provider: 'deepseek', api: 'openai-completions' },
       inputLimit: 8_192,
       estimate: () => 200,
     }).messages;
@@ -205,7 +205,7 @@ describe('kernel efficiency benchmarks', () => {
 
       history.push({ role: 'user', content: `turn ${turn}`, timestamp: turn * 10 });
       const projected = prepareRequestHistory(history, 8_192, {
-        model: { id: 'minimax-m4', provider: 'minimax', api: 'openai-completions' },
+        model: { id: 'deepseek-chat', provider: 'deepseek', api: 'openai-completions' },
         inputLimit: 8_192,
         estimate: () => 200,
       }).messages;
@@ -223,7 +223,7 @@ describe('kernel efficiency benchmarks', () => {
       Array.from({ length: 27 }, (_, i) => makeMcpTool(server, i)),
     );
     expect(pool).toHaveLength(162);
-    expect(shouldDeferConnectorTools(pool, 200_000, 'minimax-m4', false)).toBe(true);
+    expect(shouldDeferConnectorTools(pool, 200_000, 'deepseek-chat', false)).toBe(true);
 
     const inlineTokens = pool.reduce(
       (sum, tool) =>
@@ -237,7 +237,7 @@ describe('kernel efficiency benchmarks', () => {
         ),
       0,
     );
-    const catalog = toolDisclosurePrompt(pool, true, 200_000, 'minimax-m4');
+    const catalog = toolDisclosurePrompt(pool, true, 200_000, 'deepseek-chat');
     const deferredTokens = estimateTokens(catalog);
     expect(deferredTokens / inlineTokens).toBeLessThan(0.1);
 
@@ -248,7 +248,7 @@ describe('kernel efficiency benchmarks', () => {
       connectors: new Set(pool.map((tool) => tool.name)),
       disabled: new Set(),
       window: 200_000,
-      model: 'minimax-m4',
+      model: 'deepseek-chat',
       enabled: true,
       publish: () => undefined,
     });
@@ -260,7 +260,7 @@ describe('kernel efficiency benchmarks', () => {
       { query: 'select:mcp__github__action_0,mcp__linear__action_1,mcp__slack__action_2' },
       undefined,
       undefined,
-      { model: { contextWindow: 200_000, id: 'minimax-m4' } } as never,
+      { model: { contextWindow: 200_000, id: 'deepseek-chat' } } as never,
     );
     const parsed = JSON.parse((batchLoad.content[0] as { type: 'text'; text: string }).text) as {
       tools: { name: string }[];
@@ -345,7 +345,7 @@ describe('kernel efficiency benchmarks', () => {
   it('saves >70% tokens on repeated and 1-line-changed command re-runs without breaking cached prefix', () => {
     const baseLines = Array.from({ length: 200 }, (_, i) => `test case #${i}: PASS`).join('\n');
     const modifiedLines = baseLines.replace('test case #100: PASS', 'test case #100: FAIL');
-    const model = { id: 'minimax-m4', provider: 'minimax', api: 'openai-completions' };
+    const model = { id: 'deepseek-chat', provider: 'deepseek', api: 'openai-completions' };
     const makeRound = (id: string, text: string): AgentMessage[] => [
       {
         ...answeredReply(),

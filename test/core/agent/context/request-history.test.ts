@@ -258,8 +258,8 @@ it('keeps prefix-bound history stable under pressure and removes displaced signa
 
 it('preserves observed cached prefixes on non-Claude models while still deduplicating repeated tail outputs', () => {
   const model = {
-    id: 'minimax-m4',
-    provider: 'minimax',
+    id: 'deepseek-chat',
+    provider: 'deepseek',
     api: 'openai-completions',
   };
   const firstWrite = batch('write-1', 6000);
