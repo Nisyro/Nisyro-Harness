@@ -3,8 +3,9 @@ import type { AssistantMessage } from '@earendil-works/pi-ai';
 import type { AuxiliaryAttempt } from './attempt';
 import type { AuxiliaryDeadline } from './deadline';
 import type { decideResend } from '../resend';
+export type AuxiliaryScope = 'memory' | 'title' | 'suggestion';
 interface Scope {
-  scope: 'memory' | 'title';
+  scope: AuxiliaryScope;
   sessionId: string;
   turnId: string;
 }

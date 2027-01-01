@@ -136,6 +136,7 @@ const procedures = {
   },
   listSessions: agentContract.procedures['list-sessions'],
   sessionTitle: { input: sessionId, output: z.string() },
+  suggestNextMessage: { input: sessionId, output: z.string() },
   readSessionNotices: { input: sessionId, output: z.void() },
   projectFileSessions: {
     input: z.object({

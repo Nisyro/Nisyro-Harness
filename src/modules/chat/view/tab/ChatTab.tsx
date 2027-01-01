@@ -37,6 +37,7 @@ import { ChatPermissionRequest } from '../permission/ChatPermissionRequest';
 import { AskCard } from '../../../../ui/agent/AskCard';
 import { formatAskAnswer, pendingAsk } from '../thread/ask-card';
 import { composerContext } from '../composer/composer-context';
+import { useNextMessage } from '../composer/next-message';
 import { ChatSessions } from '../session/ChatSessions';
 import { useMessageQueues } from '../session/message-queue';
 import { ChatThread } from '../thread/ChatThread';
@@ -192,6 +193,15 @@ function ChatComposerArea({
       }),
   });
   const ask = chat ? pendingAsk(chat.messages, chatState.busy) : null;
+  const suggestion = useNextMessage(
+    sessionId,
+    Boolean(chat?.configured && !chat.modelUnavailable && !chat.compacting && !chat.resumeId) &&
+      !chatState.busy &&
+      !ask &&
+      !prompt &&
+      !comments.length &&
+      !chatState.attachments.length,
+  );
   if (request && request.kind !== 'full')
     return (
       <div className="mx-auto w-full max-w-reading shrink-0">
@@ -267,6 +277,7 @@ function ChatComposerArea({
         permissionMode={chat?.subagent ? null : (chat?.permissionMode ?? null)}
         onPermissionMode={chatState.selectPermissionMode}
         referenceOptions={referenceOptions}
+        suggestion={suggestion}
         notice={error}
         onDismissNotice={chatState.clearError}
         value={prompt}

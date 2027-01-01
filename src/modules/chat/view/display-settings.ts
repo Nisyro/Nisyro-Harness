@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 const displaySettings = z.object({
   projectSuggestions: z.boolean(),
+  nextMessage: z.boolean(),
   expandTrace: z.boolean(),
   hideFinishedReasoning: z.boolean(),
   showContext: z.boolean(),
@@ -15,6 +16,7 @@ export const useChatDisplay = create<z.infer<typeof displaySettings>>()(
   persist<z.infer<typeof displaySettings>>(
     () => ({
       projectSuggestions: true,
+      nextMessage: false,
       expandTrace: false,
       hideFinishedReasoning: false,
       showContext: true,

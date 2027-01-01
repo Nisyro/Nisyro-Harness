@@ -13,6 +13,7 @@ import { useSchedulePreferences } from '../../schedule/view';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { SettingRow } from '../../../ui/SettingRow';
 import { SettingsGroup } from '../../../ui/SettingsGroup';
+import { StatusPill } from '../../../ui/StatusPill';
 import { Switch } from '../../../ui/Switch';
 import { NumberRow, type NumberKey } from './agent/SessionRows';
 import { useSessionPreferences } from './agent/use-session-preferences';
@@ -71,6 +72,7 @@ function ProgrammaticTools() {
 
 export function FeaturesSection() {
   const projectSuggestions = useChatDisplay((state) => state.projectSuggestions);
+  const nextMessage = useChatDisplay((state) => state.nextMessage);
   const scheduleRecommendations = useSchedulePreferences((state) => state.recommendations);
   const { data, error, save, isPending } = useSessionPreferences();
 
@@ -214,6 +216,24 @@ export function FeaturesSection() {
             label={i18nT('settings.project_suggestions')}
             checked={projectSuggestions}
             onChange={(next) => useChatDisplay.setState({ projectSuggestions: next })}
+          />
+        </SettingRow>
+        <SettingRow
+          settingId="next-message"
+          title={
+            <span className="flex items-center gap-2">
+              {i18nT('settings.next_message')}
+              <StatusPill className="shadow-hairline" dot={false} size="sm">
+                {i18nT('settings.beta')}
+              </StatusPill>
+            </span>
+          }
+          description={i18nT('settings.next_message_description')}
+        >
+          <Switch
+            label={i18nT('settings.next_message')}
+            checked={nextMessage}
+            onChange={(next) => useChatDisplay.setState({ nextMessage: next })}
           />
         </SettingRow>
         <SettingRow

@@ -68,6 +68,7 @@ When the Agent runs conversations, scheduled tasks and similar operations, it se
 - The custom instructions you enter under Settings › Personalization (not sent if left blank), included in every request.
 - "About you" and enabled memory summaries. Automatic memory consolidation is off by default. When both memory use and automatic consolidation are on, after a main session reply completes, the new message text and the existing summary are additionally sent to the selected memory model to update the local summary.
 - The history of the current session; when earlier history has been summarized, the summary is sent as well.
+- "Next message suggestions" are off by default. When they are on, after a reply finishes in an open chat and the input box is empty, the text of the most recent messages (shortened if long) is additionally sent to the model used by that session to generate one suggestion.
 - Materials read on demand in this turn, attachment content, and the text and images you enter.
 - Tool results, which are sent back to the same service in later turns.
 

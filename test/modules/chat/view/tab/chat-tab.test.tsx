@@ -20,12 +20,17 @@ vi.mock('../../../../../src/modules/chat/view/thread/Markdown', () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('../../../../../src/modules/chat/view/composer/ChatComposer', () => ({
-  ChatComposer: () => <textarea aria-label="发送给助手" />,
+  ChatComposer: ({ suggestion }: { suggestion?: string | null }) => (
+    <textarea aria-label="发送给助手" placeholder={suggestion ?? ''} />
+  ),
 }));
 
 import { useWorkspaceStore } from '../../../../../src/modules/workspace/view';
 import { ChatTab } from '../../../../../src/modules/chat/view/tab/ChatTab';
 import { useSessions } from '../../../../../src/modules/chat/view/session/sessions';
+import { useFinishedReplies } from '../../../../../src/modules/chat/view/composer/next-message';
+import { useChatDrafts } from '../../../../../src/modules/chat/view/composer/drafts';
+import { useChatDisplay } from '../../../../../src/modules/chat/view/display-settings';
 
 const sessionId = '00000000-0000-4000-8000-000000000001';
 const requestId = '00000000-0000-4000-8000-000000000002';
@@ -222,4 +227,42 @@ it('无任务时仍能打开环境，按项目读取分支和本地变更', asyn
       button.getAttribute('aria-label'),
     ),
   ).toEqual(['项目目录', '分支', '本地变更']);
+});
+
+it('回复结束且草稿为空时把下一句建议交给输入框，已有草稿时不请求', async ({ onTestFinished }) => {
+  const requested = () =>
+    bridge.invoke.mock.calls.filter(([channel]) => channel === 'chat:suggestNextMessage').length;
+  const placeholder = () => host.querySelector('textarea')?.placeholder;
+  bridge.invoke.mockImplementation(async (channel) =>
+    channel === 'chat:suggestNextMessage' ? '按模块归类这些错误' : [],
+  );
+  useChatDisplay.setState({ nextMessage: true });
+  onTestFinished(() => {
+    bridge.invoke.mockResolvedValue([]);
+    useChatDisplay.setState({ nextMessage: false });
+    useFinishedReplies.setState({}, true);
+    useChatDrafts.getState().clear(sessionId);
+  });
+  const messages: WorkspaceChat['messages'] = [
+    { role: 'user', content: '分析这份日志' },
+    { role: 'assistant', content: '共有 12 处错误。' },
+  ];
+  useChatDrafts.getState().update(sessionId, { prompt: '草稿' });
+  useFinishedReplies.setState({ [sessionId]: 'reply-1' });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <ChatTab tabId={`chat:${sessionId}`} groupId="test-group" />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(async () =>
+    useSessions.setState({ chats: { [sessionId]: { ...chat, running: false, messages } } }),
+  );
+  expect(requested()).toBe(0);
+  await act(async () => useChatDrafts.getState().clear(sessionId));
+  await vi.waitFor(() => expect(placeholder()).toBe('按模块归类这些错误'));
+  expect(requested()).toBe(1);
+  await act(async () => useChatDrafts.getState().update(sessionId, { prompt: '新草稿' }));
+  expect(placeholder()).toBe('');
 });

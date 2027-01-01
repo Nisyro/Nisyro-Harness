@@ -59,6 +59,7 @@ type ComposerMenuApi = {
 };
 
 type ComposerCallbacks = {
+  suggestion: string | null;
   onChange: (text: string, tokens: ChatTokenPosition[]) => void;
   onSend: (key: SendShortcut) => void;
   onCaret: (text: string, caret: number) => void;
@@ -185,6 +186,18 @@ function completeInlineHint(view: EditorView) {
     changes: { from: end, insert: hint.text },
     selection: { anchor: end + hint.text.length },
     scrollIntoView: true,
+  });
+  return true;
+}
+
+function fillSuggestion(view: EditorView) {
+  const { suggestion } = handlers(view);
+  if (!suggestion || view.compositionStarted || view.state.doc.length) return false;
+  view.dispatch({
+    changes: { from: 0, insert: suggestion },
+    selection: { anchor: suggestion.length },
+    scrollIntoView: true,
+    userEvent: 'input.complete',
   });
   return true;
 }
@@ -368,6 +381,7 @@ export function ComposerEditor({
   menu,
   menuAria,
   placeholderText,
+  suggestion = null,
   handleRef,
   className,
   referenceOptions,
@@ -385,6 +399,7 @@ export function ComposerEditor({
   menu: ComposerMenuApi;
   menuAria?: { open: boolean; listId: string; activeId: string | null };
   placeholderText: string;
+  suggestion?: string | null;
   handleRef: RefObject<ComposerEditorHandle | null>;
   className?: string;
   referenceOptions: ChatReference[];
@@ -394,6 +409,7 @@ export function ComposerEditor({
   const plainText = useChatDisplay((state) => state.plainText);
   const [linkTarget, setLinkTarget] = useState<LinkTarget | null>(null);
   const callbacks: ComposerCallbacks = {
+    suggestion,
     onChange,
     onSend,
     onCaret,
@@ -463,13 +479,17 @@ export function ComposerEditor({
               { key: 'Escape', run: (target) => handlers(target).onMenuKey('close') },
               {
                 key: 'Tab',
-                run: (target) => handlers(target).onMenuKey('select') || completeInlineHint(target),
+                run: (target) =>
+                  handlers(target).onMenuKey('select') ||
+                  completeInlineHint(target) ||
+                  fillSuggestion(target),
               },
+              { key: 'ArrowRight', run: fillSuggestion },
               {
                 key: 'Enter',
                 run: (target) => {
                   if (target.compositionStarted) return false;
-                  if (handlers(target).onMenuKey('select')) return true;
+                  if (handlers(target).onMenuKey('select') || fillSuggestion(target)) return true;
                   if (useSendShortcuts.getState().sendKey === 'Ctrl+Enter')
                     return insertNewlineContinueMarkup(target) || insertNewlineAndIndent(target);
                   handlers(target).onSend('Enter');
@@ -633,6 +653,7 @@ export function ComposerEditor({
       current.destroy();
     };
   });
+  const empty = value.length === 0;
   const menuAriaOpen = menuAria?.open ?? false;
   const menuAriaListId = menuAria?.listId ?? '';
   const menuAriaActiveId = menuAria?.activeId ?? null;
@@ -671,17 +692,35 @@ export function ComposerEditor({
     if (menuAriaOpen && menuAriaActiveId)
       content.setAttribute('aria-activedescendant', menuAriaActiveId);
     else content.removeAttribute('aria-activedescendant');
+    if (empty && suggestion)
+      content.setAttribute(
+        'aria-description',
+        i18nT('chat.next_message_description', { value0: suggestion }),
+      );
+    else content.removeAttribute('aria-description');
   };
-  const empty = value.length === 0;
   return (
     <div ref={syncEditor} className={cn('text-ui-body touch:text-ui-input-touch', className)}>
-      <div className="relative" ref={attachEditor}>
+      <div className="relative isolate" ref={attachEditor}>
         {empty && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 select-none truncate text-ink-2"
-          >
-            {placeholderText}
+          <div className="pointer-events-none absolute inset-0 flex select-none items-center gap-2 text-ink-2">
+            <span aria-hidden="true" className="min-w-0 truncate">
+              {suggestion ?? placeholderText}
+            </span>
+            {suggestion && (
+              <button
+                className="pointer-events-auto relative z-raised shrink-0 cursor-pointer rounded-chip px-1 text-ui-callout hover:bg-hover hover:text-ink"
+                onClick={() => {
+                  const current = view.current;
+                  if (current && fillSuggestion(current)) current.focus();
+                }}
+                onMouseDown={(event) => event.preventDefault()}
+                tabIndex={-1}
+                type="button"
+              >
+                {i18nT('chat.fill_next_message')}
+              </button>
+            )}
           </div>
         )}
       </div>

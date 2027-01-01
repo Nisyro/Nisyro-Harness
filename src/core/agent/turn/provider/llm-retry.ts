@@ -1,5 +1,5 @@
 import { AuxiliaryAttempt } from './auxiliary/attempt';
-import { AuxiliaryAccounting } from './auxiliary/accounting';
+import { AuxiliaryAccounting, type AuxiliaryScope } from './auxiliary/accounting';
 import { AuxiliaryDeadline } from './auxiliary/deadline';
 import { channel } from 'node:diagnostics_channel';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
@@ -11,7 +11,7 @@ import { failedReply, withLLMStreamTimeouts } from './llm-stream-timeout';
 import type { StreamFn } from './request';
 
 interface RetryOptions {
-  scope: 'title' | 'memory';
+  scope: AuxiliaryScope;
   sessionId: string;
   turnId: string;
   policy: {

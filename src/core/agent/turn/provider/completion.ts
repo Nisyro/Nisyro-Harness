@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { withLLMRetry } from './llm-retry';
+import type { AuxiliaryScope } from './auxiliary/accounting';
 import type { StreamFn } from './request';
 export async function completeAuxiliary(
-  scope: 'title' | 'memory',
+  scope: AuxiliaryScope,
   send: StreamFn,
   ...[model, context, options]: Parameters<StreamFn>
 ) {
