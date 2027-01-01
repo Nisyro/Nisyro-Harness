@@ -84,7 +84,10 @@ export function interruptibleTool(
   tool: ToolDefinition,
   getSession: () => AgentSession,
 ): ToolDefinition {
-  if (!['command', 'run_code', 'task_output', 'task'].includes(tool.name)) return tool;
+  if (
+    !['command', 'run_code', 'task_output', 'task', 'web_search', 'web_fetch'].includes(tool.name)
+  )
+    return tool;
   return {
     ...tool,
     async execute(id, args, signal, onUpdate, context) {

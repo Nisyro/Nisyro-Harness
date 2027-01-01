@@ -969,3 +969,25 @@ it('retries once transparently when reasoning loops before emitting text or tool
   expect(result.stopReason).toBe('stop');
   expect(result.content).toEqual([{ type: 'text', text: 'recovered' }]);
 });
+
+it('turns an Anthropic stream ending without stop_reason into a retryable error', async () => {
+  const anthropicModel = { ...model, api: 'anthropic-messages' as const };
+  const run = guardStream((active, _context, options) => {
+    void options?.onProviderStreamEvent?.({ type: 'message_start' }, active);
+    void options?.onProviderStreamEvent?.(
+      { type: 'message_delta', delta: { stop_reason: null } },
+      active,
+    );
+    void options?.onProviderStreamEvent?.({ type: 'message_stop' }, active);
+    const stream = createAssistantMessageEventStream();
+    stream.push({
+      type: 'done',
+      reason: 'stop',
+      message: { ...partial, api: 'anthropic-messages', stopReason: 'stop' },
+    });
+    return stream;
+  }, vi.fn());
+  const result = await (await run(anthropicModel, context)).result();
+  expect(result.stopReason).toBe('error');
+  expect(isRetryableAssistantError(result)).toBe(true);
+});

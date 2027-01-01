@@ -5,6 +5,7 @@ import { ProviderDispatch } from '../turn/provider/dispatch/transaction';
 import { transportFailure } from '../turn/provider/transport-failure';
 import { ProviderSource, waitFor } from '../turn/provider/source';
 import { WireHistory } from '../turn/provider/wire-observation';
+import { StreamCompletenessGuard } from '../turn/provider/wire/completeness';
 import { OutputWriter } from '../turn/execution/output-writer';
 import { OutputError } from '../turn/execution/output';
 import { RequestPayload, type FileTransport } from '../turn/provider/payload';
@@ -216,6 +217,7 @@ export function guardStream(
 
         const source = new ProviderSource(signal);
         const attempt = metrics;
+        const completeness = new StreamCompletenessGuard(model.api);
         const dispatch = new ProviderDispatch({
           model,
           signal: source.signal,
@@ -225,7 +227,10 @@ export function guardStream(
             response = received;
             attempt?.response(received.status, received.headers);
           },
-          observe: (event) => attempt?.wire?.observe(event),
+          observe: (event) => {
+            completeness.observe(event);
+            attempt?.wire?.observe(event);
+          },
           capture: (actual) => {
             attempt?.capture(actual);
             attempt?.wire?.capture(actual);
@@ -335,6 +340,8 @@ export function guardStream(
 
             if (event.type === 'done') {
               checkSummary(event.message);
+              const incomplete = completeness.incompleteError(event.message);
+              if (incomplete) return fail(incomplete);
               dispatch.receipt?.accept();
               request.remember?.(event.message);
             }
@@ -354,6 +361,8 @@ export function guardStream(
             const final = writer.finish(await source.result());
             if (retryMedia(final)) continue;
             checkSummary(final);
+            const incomplete = completeness.incompleteError(final);
+            if (incomplete) return fail(incomplete);
             if (final.stopReason !== 'error' && final.stopReason !== 'aborted') {
               dispatch.receipt?.accept();
               request.remember?.(final);

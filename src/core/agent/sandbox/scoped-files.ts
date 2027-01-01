@@ -1,5 +1,6 @@
 import { inspectFile, fileInspectionParameters, type FileInspection } from './file-inspection';
 import { hasDeadline, runWithDeadline } from '../tools/timeout';
+import { normalizeSingleEditArguments } from '../tools/edit-arguments';
 import { execFile } from 'node:child_process';
 import { basename, dirname, isAbsolute, join, parse, posix, relative, sep } from 'node:path';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
@@ -914,10 +915,18 @@ export function scopedFileTools(
         : key === '.'
           ? root.host
           : `${root.host}/${key}`;
-      const content = action === 'edit' ? params.newText : params.content;
+      const normalizedEdit = action === 'edit' ? normalizeSingleEditArguments(params) : undefined;
+      if (normalizedEdit && !normalizedEdit.ok) return textResult(normalizedEdit.error, true);
+      const effectiveOldText = normalizedEdit?.ok ? normalizedEdit.oldText : params.oldText;
+      const content =
+        action === 'edit'
+          ? normalizedEdit?.ok
+            ? normalizedEdit.newText
+            : params.newText
+          : params.content;
       if (
         Buffer.byteLength(content ?? '') > MAX_IMAGE_BYTES ||
-        Buffer.byteLength(params.oldText ?? '') > MAX_IMAGE_BYTES ||
+        Buffer.byteLength(effectiveOldText ?? '') > MAX_IMAGE_BYTES ||
         key === '.'
       )
         return textResult(
@@ -934,7 +943,7 @@ export function scopedFileTools(
             root,
             key,
             operation,
-            oldText: params.oldText,
+            oldText: effectiveOldText,
             content,
           },
           decision === 'ask',
@@ -949,7 +958,7 @@ export function scopedFileTools(
           action: operation,
           path: key,
           content,
-          oldText: params.oldText,
+          oldText: effectiveOldText,
           pattern: params.pattern,
           writable: true,
         },
