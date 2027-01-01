@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  GlobeAltIcon,
   ChatBubbleLeftIcon as MessageSquare,
   CommandLineIcon as SquareTerminal,
   DocumentTextIcon as FileText,
@@ -15,6 +16,12 @@ import {
 } from '../../../modules/review/view';
 import { workspaceEntryTitle } from '../../../modules/workspace/view';
 import { useDocumentDrafts, DocumentTab } from '../../../modules/document/view';
+import {
+  BrowserTabView,
+  BrowserLabel,
+  BrowserIcon,
+  browserTitle,
+} from '../../../modules/browser/view';
 import { TerminalTab } from '../../../modules/terminal/view';
 import { t } from '../../../core/protocol/i18n';
 
@@ -35,6 +42,7 @@ export interface TabDescriptor {
   title: (tabId: TabId, client: QueryClient) => string;
   file?: true;
   label?: ComponentType<TabLabelProps>;
+  tabIcon?: ComponentType<Pick<TabLabelProps, 'tabId' | 'className'>>;
   wide?: (tabId: TabId) => boolean;
 }
 
@@ -73,6 +81,13 @@ export const registry: Record<TabKind, TabDescriptor> = {
     title: reviewTabTitle,
     file: true,
     wide: reviewTabWide,
+  },
+  browser: {
+    component: BrowserTabView,
+    icon: GlobeAltIcon,
+    label: BrowserLabel,
+    tabIcon: BrowserIcon,
+    title: browserTitle,
   },
   terminal: { component: TerminalTab, icon: SquareTerminal, title: () => 'Terminal' },
 };

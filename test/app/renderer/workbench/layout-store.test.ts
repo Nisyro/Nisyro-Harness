@@ -15,6 +15,7 @@ const bridge = vi.hoisted(() => {
   });
   return bridge;
 });
+import { useBrowser } from '../../../../src/modules/browser/view';
 import { useWorkbenchLayout } from '../../../../src/app/renderer/workbench/layout-store';
 
 const uuid = '00000000-0000-4000-8000-000000000002';
@@ -59,6 +60,67 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('browser tabs', () => {
+  const id = '00000000-0000-4000-8000-000000000003';
+  const tab = `browser:${id}` as const;
+  afterEach(() => useBrowser.setState({ pages: {} }));
+
+  it('removes expired tabs from restored layouts and activates the surviving tab', async () => {
+    installLayoutApi(() => ({
+      root: { type: 'group', id: 'primary', tabs: [tab, 'document:a'], active: tab, pinned: [tab] },
+      focus: 'primary',
+      maximized: null,
+    }));
+    await state().init(session(uuid));
+    expect(groups()[0]?.tabs).toEqual(['document:a']);
+    expect(groups()[0]?.active).toBe('document:a');
+    expect(groups()[0]?.pinned ?? []).toEqual([]);
+  });
+
+  it('splits a live page into an independent view and releases it on close', async () => {
+    installLayoutApi(() => null);
+    await state().init(session(uuid));
+    useBrowser.setState({
+      pages: {
+        [id]: {
+          active: id,
+          scope: uuid,
+          paused: false,
+          recent: [],
+          bookmarks: [],
+          tabs: [
+            {
+              id,
+              url: '',
+              local: true,
+              title: 'file.html',
+              error: null,
+              loading: false,
+              back: false,
+              forward: false,
+              zoom: 1,
+              muted: false,
+              matches: '',
+            },
+          ],
+        },
+      },
+    });
+    state().openTab(tab);
+    state().splitGroup('primary', 'vertical');
+    expect(groups().map((group) => group.tabs)).toEqual([[tab], []]);
+    expect(bridge.invoke).toHaveBeenCalledWith('browser:action', {
+      scope: uuid,
+      action: { type: 'duplicate', id },
+    });
+    state().closeTab(tab, 'primary');
+    expect(bridge.invoke).toHaveBeenCalledWith('browser:action', {
+      scope: uuid,
+      action: { type: 'close', id },
+    });
+  });
 });
 
 describe('init', () => {
@@ -187,6 +249,30 @@ describe('closeTab / closeTabs', () => {
   });
 });
 
+describe('background workbench tabs', () => {
+  beforeEach(() => installLayoutApi(() => null));
+  it('keeps the active document and focused split while adding a background browser tab exactly once', () => {
+    state().openTab('document:a');
+    state().openTab('document:b');
+    state().splitGroup('primary', 'vertical');
+    const side = groups()[1]!;
+    state().focusGroup(side.id);
+    const tab = 'browser:00000000-0000-4000-8000-000000000003' as const;
+    const active = findGroup(state().root, 'primary')!.active;
+    state().openTab(tab, 'primary', { background: true });
+    state().openTab(tab, side.id, { background: true });
+    expect(state().focus).toBe(side.id);
+    expect(findGroup(state().root, 'primary')!.active).toBe(active);
+    expect(
+      groups()
+        .flatMap((group) => group.tabs)
+        .filter((item) => item === tab),
+    ).toHaveLength(1);
+    state().openTab(tab);
+    expect(state().focus).toBe('primary');
+    expect(findGroup(state().root, 'primary')!.active).toBe(tab);
+  });
+});
 describe('moveTab / moveTabToEdge', () => {
   beforeEach(() => installLayoutApi(() => null));
 

@@ -1,5 +1,6 @@
 import { t as i18nT } from '../../core/protocol/i18n';
 import { defineModule } from '../../app/module';
+import { releaseBrowser } from '../browser';
 import { sessionTaskHistory } from '../../core/agent/tasks/task-history';
 import { statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -211,6 +212,7 @@ export const chatModule = defineModule({
         throw new Error(i18nT('chat.please_archive_it_before'));
       await deleteSession(id);
       deleteSessionLayout(id);
+      await releaseBrowser(id);
       pruneSessionNotices();
       publishNotificationState();
     }),

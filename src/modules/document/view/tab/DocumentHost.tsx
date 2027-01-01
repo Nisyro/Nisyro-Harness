@@ -34,11 +34,6 @@ export interface DocumentHost {
   release(entryId: string): Promise<boolean>;
   saveAsNewNote?(entryId: string, text: string): void;
   loadDocument(tabKey: TabId): Promise<LoadedDocument>;
-  readHtmlAsset?(
-    documentId: string,
-    path: string,
-  ): Promise<{ mime: string; content: string } | null>;
-  openLink(url: string): void;
   navigate: Navigate;
   onExported?(tabKey: TabId): void;
   quoteToChat?(sessionId: string, comment: ChatComment): void;

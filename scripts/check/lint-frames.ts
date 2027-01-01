@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../..');
-const allowed = join(root, 'src/ui/FrameView.tsx');
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((item) => {
@@ -14,11 +13,10 @@ function sourceFiles(dir: string): string[] {
 
 const problems: string[] = [];
 for (const file of sourceFiles(join(root, 'src'))) {
-  if (file === allowed) continue;
   const source = readFileSync(file, 'utf8');
   for (const match of source.matchAll(/srcDoc|<iframe\b/g)) {
     const line = source.slice(0, match.index).split('\n').length;
-    problems.push(`${relative(root, file)}:${line} 外部网页只能经 ui/FrameView 显示`);
+    problems.push(`${relative(root, file)}:${line} 外部网页只能经浏览器模块显示`);
   }
 }
 

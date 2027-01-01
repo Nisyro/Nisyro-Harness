@@ -102,6 +102,7 @@ export async function copyLink(site: DeployedSite) {
 export async function openPreview(site: DeployedSite) {
   try {
     const link = await deployClient.openPreview(site.id);
+    window.open(link.url, '_blank', 'noopener,noreferrer');
     showToast({
       variant: 'success',
       title: i18nT('deploy.preview_link_opened'),

@@ -1,3 +1,4 @@
+import { disconnectBrowser } from '../../modules/browser';
 import { t as i18nT } from '../../core/protocol/i18n';
 import {
   app,
@@ -67,6 +68,7 @@ import {
   settingsSearch,
 } from '../../modules/settings';
 import { applyMainLocale } from './i18n';
+import { runAppBoundHelper } from './app-bound-helper';
 import { t, type Locale } from '../../core/protocol/i18n';
 
 import Database from 'better-sqlite3';
@@ -113,10 +115,17 @@ ipcMain.on('window:content-ready', (event) => {
     void preloadPi().catch(console.error);
 });
 
+const appBoundHelper = process.argv.includes('--nisyro-app-bound-helper');
 const terminalSmokeTest = process.argv.includes('--terminal-smoke-test');
 const smokeTest = process.argv.includes('--smoke-test') || terminalSmokeTest;
 let startHidden = process.argv.includes('--hidden');
-if (smokeTest && !terminalSmokeTest) {
+if (appBoundHelper) {
+  const profile = mkdtempSync(join(tmpdir(), 'nisyro-abe-'));
+  app.setPath('userData', profile);
+  app.setPath('documents', profile);
+  app.setPath('home', profile);
+  runAppBoundHelper(process.argv);
+} else if (smokeTest && !terminalSmokeTest) {
   const profile = mkdtempSync(join(tmpdir(), 'nisyro-smoke-'));
   app.setPath('userData', profile);
   app.setPath('documents', profile);
@@ -130,7 +139,7 @@ if (smokeTest && !terminalSmokeTest) {
   mkdirSync(profile, { recursive: true });
   app.setPath('userData', profile);
 }
-const launchLocale = loadApplicationSettings(app.getPath('userData'));
+const launchLocale = appBoundHelper ? 'zh-CN' : loadApplicationSettings(app.getPath('userData'));
 function bootLocale(): Locale {
   if (launchLocale === 'en-US' || launchLocale === 'zh-CN') return launchLocale;
   try {
@@ -146,8 +155,8 @@ function bootLocale(): Locale {
   }
 }
 app.commandLine.appendSwitch('lang', bootLocale());
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) app.quit();
+const hasSingleInstanceLock = !appBoundHelper && app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock && !appBoundHelper) app.quit();
 const diagnostics = hasSingleInstanceLock && !smokeTest ? startAppDiagnostics() : undefined;
 let stopModules: (() => void)[] = [];
 let stopStorage: (() => void)[] = [];
@@ -262,11 +271,13 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
+  window.webContents.on('did-start-loading', disconnectBrowser);
   const updateBackground = () => window.setBackgroundColor(backgroundColor());
   nativeTheme.on('updated', updateBackground);
   attachContextMenu(window.webContents);
   window.on('closed', () => {
     nativeTheme.off('updated', updateBackground);
+    disconnectBrowser();
     mainWindow = undefined;
     closeAllTerminals();
   });

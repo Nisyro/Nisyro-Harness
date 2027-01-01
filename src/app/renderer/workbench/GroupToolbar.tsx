@@ -1,12 +1,14 @@
 import {
   ArrowsPointingInIcon as Minimize2,
   ArrowsPointingOutIcon as Maximize2,
+  GlobeAltIcon,
   EllipsisHorizontalIcon as Ellipsis,
   TableCellsIcon as Rows2,
   ViewColumnsIcon as Columns2,
   XMarkIcon as X,
 } from '@heroicons/react/24/outline';
 import type { GroupNode } from '../../../core/protocol/workbench';
+import { browserAction } from '../../../modules/browser/view';
 import { Button } from '../../../ui/Button';
 import {
   DropdownMenu,
@@ -47,6 +49,15 @@ export function GroupToolbar({ group }: { group: GroupNode }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onSelect={() => {
+              useWorkbenchLayout.getState().focusGroup(group.id);
+              browserAction({ type: 'open' });
+            }}
+          >
+            <GlobeAltIcon />
+            {t('browser.new')}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => splitGroup(group.id, 'horizontal')}>
             <Rows2 />
             {t('shell.split_down')}

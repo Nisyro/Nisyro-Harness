@@ -430,6 +430,20 @@ describe('按内容判定格式（无扩展名白名单）', () => {
       content: Buffer.from(PNG).toString('base64'),
     });
     expect(await readHtmlAsset(document, '../outside.png')).toBeNull();
+    write('bundle/local.js', 'window.ready = true');
+    write('bundle/module.mjs', 'export default 1');
+    write('bundle/hidden.json', '{}');
+    write('outside.js', 'window.ready = false');
+    for (const script of ['local.js', 'module.mjs'])
+      expect(await readHtmlAsset(document, script)).toMatchObject({ mime: 'text/javascript' });
+    for (const blocked of [
+      'hidden.json',
+      '../outside.js',
+      'file:local.js',
+      '..\\outside.js',
+      'index.html',
+    ])
+      expect(await readHtmlAsset(document, blocked)).toBeNull();
   });
 
   it('保存只写用户给的文本：CRLF 与 BOM 原样保留，原地覆写不换掉文件', async () => {

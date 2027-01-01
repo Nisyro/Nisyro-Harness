@@ -2,6 +2,7 @@ import { agentContract } from '../core/protocol/agent';
 import { capabilitiesContract } from '../core/protocol/capabilities';
 import type { Contract } from '../core/protocol/contract';
 import { llmContract } from '../core/protocol/llm';
+import { browserContract } from '../modules/browser/contract';
 import { chatContract } from '../modules/chat/contract';
 import { connectorsContract } from '../modules/connectors/contract';
 import { deployContract } from '../modules/deploy/contract';
@@ -39,4 +40,5 @@ export const contracts: Contract[] = [
   onboardingContract,
   searchContract,
   notificationsContract,
+  browserContract,
 ];

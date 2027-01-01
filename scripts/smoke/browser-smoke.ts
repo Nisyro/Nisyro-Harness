@@ -1,0 +1,844 @@
+import {
+  app,
+  dialog,
+  nativeImage,
+  WebContentsView,
+  desktopCapturer,
+  type BrowserWindow,
+  type View,
+} from 'electron';
+import { createServer } from 'node:http';
+import { existsSync, readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { exerciseAgent } from './browser-agent';
+import { page, interact, screenshot } from '../../src/modules/browser';
+
+const root = resolve('.');
+const profile = mkdtempSync(join(tmpdir(), 'nisyro-browser-'));
+for (const key of ['userData', 'home', 'documents']) app.setPath(key, profile);
+(app as typeof app & { setAppPath: (path: string) => void }).setAppPath(root);
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+process.argv.push('--terminal-smoke-test');
+let finishIconPage: (() => void) | undefined;
+const server = createServer((request, response) => {
+  if (request.url === '/tab.svg') {
+    response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+    response.end(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="7" fill="teal"/></svg>',
+    );
+    return;
+  }
+  if (request.url === '/first' && !finishIconPage) {
+    finishIconPage = () => serve();
+    return;
+  }
+  serve();
+  function serve() {
+    if (request.url === '/shared-check') {
+      const shared = request.headers.cookie?.split('; ').includes('theme=dark');
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(shared ? '<title>Shared theme</title>' : '<title>Missing preference</title>');
+      return;
+    }
+    if (request.url === '/file') {
+      response.writeHead(200, { 'Content-Disposition': 'attachment; filename="fixture.txt"' });
+      response.end('Browser file');
+      return;
+    }
+    response.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Frame-Options': 'DENY',
+    });
+    response.end(`<!DOCTYPE html><title>Browser fixture</title><link rel="icon" href="/tab.svg"><style>body{font:16px system-ui;padding:1rem;color:#242424}input,button{padding:.5rem;margin:.2rem}h2{font-weight:500}</style>
+ ${request.url?.endsWith('/agent') ? '<style>label + button{background:#d81716;color:white;border:0}#name{background:#1125df;color:white;border:0}</style>' : ''}<h2>Project notes</h2>
+ <label>Topic <input id="name"></label><button onclick="document.querySelector('output').textContent=document.querySelector('input').value;if(location.pathname.endsWith('/agent'))history.pushState({},'','#saved')">Save</button>
+ <p><output></output></p><a href="/second" target="_blank">Open details</a>
+ <div id="host"></div><script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button>Shadow</button>'</script>
+ <iframe srcdoc="<button>Nested</button>" title="Frame"></iframe>
+ <p id="path"></p><script>document.getElementById('path').textContent=location.pathname+location.search</script><input type="password" value="redacted">`);
+  }
+});
+app.once('browser-window-created', (_event, window) => {
+  window.webContents.setBackgroundThrottling(false);
+  window.webContents.once('did-finish-load', () => {
+    void run(window)
+      .then(() => {
+        console.log('Browser smoke passed');
+        app.exit(0);
+      })
+      .catch((error: unknown) => {
+        console.error(error);
+        app.exit(1);
+      });
+  });
+});
+createRequire(__filename)(join(root, 'out/main/index.cjs'));
+
+async function run(window: BrowserWindow) {
+  const js = (code: string) => window.webContents.executeJavaScript(code);
+  const wait = async (predicate: () => unknown, label: string) => {
+    const end = Date.now() + 6000;
+    do {
+      if (await predicate()) return;
+      await delay(60);
+    } while (Date.now() < end);
+    console.error(await js('document.body.innerText.slice(-900)'));
+    throw new Error('Timed out waiting for ' + label);
+  };
+  function children(parent: View, x = 0, y = 0) {
+    const result: { child: WebContentsView; bounds: Electron.Rectangle }[] = [];
+    for (const child of parent.children) {
+      const rect = child.getBounds();
+      const bounds = { ...rect, x: x + rect.x, y: y + rect.y };
+      if (child instanceof WebContentsView && child.webContents !== window.webContents)
+        result.push({ child, bounds });
+      else result.push(...children(child, bounds.x, bounds.y));
+    }
+    return result;
+  }
+  const views = () => children(window.contentView);
+  const nativeFrame = async (width: number, height: number) => {
+    const sources = await desktopCapturer.getSources({
+      types: ['window'],
+      thumbnailSize: { width, height },
+    });
+    return sources.find((item) => item.id === window.getMediaSourceId())?.thumbnail;
+  };
+  const capture = async (name: string, includeChildren = true) => {
+    if (!process.env.NISYRO_SMOKE_CAPTURE) return;
+    await delay(250);
+    const { width, height } = window.getContentBounds();
+    if (includeChildren && process.platform === 'win32') {
+      const frame = await nativeFrame(width, height);
+      if (frame && !frame.isEmpty()) {
+        writeFileSync(join(root, '.tools', name + '.png'), frame.toPNG());
+        return;
+      }
+    }
+    const pixels = (await window.webContents.capturePage()).resize({ width, height }).toBitmap();
+    for (const { child, bounds } of includeChildren ? views() : []) {
+      const content = (await child.webContents.capturePage())
+        .resize({ width: bounds.width, height: bounds.height })
+        .toBitmap();
+      for (let line = 0; line < bounds.height; line++) {
+        const offset = 4 * ((line + bounds.y) * width + bounds.x);
+        const row = 4 * bounds.width;
+        content.copy(pixels, offset, line * row, (line + 1) * row);
+      }
+    }
+    writeFileSync(
+      join(root, '.tools', name + '.png'),
+      nativeImage
+        .createFromBitmap(pixels, { width, height })
+        .resize({ width: Math.min(width, 1200) })
+        .toPNG(),
+    );
+  };
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const url = 'http://127.0.0.1:' + address.port + '/first';
+  window.show();
+  await wait(() => js('!!document.querySelector("[data-browser-open]")'), 'shell');
+  await wait(() => js('!!document.querySelector("[data-slot=prompt-input-toolbar]")'), 'chat');
+  const scope = await js('document.querySelector("[data-tab^=\\"chat:\\"]").dataset.tab.slice(5)');
+  const call = (name: string, input?: unknown) =>
+    js('window.nisyro.bridge.invoke("browser:' + name + '",' + JSON.stringify(input) + ')');
+  const state = () => call('state', scope);
+  const action = (action: object) => call('action', { scope, action });
+  const view = () => views()[0]?.child;
+  await js('window.open(' + JSON.stringify(url) + ',"_blank","noopener")');
+  await wait(
+    () => finishIconPage && js('!!document.querySelector("[data-browser-loading]")'),
+    'loading icon',
+  );
+  const iconRect = await js(
+    'document.querySelector("[data-browser-loading]").getBoundingClientRect().toJSON()',
+  );
+  assert.equal(
+    await js(
+      'document.querySelector("[data-browser-loading]").matches("[role=tab] > :first-child")',
+    ),
+    true,
+  );
+  finishIconPage?.();
+  await wait(
+    async () => view() && view()?.webContents.getTitle() === 'Browser fixture',
+    'embedded page',
+  );
+  const iconSelector = '[role=tab][data-active=true] > img:first-child';
+  await wait(
+    () => js('document.querySelector(' + JSON.stringify(iconSelector) + ')?.naturalWidth === 16'),
+    'site favicon',
+  );
+  const faviconRect = await js(
+    'document.querySelector(' + JSON.stringify(iconSelector) + ').getBoundingClientRect().toJSON()',
+  );
+  assert.equal(faviconRect.width, iconRect.width);
+  assert.equal(faviconRect.height, iconRect.height);
+  assert.equal(await js('document.querySelector("[data-browser-loading]") === null'), true);
+  const embedded = view();
+  assert.ok(embedded);
+  const wc = embedded.webContents;
+  assert.equal(
+    await wc.executeJavaScript('typeof window.nisyro + ":" + typeof require'),
+    'undefined:undefined',
+  );
+  assert.notEqual(wc.session, window.webContents.session);
+  const shared = wc.session;
+  await wait(() => wc.executeJavaScript('document.readyState==="complete"'), 'page ready');
+  await wait(async () => {
+    const frame = await wc
+      .capturePage(undefined, { stayAwake: true, stayHidden: true })
+      .catch(() => null);
+    if (!frame || frame.isEmpty()) return false;
+    if (process.env.NISYRO_SMOKE_CAPTURE)
+      writeFileSync(join(root, '.tools/fixture.png'), frame.toPNG());
+    return true;
+  }, 'first browser frame');
+  if (process.env.NISYRO_SMOKE_CAPTURE && process.platform === 'win32') {
+    const { width, height } = window.getContentBounds();
+    const bounds = views().find(({ child }) => child === embedded)?.bounds;
+    assert.ok(bounds);
+    const radius = await js(
+      'parseFloat(getComputedStyle(document.querySelector("[data-browser-tab]")).borderBottomRightRadius)',
+    );
+    assert.equal(
+      radius,
+      await js(
+        'parseFloat(getComputedStyle(document.querySelector("#app-main")).borderBottomRightRadius)',
+      ),
+    );
+    const inset = Math.floor((radius * window.webContents.getZoomFactor()) / 6);
+    assert.ok(inset > 0);
+    await wc.executeJavaScript('document.documentElement.style.background = "rgb(240,20,30)"');
+    try {
+      await wait(async () => {
+        const frame = await nativeFrame(width, height);
+        if (!frame || frame.isEmpty()) return false;
+        const pixels = frame.resize({ width, height }).toBitmap();
+        const top = bounds.y + inset;
+        const bottom = bounds.y + bounds.height - inset - 1;
+        const red = (x: number, y: number) => {
+          const pos = (y * width + x) * 4;
+          return pixels.readUInt8(pos + 2) > 190 && pixels.readUInt8(pos + 1) < 70;
+        };
+        return (
+          [bounds.x + inset, bounds.x + bounds.width - inset - 1].every(
+            (x) => red(x, top) && !red(x, bottom),
+          ) && red(bounds.x + Math.floor(bounds.width / 2), bottom)
+        );
+      }, 'native web content square at the top and clipped at both bottom corners');
+    } finally {
+      await wc.executeJavaScript('document.documentElement.style.removeProperty("background")');
+    }
+  }
+  const decision = wc.executeJavaScript(`confirm('Cancel this edit?')`);
+  await wait(
+    () =>
+      js('document.querySelector("[data-page-dialog]")?.textContent.includes("Cancel this edit?")'),
+    'native dialog',
+  );
+  await capture('browser-confirm', false);
+  await js('document.querySelector("[data-page-dismiss]").click()');
+  assert.equal(await decision, false);
+  const alert = wc.executeJavaScript(`alert('Saved');true`);
+  await wait(() => js('!!document.querySelector("[data-page-accept]")'), 'native alert');
+  await js('document.querySelector("[data-page-accept]").click()');
+  assert.equal(await alert, true);
+  const saveDialog = dialog.showSaveDialog;
+  const exportPath = join(profile, 'browser-export.pdf');
+  let exportCalls = 0;
+  let cancelled = true;
+  try {
+    Object.assign(dialog, {
+      showSaveDialog: async () => {
+        exportCalls++;
+        return { canceled: cancelled, filePath: exportPath };
+      },
+    });
+    await action({ type: 'exportPdf', id: (await state()).active });
+    assert.equal(exportCalls, 1);
+    assert.equal(existsSync(exportPath), false);
+    cancelled = false;
+    await js(
+      `document.querySelector('button[aria-label="更多浏览器操作"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}))`,
+    );
+    await wait(
+      () => js('!!document.querySelector("[data-browser-export-pdf]")'),
+      'PDF export menu',
+    );
+    await capture('browser-pdf-menu', false);
+    await js('document.querySelector("[data-browser-export-pdf]").click()');
+    await wait(() => existsSync(exportPath), 'PDF export');
+    assert.equal(exportCalls, 2);
+    const exported = readFileSync(exportPath);
+    assert.equal(exported.subarray(0, 5).toString(), '%PDF-');
+    assert.ok(exported.subarray(-200).toString().includes('%%EOF'));
+  } finally {
+    dialog.showSaveDialog = saveDialog;
+  }
+  const tab = { contents: wc, revision: 1 };
+  const inspected = z
+    .object({ elements: z.array(z.object({ name: z.string(), ref: z.string() })) })
+    .parse(await page(tab, { action: 'inspect', offset: 0, limit: 30 }));
+  const get = (name: string) => {
+    const item = inspected.elements.find((item) => item.name === name);
+    assert.ok(item, JSON.stringify(inspected));
+    return item.ref;
+  };
+  const crop = await screenshot(tab, { ref: get('Save'), padding: 3 });
+  assert.equal(crop.clip?.ref, get('Save'));
+  assert.ok(
+    crop.clip &&
+      crop.clip.width < crop.clip.viewport.width &&
+      crop.pixels.width > 10 &&
+      crop.pixels.height > 10,
+  );
+  assert.ok(crop.images[0]?.dataUrl.startsWith('data:image/jpeg;base64,'));
+  assert.ok(get('Nested'));
+  assert.ok(get('Shadow'));
+  await interact(tab, { action: 'fill', ref: get('Topic'), text: 'Embedded preview' }, () => {});
+  await interact(tab, { action: 'click', ref: get('Save') }, () => {});
+  await capture('first');
+  await wc.executeJavaScript("document.querySelector('#host').remove()");
+  await assert.rejects(page(tab, { action: 'locate', ref: get('Shadow') }));
+  await wait(
+    () => wc.executeJavaScript('document.querySelector("output").innerText==="Embedded preview"'),
+    'model input and click',
+  );
+  assert.ok((await screenshot(tab)).images[0]?.dataUrl.startsWith('data:image/jpeg;base64,'));
+  await assert.rejects(
+    interact(tab, { action: 'fill', selector: 'input[type=password]', text: 'invalid' }, () => {}),
+  );
+  wc.focus();
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'L', modifiers: ['control'] });
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'L', modifiers: ['control'] });
+  await wait(
+    () => js('document.activeElement?.value === ' + JSON.stringify(url)),
+    'focus browser address',
+  );
+  const id = (await state()).active;
+  assert.equal((await call('state', 'another-session')).tabs.length, 0);
+  await action({ type: 'navigate', id, address: url + '/next' });
+  await wait(
+    async () => (await state()).tabs[0].back && wc.getURL() === url + '/next',
+    'navigation',
+  );
+  await action({ type: 'back', id });
+  await wait(async () => (await state()).tabs[0].forward && wc.getURL() === url, 'back');
+  await action({ type: 'forward', id });
+  await wait(
+    async () => wc.getURL() === url + '/next' && !(await state()).tabs[0].loading,
+    'forward',
+  );
+  await action({ type: 'back', id });
+  await wait(async () => wc.getURL() === url && !(await state()).tabs[0].loading, 'history');
+  const defaults = await call('preferences');
+  await call('update', { ...defaults, downloads: false });
+  let blocked = false;
+  wc.session.once('will-download', (event) => {
+    blocked = event.defaultPrevented;
+    event.preventDefault();
+  });
+  wc.downloadURL(new URL('/file', url).href);
+  await wait(() => blocked, 'disabled downloads');
+  await call('update', defaults);
+  await action({ type: 'bookmark', id });
+  assert.equal((await state()).bookmarks.length, 1);
+  await js(
+    `document.querySelector('button[aria-label="更多浏览器操作"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}))`,
+  );
+  await wait(() => js('!!document.querySelector("[data-browser-library-toggle]")'), 'library menu');
+  await js('document.querySelector("[data-browser-library-toggle]").click()');
+  await wait(
+    () =>
+      !view() &&
+      js(
+        '!!document.querySelector("[data-browser-bookmarks] li") && !!document.querySelector("[data-browser-recent] li")',
+      ),
+    'bookmarks and recent pages',
+  );
+  await capture('browser-library');
+  assert.equal(
+    await js(
+      'document.querySelectorAll("[data-browser-library] input:not([type=checkbox]), [data-browser-recent] [data-slot=icon-button]").length',
+    ),
+    0,
+  );
+  assert.equal(await js('document.querySelectorAll("[data-browser-toolbar] input").length'), 1);
+  assert.equal(await js('!!document.querySelector("[data-browser-recent] h3 time")'), true);
+  await js('document.querySelector("[data-browser-return]").click()');
+  await wait(() => view() === embedded, 'return to existing page');
+  await action({ type: 'find', id, text: 'notes', next: false, forward: true });
+  await wait(async () => Boolean((await state()).tabs[0].matches), 'find in page');
+  await action({ type: 'find', id, text: '', next: false, forward: true });
+  for (const width of [600, 900, 1100, 1560]) {
+    window.setSize(width, 760);
+    await wait(async () => {
+      const expected = await js(
+        'document.querySelector("[data-browser-tab]")?.getBoundingClientRect().width',
+      );
+      return (
+        expected > 200 &&
+        Math.abs(embedded.getBounds().width - expected * window.webContents.getZoomFactor()) < 2
+      );
+    }, 'tab resize ' + width);
+    await capture('browser-' + width);
+  }
+  await js('document.querySelector("button[aria-label=向右分屏]").click()');
+  await wait(
+    async () => (await state()).tabs.length === 2 && views().length >= 2,
+    'split browser tabs',
+  );
+  const splitId = (await state()).active;
+  assert.notEqual(splitId, id);
+  await js(
+    'document.querySelector("[data-tab=\\"browser:' +
+      splitId +
+      '\\"]").dispatchEvent(new MouseEvent("auxclick",{bubbles:true,button:1}))',
+  );
+  await wait(async () => (await state()).tabs.length === 1 && view() === embedded, 'close split');
+  await wc.executeJavaScript('document.querySelector("a").click()');
+  await wait(async () => (await state()).tabs.length === 2, 'new tab');
+  await action({ type: 'select', id });
+  await js('document.querySelector("[data-tab^=\\"chat:\\"]").click()');
+  await wait(() => !view(), 'hide');
+  await js('document.querySelector("[data-tab=\\"browser:' + id + '\\"]").click()');
+  await wait(() => view() === embedded, 'resume same page');
+  const documentId = join(profile, 'example.html');
+  const text =
+    '<title>Local</title><link rel="stylesheet" href="style.css"><p>Local</p><script src="local.js"></script>';
+  writeFileSync(documentId, text);
+  writeFileSync(join(profile, 'style.css'), 'p{color:rgb(12, 34, 56)}');
+  writeFileSync(join(profile, 'local.js'), 'document.querySelector("p").innerText="Interactive"');
+  const source = { documentId, text, title: 'example.html' };
+  await action({ type: 'preview', source });
+  await wait(() => view()?.webContents.getTitle() === 'Local', 'local preview');
+  const local = view()!.webContents;
+  await wait(
+    () => local.executeJavaScript('document.querySelector("p").innerText==="Interactive"'),
+    'relative script',
+  );
+  assert.equal(
+    await local.executeJavaScript('getComputedStyle(document.querySelector("p")).color'),
+    'rgb(12, 34, 56)',
+  );
+  assert.equal(
+    await local.executeJavaScript('fetch(' + JSON.stringify(url) + ').then(()=>true,()=>false)'),
+    false,
+  );
+  const localPdf = join(profile, 'local-export.pdf');
+  try {
+    Object.assign(dialog, {
+      showSaveDialog: async () => ({ canceled: false, filePath: localPdf }),
+    });
+    await action({ type: 'exportPdf', id: (await state()).active });
+    assert.equal(readFileSync(localPdf).subarray(0, 5).toString(), '%PDF-');
+  } finally {
+    dialog.showSaveDialog = saveDialog;
+  }
+  const count = (await state()).tabs.length;
+  await local.executeJavaScript('window.open(' + JSON.stringify(url) + ')');
+  await local.executeJavaScript('document.title = "Local"');
+  assert.equal((await state()).tabs.length, count);
+  await action({ type: 'duplicate', id: (await state()).active });
+  await wait(
+    () => view()?.webContents !== local && view()?.webContents.getTitle() === 'Local',
+    'copy local preview',
+  );
+  assert.equal((await state()).tabs.length, count + 1);
+  const copy = view()!.webContents;
+  assert.notEqual(copy.session, local.session);
+  const point = await copy.executeJavaScript(`(() => {
+    const a = document.createElement("a");
+    a.href = ${JSON.stringify(url)};
+    a.textContent = "Visit fixture";
+    document.body.append(a);
+    const rect = a.getBoundingClientRect();
+    return { x:Math.round(rect.x + 5), y:Math.round(rect.y + 5) };
+  })()`);
+  copy.focus();
+  copy.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
+  copy.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point });
+  await wait(() => view()?.webContents.getURL() === url, 'local HTML link to new browser tab');
+  await action({ type: 'close', id: (await state()).active });
+  await wait(() => view()?.webContents === copy, 'return to local preview');
+  const prefs = await call('preferences');
+  await call('update', { ...prefs, scripts: false });
+  await action({ type: 'preview', source });
+  await wait(
+    () => view()?.webContents !== copy && view()?.webContents.getTitle() === 'Local',
+    'script-free preview',
+  );
+  assert.equal(
+    await view()!.webContents.executeJavaScript('document.querySelector("p").innerText'),
+    'Local',
+  );
+  assert.ok(shared.isPersistent());
+  assert.ok((await call('state', 'another-session')).recent.length);
+  await shared.cookies.set({ url, name: 'theme', value: 'dark', path: '/' });
+  await call('action', {
+    scope: 'another-session',
+    action: { type: 'open', address: new URL('/shared-check', url).href },
+  });
+  await wait(
+    async () =>
+      (await call('state', 'another-session')).tabs.some(
+        (item: { title: string; loading: boolean }) =>
+          item.title === 'Shared theme' && !item.loading,
+      ),
+    'second task page',
+  );
+  assert.equal((await call('state', 'another-session')).tabs.length, 1);
+  await call('action', { scope: 'another-session', action: { type: 'closeAll' } });
+  assert.ok((await state()).tabs.length > 0);
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
+  await call('clear');
+  await wait(() => !view(), 'close task tabs');
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
+  assert.ok((await state()).recent.length);
+  await call('clearData', { history: 'day', cache: false, cookies: false });
+  assert.equal((await state()).recent.length, 0);
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
+  await call('clearData', { history: null, cache: true, cookies: false });
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
+  await call('clearData', { history: null, cache: false, cookies: true });
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 0);
+  assert.equal((await state()).tabs.length, 0);
+  assert.equal((await state()).bookmarks.length, 1);
+  for (const suffix of [
+    '',
+    '/news',
+    '/read',
+    '/projects',
+    '/details',
+    '?query=' + 'long'.repeat(40),
+  ]) {
+    const address = url + suffix;
+    await action({ type: 'open', address });
+    await wait(async () => (await state()).recent[0]?.url === address, 'record history entry');
+  }
+  await action({ type: 'closeAll' });
+  await action({ type: 'open' });
+  await wait(
+    () => js('document.querySelectorAll("[data-browser-recent] li").length === 6'),
+    'recent visits on new tab',
+  );
+  const expectedPages = await js(
+    'Array.from(document.querySelectorAll("[data-browser-recent] [data-visit]"), b => b.title).slice(0,2)',
+  );
+  for (const index of [0, 1])
+    await js(
+      'document.querySelectorAll("[data-browser-recent] input[type=checkbox]")[' +
+        index +
+        '].click()',
+    );
+  await wait(
+    () =>
+      js(
+        'document.querySelector("[data-browser-recent] [data-history-selection]")?.textContent.includes("已选择 2 项")',
+      ),
+    'select recent pages',
+  );
+  await capture('browser-recent-selected');
+  await js(
+    'document.querySelector("[data-browser-recent] [data-history-selection] button:last-child").click()',
+  );
+  await wait(async () => {
+    const snapshot = await state();
+    return (
+      snapshot.tabs.length === 3 &&
+      snapshot.tabs[1].url === expectedPages[0] &&
+      snapshot.tabs[2].url === expectedPages[1] &&
+      snapshot.active === snapshot.tabs[1].id &&
+      snapshot.tabs.every((tab: { loading: boolean }) => !tab.loading)
+    );
+  }, 'open selected pages in separate tabs');
+  assert.equal((await state()).recent.length, 6);
+  await action({ type: 'closeAll' });
+  await js('document.querySelector("button[aria-label=设置]").click()');
+  await wait(
+    () => js('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="浏览器")'),
+    'browser preferences entry',
+  );
+  await js(
+    '[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="浏览器").click()',
+  );
+  await wait(
+    () => js('!!document.querySelector("[data-setting-id=browser-links]")'),
+    'browser preferences',
+  );
+  assert.equal(
+    await js(`(() => {
+    const labels = [...document.querySelectorAll('button')].map(item => item.textContent.trim());
+    return labels[labels.indexOf('个性化') + 1] === '浏览器';
+  })()`),
+    true,
+  );
+  assert.equal((await call('preferences')).retentionDays, 90);
+  assert.equal(
+    await js(
+      'document.querySelector("[data-setting-id=browser-retention]").textContent.includes("90")',
+    ),
+    true,
+  );
+  await js('document.querySelector("[data-setting-id=browser-history] button").click()');
+  await wait(
+    () => js('!!document.querySelector("[data-browser-history] input")'),
+    'history search',
+  );
+  assert.equal(
+    await js(
+      'document.querySelector("[data-browser-history]").closest("[data-slot=dialog-content]").offsetWidth',
+    ),
+    480,
+  );
+  await wait(() => js('document.querySelectorAll("[data-visit]").length === 6'), 'grouped history');
+  assert.equal(await js('document.querySelectorAll("[data-browser-history] h3").length'), 1);
+  assert.match(
+    await js('document.querySelector("[data-browser-history] h3").textContent'),
+    /^今天 · \d{4}-\d{2}-\d{2}$/,
+  );
+  assert.equal(
+    await js(
+      'document.querySelector("[data-browser-history] li").scrollWidth <= document.querySelector("[data-browser-history] li").clientWidth',
+    ),
+    true,
+  );
+  await capture('browser-history');
+  const selectTwo = async () => {
+    await js('document.querySelectorAll("[data-browser-history] input[type=checkbox]")[0].click()');
+    await js('document.querySelectorAll("[data-browser-history] input[type=checkbox]")[1].click()');
+    await wait(
+      () =>
+        js(
+          'document.querySelector("[data-history-selection]")?.textContent.includes("已选择 2 项")',
+        ),
+      'select history',
+    );
+  };
+  await selectTwo();
+  const checkHistoryEdges = async (scrollable: boolean) => {
+    const edges = await js(`(() => {
+      const root = document.querySelector('[data-browser-history]');
+      const box = selector => root.querySelector(selector).getBoundingClientRect();
+      const list = root.querySelector('section').parentElement;
+      const search = box('input[type=search]');
+      const card = box('ul');
+      const remove = box('[data-history-selection] button:last-child');
+      const open = box('li button:last-child');
+      const result = [list.scrollHeight > list.clientHeight, card.left - search.left, card.right - search.right, remove.right - open.right, box('h3').left - box('li input').left];
+      return result;
+    })()`);
+    console.log('History edges', edges);
+    assert.deepEqual(edges, [scrollable, 0, 0, 0, 0]);
+  };
+  await checkHistoryEdges(true);
+  await capture('browser-history-selected');
+  await js('document.querySelector("[data-history-selection] button").click()');
+  await wait(
+    () =>
+      js(
+        '!document.querySelector("[data-browser-history] input:checked, [data-history-selection]")',
+      ),
+    'cancel selection',
+  );
+  await selectTwo();
+  for (const index of [2, 3, 4]) {
+    await js(
+      'document.querySelectorAll("[data-browser-history] input[type=checkbox]")[' +
+        index +
+        '].click()',
+    );
+  }
+  await js('document.querySelector("[data-history-selection] button:last-child").click()');
+  await wait(
+    () => js('document.querySelectorAll("[data-visit]").length === 1'),
+    'delete selected visits',
+  );
+  assert.equal((await state()).recent[0].url, url);
+  await wait(
+    () => js('!!document.querySelector("[data-browser-history] li input:enabled")'),
+    'finish deletion',
+  );
+  await js('document.querySelector("[data-browser-history] li input").click()');
+  await wait(() => js('!!document.querySelector("[data-history-selection]")'), 'select last visit');
+  await checkHistoryEdges(false);
+  await capture('browser-history-single');
+  await js('document.querySelector("[data-browser-history] li [data-slot=icon-button]").click()');
+  await wait(() => js('!document.querySelector("[data-visit]")'), 'delete one visit');
+  assert.equal((await state()).recent.length, 0);
+  await js('document.querySelector("[data-slot=dialog-close]").click()');
+  await wait(() => js('!document.querySelector("[data-browser-history]")'), 'close history');
+  await capture('browser-preferences');
+  await js(
+    'document.querySelector("[data-setting-id=browser-clear]").scrollIntoView({block:"center"})',
+  );
+  await capture('browser-preferences-data');
+  await js('document.querySelector("[data-setting-id=browser-clear] button").click()');
+  await wait(() => js('!!document.getElementById("delete-history")'), 'clear browser data dialog');
+  assert.equal(await js('document.getElementById("delete-history").checked'), true);
+  assert.equal(await js('document.getElementById("delete-cookies").checked'), false);
+  await capture('browser-clear-dialog');
+  await js('document.getElementById("delete-history").click()');
+  assert.equal(
+    await js('document.querySelector("[data-slot=dialog-footer] button:last-child").disabled'),
+    true,
+  );
+  await js('document.querySelector("[data-slot=dialog-footer] button").click()');
+  await wait(() => js('!document.getElementById("delete-history")'), 'dismiss clear dialog');
+  await js('document.querySelector("[data-setting-id=browser-links] button").click()');
+  await wait(
+    async () => (await call('preferences')).internal === false,
+    'toggle default link handling',
+  );
+  await js('document.querySelector("[data-browser-open]").click()');
+  await wait(
+    async () =>
+      (await state()).tabs.length === 1 &&
+      (await js('!!document.querySelector("[data-tab^=browser]")')),
+    'new browser tab from settings',
+  );
+  const blank = (await state()).active;
+  await wait(() => js('!!document.querySelector("form input[placeholder]")'), 'address bar');
+  await capture('browser-start');
+  await js(`(() => {
+    const input = document.querySelector('form input[placeholder]');
+    input.value = ${JSON.stringify(url)};
+    input.form.requestSubmit();
+  })()`);
+  await wait(() => view()?.webContents.getURL() === url, 'address submission');
+  assert.equal((await state()).active, blank);
+  await action({ type: 'close', id: blank });
+  await wait(() => !view(), 'close last page');
+  await action({ type: 'restore' });
+  await wait(() => view()?.webContents.getURL() === url, 'reopen closed page');
+  assert.notEqual((await state()).active, blank);
+  await wait(() => view()?.webContents.getTitle() === 'Browser fixture', 'restored page ready');
+  await js('document.querySelector("[data-tab^=\\"chat:\\"]").click()');
+  await wait(() => !view(), 'activate chat before asking agent');
+  await call('update', { ...prefs, internal: true });
+  await exerciseAgent(window, scope, url + '/agent');
+  await wait(
+    () => view()?.webContents.getURL() === url + '/agent#saved',
+    'program returned to the original workbench tab',
+  );
+  await wait(() => js('!!document.querySelector("[data-browser-resume]")'), 'review handoff');
+  const paused = await state();
+  assert.equal(paused.paused, true);
+  assert.deepEqual(paused.handoff, { tabId: paused.active, reason: 'review' });
+  await capture('browser-handoff');
+  await js('document.querySelector("[data-browser-resume]").click()');
+  await wait(
+    async () =>
+      !(await state()).paused && (await js('!document.querySelector("[data-browser-handoff]")')),
+    'resume model access',
+  );
+  const follow = await state();
+  assert.equal(follow.handoff, undefined);
+  assert.equal(follow.active, paused.active);
+  assert.equal(follow.tabs.length, 3);
+  assert.ok(follow.active);
+  const child = follow.tabs.find(
+    (tab: { url: string }) => tab.url === new URL('/second', url).href,
+  );
+  assert.ok(child && child.id !== follow.active);
+  assert.ok(
+    follow.actions.some(
+      (action: { action: string; tabId: string; status: string }) =>
+        action.action === 'returnToOpener' && action.tabId === child.id && action.status === 'ok',
+    ),
+  );
+  await action({ type: 'close', id: child.id });
+  await wait(
+    async () =>
+      view()?.webContents.getURL() === url + '/agent#saved' &&
+      (await js('!!document.querySelector("[data-slot=prompt-input-toolbar]")')),
+    'agent page beside chat',
+  );
+  assert.equal((await state()).tabs.length, 2);
+  assert.equal(
+    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
+    'Agent draft',
+  );
+  await capture('browser-agent');
+  await js('document.querySelector("[data-activity-toggle]").click()');
+  await wait(
+    () => js('document.querySelectorAll("[data-activity-result=ok]").length===8'),
+    'eight successful source tab steps',
+  );
+  const review = await js('document.querySelector("[data-browser-activity]").innerText');
+  assert.match(review, /填写/);
+  assert.match(review, /第 10\/10 步/);
+  assert.equal(review.match(/截图/g)?.length, 2);
+  assert.match(review, /读取内容/);
+  assert.match(review, /等待页面/);
+  assert.match(review, /点击/);
+  assert.doesNotMatch(review, /Agent draft/);
+  await capture('browser-activity');
+  await js('document.querySelector("[data-activity-filter]").click()');
+  await wait(() => js('!document.querySelector("[data-activity-result]")'), 'review filter');
+  await js('document.querySelector("[data-activity-filter]").click()');
+  await wait(
+    () => js('document.querySelectorAll("[data-activity-result]").length===8'),
+    'restore action list',
+  );
+  await js('document.querySelector("[data-activity-clear]").click()');
+  await wait(async () => !(await state()).actions.length, 'clear activity');
+  await js('document.querySelector("[data-activity-close]").click()');
+  await wait(
+    () => js('!document.querySelector("[data-browser-activity]")'),
+    'dismiss agent activity',
+  );
+  assert.equal(
+    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
+    'Agent draft',
+  );
+  const beforeProgress = await state();
+  const targetTab = beforeProgress.active;
+  const showStep = (tabId: string, index: number) =>
+    window.webContents.send('browser:changed', {
+      ...beforeProgress,
+      activity: 'acting',
+      program: {
+        tabId,
+        programId: crypto.randomUUID(),
+        nextStep: index,
+        total: 6,
+        revision: 1,
+        status: 'running',
+      },
+    });
+  const progressText = () => js('document.querySelector("[data-browser-progress]")?.textContent');
+  showStep(targetTab, 1);
+  await wait(async () => (await progressText()) === '2/6', 'show active program progress');
+  await capture('browser-program-progress');
+  showStep(targetTab, 4);
+  await wait(async () => (await progressText()) === '5/6', 'update program progress');
+  showStep(crypto.randomUUID(), 1);
+  await wait(async () => !(await progressText()), 'hide progress for another tab');
+  showStep(targetTab, 5);
+  await wait(async () => (await progressText()) === '6/6', 'last program step');
+  window.webContents.send('browser:changed', beforeProgress);
+  await wait(async () => !(await progressText()), 'clear completed program progress');
+  const href = JSON.stringify(url + '/agent');
+  await wait(
+    () =>
+      js(
+        `Array.from(document.querySelectorAll("[data-web-link]")).some(node => node.textContent.includes(${href}))`,
+      ),
+    'chat link rendered',
+  );
+  await js(
+    `Array.from(document.querySelectorAll("[data-web-link]")).find(node => node.textContent.includes(${href})).click()`,
+  );
+  await wait(async () => (await state()).tabs.length === 3, 'chat message link');
+  await call('clear');
+  server.close();
+}

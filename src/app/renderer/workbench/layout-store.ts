@@ -29,6 +29,7 @@ import {
 } from './layout-schema';
 import type { EdgeZone } from './tab-dnd';
 import { workspaceClient } from '../../../modules/workspace/view';
+import { browserPage, closeBrowserTab, duplicateBrowser } from '../../../modules/browser/view';
 import { terminalClient } from '../../../modules/terminal/view';
 import { showToast } from '../../../ui/Toast';
 import { errorMessage } from '../../../core/protocol/contract';
@@ -66,7 +67,7 @@ type Store = {
   openTab(
     tabId: TabId,
     targetGroupId?: string,
-    options?: { preview?: boolean; index?: number },
+    options?: { preview?: boolean; index?: number; background?: boolean },
   ): void;
   keepTab(tabId: TabId, groupId?: string): void;
   closeTab(tabId: TabId, groupId?: string): void;
@@ -204,6 +205,15 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
     }
     if (token !== get().initToken) return;
     const layout = parseWorkbenchLayout(saved);
+    if (layout) {
+      for (const group of walkGroups(layout.root)) {
+        const tabs = group.tabs.filter((id) => !id.startsWith('browser:') || browserPage(id));
+        if (tabs.length === group.tabs.length) continue;
+        group.tabs = tabs;
+        group.pinned = group.pinned?.filter((id) => tabs.includes(id));
+        if (group.active && !tabs.includes(group.active)) group.active = tabs[0] ?? null;
+      }
+    }
     const next = collapseEmptyGroups(layout ?? createDefaultLayout());
     set({
       owner,
@@ -223,7 +233,9 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
   },
 
   openTab: (tabId, targetGroupId, options) => {
-    if (isFileTab(tabId)) set({ lastFileTab: tabId });
+    if (options?.background && walkGroups(get().root).some((group) => group.tabs.includes(tabId)))
+      return;
+    if (isFileTab(tabId) && !options?.background) set({ lastFileTab: tabId });
     const { root, focus } = get();
     if (!targetGroupId) {
       const existing = walkGroups(root).find((group) => group.tabs.includes(tabId));
@@ -250,7 +262,8 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
       schedulePersist();
       return;
     }
-    const preview = options?.preview && !useEditorSettings.getState().newTabs;
+    const preview =
+      !options?.background && options?.preview && !useEditorSettings.getState().newTabs;
     const replaced = preview ? group.preview : undefined;
     if (!replaced && group.tabs.length >= maxTabsPerGroup) {
       notifyCapacityLimit();
@@ -266,10 +279,10 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
               0,
               tabId,
             ),
-        active: tabId,
+        active: options?.background ? (node.active ?? tabId) : tabId,
         preview: preview ? tabId : node.preview,
       })),
-      focus: groupId,
+      focus: options?.background ? focus : groupId,
     });
     schedulePersist();
   },
@@ -312,6 +325,11 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
       if (nextMaximized === group.id) nextMaximized = null;
     }
     set({ root: nextRoot, focus: nextFocus, maximized: nextMaximized });
+    if (
+      tabId.startsWith('browser:') &&
+      !walkGroups(nextRoot).some((node) => node.tabs.includes(tabId))
+    )
+      closeBrowserTab(tabId);
     if (
       tabId.startsWith('terminal:') &&
       !walkGroups(nextRoot).some((node) => node.tabs.includes(tabId))
@@ -440,11 +458,12 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
     const { root } = get();
     const group = findGroup(root, groupId);
     if (!group?.active) return;
+    const duplicate = !emptyNew && group.active.startsWith('browser:');
     const newGroup: GroupNode = {
       type: 'group',
       id: nextGroupId(root),
-      tabs: emptyNew ? [] : [group.active],
-      active: emptyNew ? null : group.active,
+      tabs: emptyNew || duplicate ? [] : [group.active],
+      active: emptyNew || duplicate ? null : group.active,
     };
     const nextRoot = replaceGroupNode(root, groupId, () => ({
       type: 'split',
@@ -457,6 +476,7 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
       return;
     }
     set({ root: nextRoot, focus: newGroup.id, maximized: null });
+    if (duplicate) duplicateBrowser(group.active);
     schedulePersist();
   },
 

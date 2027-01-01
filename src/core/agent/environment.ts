@@ -571,6 +571,7 @@ function domainResult(result: unknown) {
   const { images, ...body } = result;
   const pages = pageImageSchema.safeParse(images);
   if (!pages.success) return { body: result, blocks: [] };
+  if (pages.data.length === 1 && 'pixels' in body) return { body, blocks: imageBlocks(pages.data) };
   const blocks = pages.data.flatMap((image) => [
     { type: 'text' as const, text: image.label ?? 'Page ' + image.page },
     ...imageBlocks([image]),

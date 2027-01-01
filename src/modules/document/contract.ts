@@ -51,13 +51,6 @@ export const documentContract = defineContract(
       input: officeTarget.extend(officeFile.shape),
       output: officeFile.shape.revision.nullable(),
     },
-    readHtmlAsset: {
-      input: z.object({
-        documentId: z.string().min(1).max(32_767),
-        path: z.string().min(1).max(4096),
-      }),
-      output: z.object({ mime: z.string(), content: z.string() }).nullable(),
-    },
     saveNote: {
       input: z.object({
         id: entryId,

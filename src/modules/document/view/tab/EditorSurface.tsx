@@ -47,7 +47,7 @@ import {
 } from '../edit/markdown-image-insert';
 import { Spinner } from '../../../../ui/Spinner';
 import { errorMessage } from '../../../../core/protocol/contract';
-import { HtmlPreview } from '../viewers/HtmlPreview';
+import { HtmlDocument } from '../../../browser/view';
 import { ImagePreview } from '../viewers/ImagePreview';
 
 const imageInsert = (entryId: string) =>
@@ -311,7 +311,7 @@ export function DocumentEditor({
           markdown
             ? i18nT('document.preview_markdown')
             : html
-              ? i18nT('document.return_to_safety_preview')
+              ? i18nT('browser.preview')
               : i18nT('document.preview_picture')
         }
         actions={
@@ -368,10 +368,9 @@ export function DocumentEditor({
         <>
           {toolbar(markdown ? previewControls : undefined, liveFind?.toolbar)}
           {html ? (
-            <HtmlPreview
-              entryId={entryId}
-              title={draft.content.title}
-              text={draft.text}
+            <HtmlDocument
+              key={draft.text}
+              source={{ documentId: entryId, title: draft.content.title, text: draft.text }}
               bottomInset={bottomInset}
               initialScroll={() => documentScrollOf(previewScrollKey)}
               onScroll={(top) => rememberDocumentScroll(previewScrollKey, top)}

@@ -183,7 +183,7 @@ export function TabBar({
           const active = group.active === tab;
           const isPinned = group.pinned?.includes(tab) ?? false;
           const isPreview = group.preview === tab;
-          const { icon: Icon, file, label: Label, wide } = registry[kindOf(tab)];
+          const { icon: Icon, tabIcon: TabIcon, file, label: Label, wide } = registry[kindOf(tab)];
           const isWide = wide?.(tab) ?? false;
           const title = titleOf(tab, queryClient);
           const fileIcon = file ? fileIconUrl(title) : null;
@@ -238,7 +238,9 @@ export function TabBar({
                     if (!isPinned) closeTab(tab, group.id);
                   }}
                 >
-                  {fileIcon ? (
+                  {TabIcon ? (
+                    <TabIcon tabId={tab} className="size-4 shrink-0" />
+                  ) : fileIcon ? (
                     <img alt="" className="size-4 shrink-0" draggable={false} src={fileIcon} />
                   ) : (
                     <Icon className="size-4 shrink-0" />

@@ -71,8 +71,11 @@ export function RemotePortsDialog({
     setPending({ port, action });
     setActionError(null);
     try {
-      if (action === 'open') await remotesClient.openPort({ projectId, port });
-      else await remotesClient.closePort({ projectId, port });
+      if (action === 'open') {
+        const { localPort } = await remotesClient.openPort({ projectId, port });
+        window.open('http://127.0.0.1:' + localPort, '_blank', 'noopener,noreferrer');
+        onClose();
+      } else await remotesClient.closePort({ projectId, port });
       await reload();
     } catch (cause) {
       setActionError(errorMessage(cause));
