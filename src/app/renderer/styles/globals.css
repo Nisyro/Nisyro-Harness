@@ -265,7 +265,15 @@
   margin-bottom: 0;
 }
 :root[data-wallpaper]
-  :is([data-user-bubble], [data-composer-bar], [data-turn-changes], [data-legal-pane]),
+  :is(
+    [data-user-bubble],
+    [data-composer-bar],
+    [data-turn-changes],
+    [data-legal-pane],
+    [data-browser-toolbar],
+    [data-browser-bookmarks] li,
+    [data-browser-recent] ul
+  ),
 :root[data-wallpaper]:not([data-default-wallpaper]) [data-assistant-bubble] {
   background-color: var(--wallpaper-reply);
   backdrop-filter: var(--wallpaper-filter);

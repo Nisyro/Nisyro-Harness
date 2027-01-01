@@ -234,7 +234,7 @@ function Page({
     >
       <div
         data-browser-toolbar=""
-        className="flex min-w-0 shrink-0 items-center gap-0.5 p-1 in-data-wallpaper:bg-surface/80 in-data-wallpaper:[&_button:not([aria-pressed=true])]:text-ink"
+        className="flex min-w-0 shrink-0 items-center gap-0.5 p-1 in-data-wallpaper:[&_button:not([aria-pressed=true])]:text-ink"
       >
         <IconButton
           disabled={!tab.back}
@@ -261,7 +261,7 @@ function Page({
           {tab.loading ? <XMarkIcon /> : <ArrowPathIcon />}
         </IconButton>
         <form
-          className="flex min-w-0 flex-1 items-center rounded-control bg-field px-1 focus-within:shadow-focus in-data-wallpaper:bg-surface in-data-wallpaper:shadow-hairline in-data-wallpaper:focus-within:shadow-focus"
+          className="flex min-w-0 flex-1 items-center rounded-control bg-field px-1 focus-within:shadow-focus in-data-wallpaper:bg-(--wallpaper-panel) in-data-wallpaper:shadow-hairline in-data-wallpaper:focus-within:shadow-focus"
           onSubmit={(event) => {
             event.preventDefault();
             const text = address.current?.value.trim();

@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeftIcon, GlobeAltIcon } from '@heroicons/react/24/outline';
 import { StarIcon } from '@heroicons/react/24/solid';
@@ -29,7 +29,7 @@ export function BrowserLibrary({
   return (
     <div
       data-browser-library=""
-      className="@container flex min-h-0 flex-1 flex-col overflow-y-auto rounded-b-card bg-surface in-data-wallpaper:bg-surface/90"
+      className="@container flex min-h-0 flex-1 flex-col overflow-y-auto rounded-b-card bg-surface in-data-wallpaper:bg-transparent"
     >
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-4 py-5 @md:px-6 @md:py-6">
         {onReturn && (
