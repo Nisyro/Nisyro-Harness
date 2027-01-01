@@ -55,6 +55,25 @@ it.each([
     ]);
   }
 });
+it.each([
+  ['SelectAll', 'SelectAll'],
+  ['Undo', 'Undo'],
+  ['Redo', 'Redo'],
+  ['Bold', 'ToggleBold'],
+  ['Italic', 'ToggleItalic'],
+  ['Underline', 'ToggleUnderline'],
+  ['Backspace', 'DeleteBackward'],
+  ['Delete', 'DeleteForward'],
+  ['ArrowLeft', 'MoveLeft'],
+])('sends the macOS %s command exactly once', async (key, command) => {
+  const events: object[] = [];
+  await sendKey({ key }, async (_method, event) => events.push(event), true);
+  const native = keyboardEvent({ key }, true);
+  expect(events).toEqual([
+    { ...native, type: 'keyDown', commands: [command] },
+    { ...native, type: 'keyUp' },
+  ]);
+});
 it('does not accept arbitrary key chords or shift-modified formatting', () => {
   for (const name of ['Control+V', 'Paste', 'F12', 'Meta', 'constructor', '__proto__']) {
     expect(key.safeParse(name).success).toBe(false);

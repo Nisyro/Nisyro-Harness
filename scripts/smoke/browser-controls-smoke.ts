@@ -870,6 +870,7 @@ async function run() {
       );
       assert.deepEqual(await story(), selectedWord);
       await press('SelectAll');
+      assert.deepEqual(await story(), { value: 'North Harbor', start: 0, end: 12 });
       await assert.rejects(
         runBrowser('browser_act', { ...binding, ...guardedDelete, selector: '#story' }),
         /selection changed/i,

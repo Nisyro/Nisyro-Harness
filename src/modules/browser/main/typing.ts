@@ -124,16 +124,34 @@ export function keyboardEvent(
     windowsVirtualKeyCode: keys[key],
   };
 }
-function macMovementCommand(key: string) {
+function macEditingCommand(key: string, shift = false) {
+  const suffix = shift ? 'AndModifySelection' : '';
   switch (key) {
+    case 'SelectAll':
+    case 'Undo':
+    case 'Redo':
+      return key;
+    case 'Bold':
+    case 'Italic':
+    case 'Underline':
+      return 'Toggle' + key;
+    case 'Backspace':
+      return 'DeleteBackward';
+    case 'Delete':
+      return 'DeleteForward';
+    case 'ArrowLeft':
+    case 'ArrowRight':
+    case 'ArrowUp':
+    case 'ArrowDown':
+      return 'Move' + key.slice(5) + suffix;
     case 'WordLeft':
-      return 'MoveWordLeft';
+      return 'MoveWordLeft' + suffix;
     case 'WordRight':
-      return 'MoveWordRight';
+      return 'MoveWordRight' + suffix;
     case 'DocumentStart':
-      return 'MoveToBeginningOfDocument';
+      return 'MoveToBeginningOfDocument' + suffix;
     case 'DocumentEnd':
-      return 'MoveToEndOfDocument';
+      return 'MoveToEndOfDocument' + suffix;
   }
 }
 export async function sendKey(
@@ -142,12 +160,12 @@ export async function sendKey(
   mac = process.platform === 'darwin',
 ) {
   const event = keyboardEvent(input, mac);
-  const movement = mac && macMovementCommand(input.key);
+  const command = mac && macEditingCommand(input.key, input.shift);
   const key = input.key;
   await send('dispatchKeyEvent', {
     ...event,
     type: 'keyDown',
-    ...(movement ? { commands: [movement + (input.shift ? 'AndModifySelection' : '')] } : {}),
+    ...(command ? { commands: [command] } : {}),
     text: key === 'Enter' ? '\r' : key === 'Space' ? ' ' : undefined,
   });
   await send('dispatchKeyEvent', { ...event, type: 'keyUp' });
