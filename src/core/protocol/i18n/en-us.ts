@@ -3708,6 +3708,10 @@ export const messages: Record<string, string> = {
   'settings.project_suggestions': 'Project setup suggestions',
   'settings.project_suggestions_description':
     'Show suggestions for adding instructions and reference files to projects.',
+  'settings.next_message': 'Next message suggestions',
+  'settings.next_message_description':
+    'After a reply, suggest a message to send next in the input box. To fill it in, press Tab, →, or Enter, or click “Tab to fill” after the suggestion. Uses a small amount of extra quota.',
+  'settings.beta': 'Beta',
   'settings.schedule_recommendations': 'Scheduled task recommendations',
   'settings.schedule_recommendations_description':
     'Show task examples when there are no scheduled tasks yet.',
@@ -4990,6 +4994,8 @@ export const messages: Record<string, string> = {
   'chat.placeholder_paste_something': 'Paste some code, text, or an idea…',
   'chat.placeholder_what_next': 'What should we work on next?',
   'chat.placeholder_plan_build_debug': 'Describe what you need to plan, build, or debug.',
+  'chat.fill_next_message': 'Tab to fill',
+  'chat.next_message_description': 'Suggestion: {value0}. Press Tab to fill.',
   'chat.draft_in_google_docs': 'Draft in Google Docs',
   'chat.please_draft_a_google': 'Please draft a Google Doc on the following topic:',
   'chat.inspect_google_sheets': 'Inspect Google Sheets',

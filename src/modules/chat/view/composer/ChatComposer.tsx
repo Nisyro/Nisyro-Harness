@@ -228,10 +228,12 @@ export function ChatComposer({
   permissionMode = null,
   onPermissionMode,
   sessionId = null,
+  suggestion = null,
 }: {
   permissionMode?: PermissionMode | null;
   onPermissionMode?: (mode: PermissionMode) => void;
   sessionId?: string | null;
+  suggestion?: string | null;
   sidechat?: boolean;
   context?: ComposerContext | null;
   projectId?: string | null;
@@ -930,6 +932,7 @@ export function ChatComposer({
           }}
           placeholderText={sidechat ? i18nT('chat.by_the_way') : i18nT(placeholder)}
           referenceOptions={referenceOptions}
+          suggestion={hasMedia ? null : suggestion}
           tokens={tokens}
           value={value}
         />

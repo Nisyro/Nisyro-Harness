@@ -69,6 +69,11 @@ import {
   memoryExtractionTool,
   extractedPreferences,
 } from './prompt/memory';
+import {
+  NEXT_MESSAGE_PROMPT,
+  suggestedMessage,
+  type ConversationMessage,
+} from './prompt/next-message';
 import { planCompaction } from './context/compaction-plan';
 import { inspectProjection } from './context/report/projection';
 import { requestEstimate, requestProjection, requestTokens } from './context/context-usage';
@@ -982,6 +987,25 @@ export async function summarizePreferences(
     { reasoning: thinking === 'off' ? undefined : thinking, signal: AbortSignal.timeout(30000) },
   );
   return extractedPreferences(reply, messages);
+}
+
+export async function suggestNextMessage(
+  selection: SessionModel,
+  conversation: readonly ConversationMessage[],
+) {
+  const { model, thinking } = await resolveModel(selection);
+  const runtime = await modelRuntime();
+  const reply = await completeAuxiliary(
+    'suggestion',
+    runtime.streamSimple.bind(runtime),
+    model,
+    {
+      systemPrompt: NEXT_MESSAGE_PROMPT,
+      messages: [{ role: 'user', content: JSON.stringify(conversation), timestamp: Date.now() }],
+    },
+    { reasoning: thinking === 'off' ? undefined : thinking, signal: AbortSignal.timeout(15000) },
+  );
+  return suggestedMessage(reply);
 }
 
 export async function summarizeSessionTitle(selection: SessionModel, question: string) {

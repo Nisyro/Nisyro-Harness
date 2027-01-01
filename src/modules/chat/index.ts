@@ -30,6 +30,7 @@ import {
   row,
   sessionCwd,
 } from '../../core/agent/session/store';
+import { suggestSessionMessage } from '../../core/agent/session/next-message';
 import { invalidateSessions } from '../../core/agent/session/run';
 import { live, sessionBranch } from '../../core/agent/session/live';
 import {
@@ -133,6 +134,7 @@ export const chatModule = defineModule({
     taskHistory: sessionTaskHistory,
     listSessions: ({ projectId, query }) => listSessions(projectId, query, true),
     sessionTitle: (id) => row(id).title,
+    suggestNextMessage: withPi(suggestSessionMessage),
     readSessionNotices,
     projectFileSessions,
     createProjectFileSession: (projectId) => {

@@ -18,6 +18,7 @@ const { api, bridge, invoke } = vi.hoisted(() => {
 });
 import { HooksSection } from '../../../../src/modules/settings/view/agent/HooksSection';
 import { ConversationSection } from '../../../../src/modules/settings/view/agent/ConversationSection';
+import { FeaturesSection } from '../../../../src/modules/settings/view/FeaturesSection';
 import { settingsMatches } from '../../../../src/modules/settings/search-index';
 import { defaultSessionPreferences } from '../../../../src/core/protocol/session-preferences';
 import { useChatDisplay } from '../../../../src/modules/chat/view/display-settings';
@@ -310,5 +311,30 @@ it('toggles hide finished reasoning in conversation settings and indexes it for 
   expect(useChatDisplay.getState().hideFinishedReasoning).toBe(false);
   expect(settingsMatches('隐藏已完成的思考过程').get('general')).toEqual([
     expect.arrayContaining(['hideFinishedReasoning']),
+  ]);
+});
+
+it('在建议与推荐中开启下一句建议，默认关闭且可被设置搜索定位', async ({ onTestFinished }) => {
+  onTestFinished(() => void useChatDisplay.setState({ nextMessage: false }));
+  Object.assign(window, { nisyro: { bridge } });
+  api['settings:sessionPreferences'] = () => defaultSessionPreferences;
+  api['capabilities:listBuiltinCapabilities'] = () => [];
+  api['llm:list'] = () => [];
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FeaturesSection />
+      </QueryClientProvider>,
+    ),
+  );
+  await settle();
+  const group = container.querySelector('[data-setting-id="recommendations"]')!;
+  const toggle = group.querySelector<HTMLButtonElement>('[aria-label="下一句建议"]')!;
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(useChatDisplay.getState().nextMessage).toBe(true);
+  expect(settingsMatches('下一句建议').get('features')).toEqual([
+    expect.arrayContaining(['next-message']),
   ]);
 });

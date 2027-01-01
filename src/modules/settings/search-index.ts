@@ -124,6 +124,7 @@ const settingsSearchItems: Partial<Record<SettingsSectionId, SearchItem[]>> = {
     ['generateTitle', 'settings.automatically_generate_titles'],
     ['recommendations', 'settings.recommendations'],
     ['project-suggestions', 'settings.project_suggestions'],
+    ['next-message', 'settings.next_message'],
     ['schedule-recommendations', 'settings.schedule_recommendations'],
     ['advanced', 'settings.advanced_execution'],
     ['autoCompact', 'settings.automatic_compression_context', 'compact'],

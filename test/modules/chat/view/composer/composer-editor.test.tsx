@@ -52,8 +52,10 @@ function Harness({
   initialTokens = [],
   onChange,
   onSend = () => {},
+  suggestion,
 }: {
   initial: string;
+  suggestion?: string;
   onSend?: (key: 'Enter' | 'Ctrl+Enter') => void;
   initialTokens?: ChatTokenPosition[];
   onChange: (text: string, tokens: ChatTokenPosition[]) => void;
@@ -74,7 +76,8 @@ function Harness({
       }}
       onFiles={() => {}}
       onSend={onSend}
-      placeholderText=""
+      placeholderText="告诉我你想完成什么…"
+      suggestion={suggestion}
       referenceOptions={[
         { key: 'src/app.ts', title: 'src/app.ts' },
         { key: 'D:/项目/学习 资料/', title: 'D:/项目/学习 资料/' },
@@ -310,4 +313,75 @@ it('编辑文本把网址变成带文本的链接，编辑链接只替换地址'
   await act(async () => menuButton('编辑链接').click());
   await submitField('链接地址', 'https://example.com/b');
   expect(view.state.doc.toString()).toBe('看 [示例](https://example.com/b) 吧');
+});
+
+const suggestion = '按模块归类这些错误';
+const press = (key: string) =>
+  act(() => {
+    host
+      .querySelector<HTMLElement>('.cm-content')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }),
+      );
+  });
+
+it.each(['Tab', 'ArrowRight', 'Enter'])('按 %s 填入下一句建议但不发送，撤销后恢复为空', (key) => {
+  const onSend = vi.fn();
+  const onChange = vi.fn();
+  act(() =>
+    root.render(<Harness initial="" onChange={onChange} onSend={onSend} suggestion={suggestion} />),
+  );
+  const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+  expect(host.textContent).toContain(suggestion);
+  expect(host.textContent).not.toContain('告诉我你想完成什么…');
+  press(key);
+  expect(onChange).toHaveBeenLastCalledWith(suggestion, []);
+  expect(view.state.selection.main.head).toBe(suggestion.length);
+  expect(onSend).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain('Tab 填入');
+  press('Enter');
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('Enter');
+  act(() => void undo(view));
+  expect(view.state.doc.toString()).toBe('');
+  expect(host.textContent).toContain('Tab 填入');
+});
+
+it('Ctrl+Enter 发送模式下 Enter 先填入建议，再次按下才换行', () => {
+  useSendShortcuts.setState({ sendKey: 'Ctrl+Enter' });
+  try {
+    act(() => root.render(<Harness initial="" onChange={vi.fn()} suggestion={suggestion} />));
+    const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+    press('Enter');
+    expect(view.state.doc.toString()).toBe(suggestion);
+    press('Enter');
+    expect(view.state.doc.lines).toBe(2);
+  } finally {
+    useSendShortcuts.setState(defaultSendShortcuts);
+  }
+});
+
+it('点击“Tab 填入”填入建议，已有内容时不显示建议也不改写', () => {
+  const onChange = vi.fn();
+  act(() => root.render(<Harness initial="" onChange={onChange} suggestion={suggestion} />));
+  act(() => host.querySelector<HTMLButtonElement>('button')!.click());
+  expect(onChange).toHaveBeenLastCalledWith(suggestion, []);
+
+  act(() => root.render(null));
+  onChange.mockClear();
+  act(() =>
+    root.render(<Harness initial="自己写的内容" onChange={onChange} suggestion={suggestion} />),
+  );
+  expect(host.textContent).not.toContain(suggestion);
+  press('Tab');
+  press('ArrowRight');
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('没有建议时显示原占位文案，空输入框按 Enter 仍交给发送处理', () => {
+  const onSend = vi.fn();
+  act(() => root.render(<Harness initial="" onChange={vi.fn()} onSend={onSend} />));
+  expect(host.textContent).toContain('告诉我你想完成什么…');
+  expect(host.querySelector('button')).toBeNull();
+  press('Enter');
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('Enter');
 });
