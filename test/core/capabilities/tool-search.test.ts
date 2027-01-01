@@ -472,3 +472,71 @@ it('surfaces matching built-in Nisyro domains when zero MCP tools match a keywor
   ]);
   expect(parsed.hint).toContain('builtin_domains');
 });
+
+it('intersects regex with query, preserves unsafe integers in arguments_json, and reports unavailable select targets', async () => {
+  const disclosure = createToolDisclosure();
+  const idTool: ToolDefinition = {
+    name: 'mcp_crm_lookup_user',
+    label: 'Lookup user',
+    description: 'Look up a CRM user by exact string ID',
+    namespace: { name: 'crm' },
+    parameters: {
+      type: 'object',
+      properties: { user_id: { type: 'string' } },
+      required: ['user_id'],
+    } as ToolDefinition['parameters'],
+    execute: vi.fn(async () => ({
+      content: [{ type: 'text' as const, text: 'ok' }],
+      details: undefined,
+    })),
+  };
+  const tools = discloseConnectorTools(
+    disclosure,
+    [
+      idTool,
+      ...Array.from({ length: 65 }, (_, index) => connector('github', `issue_${index}`, 'GitHub')),
+    ],
+    true,
+    128_000,
+  );
+  disclosure.unavailable?.add('mcp_slack_post_message');
+  const search = tools.find(({ name }) => name === 'tool_search')!;
+  const invoke = tools.find(({ name }) => name === 'mcp_invoke')!;
+
+  const noMatch = await run(search, { query: 'nonexistent_token_xyz', regex: 'github' });
+  const noMatchParsed = JSON.parse((noMatch.content[0] as { type: 'text'; text: string }).text) as {
+    tools: unknown[];
+  };
+  expect(noMatchParsed.tools).toEqual([]);
+
+  const unavailableRes = await run(search, { query: 'select:mcp_slack_post_message' });
+  const unavailableParsed = JSON.parse(
+    (unavailableRes.content[0] as { type: 'text'; text: string }).text,
+  ) as { unavailable?: string[]; not_found?: string[]; hint?: string };
+  expect(unavailableParsed.unavailable).toEqual(['mcp_slack_post_message']);
+  expect(unavailableParsed.not_found).toBeUndefined();
+  expect(unavailableParsed.hint).toContain('unavailable');
+
+  await run(search, { query: 'select:mcp_crm_lookup_user' });
+  const executeTool = vi.fn(async (_name: string, args: unknown) => ({
+    result: {
+      content: [{ type: 'text' as const, text: JSON.stringify(args) }],
+      details: undefined,
+    },
+    isError: false,
+  }));
+  const invoked = await run(
+    invoke,
+    {
+      tool_name: 'mcp_crm_lookup_user',
+      arguments_json: '{"user_id": 440103198004279575}',
+    },
+    executeTool,
+  );
+  expect(invoked.isError).toBe(false);
+  expect(executeTool).toHaveBeenCalledWith(
+    'mcp_crm_lookup_user',
+    { user_id: '440103198004279575' },
+    expect.anything(),
+  );
+});

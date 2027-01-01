@@ -95,3 +95,22 @@ export function normalizeSingleEditArguments(raw: unknown): SingleEditNormalizat
     ...(newText !== undefined && { newText }),
   };
 }
+
+export function prepareSingleEditArguments(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const normalized = normalizeSingleEditArguments(raw);
+  if (!normalized.ok) throw new Error(normalized.error);
+  const hasAliasOrBatch = 'old_string' in raw || 'new_string' in raw || 'edits' in raw;
+  if (!hasAliasOrBatch || normalized.oldText === undefined || normalized.newText === undefined)
+    return raw;
+  const rest: Record<string, unknown> = { ...raw };
+  delete rest.old_string;
+  delete rest.new_string;
+  delete rest.edits;
+  return {
+    ...rest,
+    ...(normalized.path !== undefined && { path: normalized.path }),
+    oldText: normalized.oldText,
+    newText: normalized.newText,
+  };
+}

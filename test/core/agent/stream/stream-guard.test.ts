@@ -970,7 +970,7 @@ it('retries once transparently when reasoning loops before emitting text or tool
   expect(result.content).toEqual([{ type: 'text', text: 'recovered' }]);
 });
 
-it('turns an Anthropic stream ending without stop_reason into a retryable error', async () => {
+it('turns an Anthropic stream ending without stop_reason into a retryable error and preserves usage', async () => {
   const anthropicModel = { ...model, api: 'anthropic-messages' as const };
   const run = guardStream((active, _context, options) => {
     void options?.onProviderStreamEvent?.({ type: 'message_start' }, active);
@@ -983,11 +983,90 @@ it('turns an Anthropic stream ending without stop_reason into a retryable error'
     stream.push({
       type: 'done',
       reason: 'stop',
-      message: { ...partial, api: 'anthropic-messages', stopReason: 'stop' },
+      message: {
+        ...partial,
+        api: 'anthropic-messages',
+        stopReason: 'stop',
+        usage: { ...partial.usage, input: 120, output: 15, totalTokens: 135 },
+      },
     });
     return stream;
   }, vi.fn());
   const result = await (await run(anthropicModel, context)).result();
   expect(result.stopReason).toBe('error');
   expect(isRetryableAssistantError(result)).toBe(true);
+  expect(result.usage).toMatchObject({ input: 120, output: 15 });
+});
+
+it('closes the open thinking block and finishes attempt diagnostics on pre-commit reasoning-loop retry', async () => {
+  const events: unknown[] = [];
+  const diagnostics = channel('nisyro.agent.model.attempt');
+  const collect = (value: unknown) => events.push(value);
+  diagnostics.subscribe(collect);
+  try {
+    let attempt = 0;
+    const run = guardStream(() => {
+      attempt++;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: 'start', partial });
+      if (attempt === 1) {
+        stream.push({ type: 'thinking_start', partial, contentIndex: 0 });
+        for (let i = 0; i < 20; i++)
+          stream.push({
+            type: 'thinking_delta',
+            partial,
+            contentIndex: 0,
+            delta: '这里是一段反复出现的思考。'.repeat(3),
+          });
+        return stream;
+      }
+      stream.push({
+        type: 'done',
+        reason: 'stop',
+        message: { ...partial, stopReason: 'stop', content: [{ type: 'text', text: 'clean' }] },
+      });
+      return stream;
+    }, vi.fn());
+    const output = await run(model, context);
+    const streamTypes: string[] = [];
+    for await (const event of output) streamTypes.push(event.type);
+    const result = await output.result();
+    expect(result.stopReason).toBe('stop');
+    expect(streamTypes).toContain('thinking_end');
+    expect(events).toMatchObject([
+      { outcome: 'error', failure: 'reply_loop' },
+      { outcome: 'stop', failure: null },
+    ]);
+  } finally {
+    diagnostics.unsubscribe(collect);
+  }
+});
+
+it('detects repeating toolcall_delta loops while tolerating 64 KiB single-char padding', () => {
+  const guard = new ReplyLoopGuard();
+  const start = { type: 'toolcall_start', contentIndex: 0, partial } as const;
+  const delta = (text: string) =>
+    ({ type: 'toolcall_delta', contentIndex: 0, delta: text, partial }) as const;
+  const end = {
+    type: 'toolcall_end',
+    contentIndex: 0,
+    toolCall: { type: 'toolCall', id: 'c1', name: 'write', arguments: {} },
+    partial,
+  } as const;
+
+  expect(guard.feed(start)).toBeUndefined();
+  expect(guard.feed(delta('A'.repeat(64 * 1024)))).toBeUndefined();
+  expect(guard.feed(delta('A'.repeat(192 * 1024)))).toMatchObject({
+    kind: 'runOn',
+    reasoning: false,
+    channel: 'toolcall',
+  });
+  expect(guard.feed(end)).toBeUndefined();
+
+  expect(guard.feed(start)).toBeUndefined();
+  expect(guard.feed(delta('foo '.repeat(16 * 1024)))).toMatchObject({
+    kind: 'runOn',
+    reasoning: false,
+    channel: 'toolcall',
+  });
 });

@@ -1,6 +1,6 @@
 import { inspectFile, fileInspectionParameters, type FileInspection } from './file-inspection';
 import { hasDeadline, runWithDeadline } from '../tools/timeout';
-import { normalizeSingleEditArguments } from '../tools/edit-arguments';
+import { normalizeSingleEditArguments, prepareSingleEditArguments } from '../tools/edit-arguments';
 import { execFile } from 'node:child_process';
 import { basename, dirname, isAbsolute, join, parse, posix, relative, sep } from 'node:path';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
@@ -1009,11 +1009,14 @@ export function scopedFileTools(
           nativeWrite.parameters,
         ),
       } as ToolDefinition,
-      createTool(
-        'edit',
-        'Replace one exact occurrence of oldText in a file. oldText must match the file exactly, including indentation, and appear only once.',
-        parameters({ path, oldText: string, newText: string }, ['path', 'oldText', 'newText']),
-      ),
+      {
+        ...createTool(
+          'edit',
+          'Replace one exact occurrence of oldText in a file. oldText must match the file exactly, including indentation, and appear only once.',
+          parameters({ path, oldText: string, newText: string }, ['path', 'oldText', 'newText']),
+        ),
+        prepareArguments: prepareSingleEditArguments,
+      },
       createTool(
         'mkdir',
         'Create a directory. Outside the working directories, creation requires permission for the parent directory.',

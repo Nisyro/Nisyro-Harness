@@ -123,7 +123,7 @@ function firstErrorText(content: unknown): string | undefined {
   for (const block of content) {
     if (!isRecord(block) || block.type !== 'text') continue;
     const text = block.text;
-    if (typeof text === 'string' && text.length > 0 && text.length <= 4096) return text;
+    if (typeof text === 'string' && text.length > 0) return text.slice(0, 4096);
   }
   return undefined;
 }

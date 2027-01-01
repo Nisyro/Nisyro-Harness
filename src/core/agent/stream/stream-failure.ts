@@ -125,12 +125,17 @@ export function streamFailure(
       reason = 'Please retry your request';
   }
   const delay = reason ? messageRetryDelayMs(raw, Infinity) : undefined;
+  const rawError = raw.trim() ? raw.slice(0, 1024) : undefined;
+  const details = {
+    ...(delay !== undefined && { retryAfterMs: delay }),
+    ...(rawError !== undefined && { rawError }),
+  };
   const status = response && response.status >= 400 ? ' (HTTP ' + response.status + ')' : '';
   const diagnostic = {
     type: 'nisyro.model.failure',
     timestamp: Date.now(),
     error: { code: failure, message: i18nT(advice[failure]) + status },
-    ...(delay !== undefined && { details: { retryAfterMs: delay } }),
+    ...(Object.keys(details).length > 0 && { details }),
   };
   const errorMessage =
     overflow || failure === 'reply_loop' ? raw : (reason ?? i18nT(advice[failure]));

@@ -222,10 +222,21 @@ function decodeInvokeArguments(input: {
   let protoKey = false;
   let decoded: unknown;
   try {
-    decoded = JSON.parse(input.arguments_json, (key, val: unknown) => {
-      if (key === '__proto__') protoKey = true;
-      return val;
-    });
+    decoded = JSON.parse(
+      input.arguments_json,
+      (key, val: unknown, context?: { source?: string }) => {
+        if (key === '__proto__') protoKey = true;
+        if (
+          typeof val === 'number' &&
+          Number.isInteger(val) &&
+          !Number.isSafeInteger(val) &&
+          typeof context?.source === 'string' &&
+          /^-?\d+$/.test(context.source)
+        )
+          return context.source;
+        return val;
+      },
+    );
   } catch {
     return { ok: false, message: 'arguments_json is not valid JSON.' };
   }
@@ -311,6 +322,7 @@ function searchTool(
       const trimmedQuery = query.trim();
       const unquoted = unquoteToken(trimmedQuery);
       let notFound: string[] | undefined;
+      let unavailable: string[] | undefined;
       let alreadyAvailable: string[] | undefined;
       let unknownPrefix: string | undefined;
       let ranked: ToolDefinition[];
@@ -333,6 +345,7 @@ function searchTool(
         const found: ToolDefinition[] = [];
         const seen = new Set<string>();
         const missing: string[] = [];
+        const gone: string[] = [];
         const inline: string[] = [];
         for (const name of names) {
           const hit = index.lookup(name);
@@ -343,12 +356,15 @@ function searchTool(
             }
           } else if (directToolNames?.has(name)) {
             inline.push(name);
+          } else if (disclosure.unavailable?.has(name)) {
+            gone.push(name);
           } else {
             missing.push(name);
           }
         }
         ranked = found;
         if (missing.length) notFound = missing;
+        if (gone.length) unavailable = gone;
         if (inline.length) alreadyAvailable = inline;
       } else if (view === 'schema' && !regex && /^mcp__[^\s,]+$/iu.test(unquoted)) {
         const exact = index.lookup(unquoted);
@@ -474,17 +490,20 @@ function searchTool(
         ? undefined
         : alreadyAvailable?.length
           ? 'These tools are already declared inline; call them directly without searching.'
-          : unknownPrefix
-            ? `No tools are available under "${unknownPrefix}" now. Servers: ${availableServers}.`
-            : builtinDomains.length
-              ? `No on-demand MCP tool matched "${trimmedQuery || regex}", but matching built-in Nisyro command domains are listed in builtin_domains. Call read_skill with the listed skill name or nisyro help to use them.`
-              : matches.length
-                ? 'No more results for this query.'
-                : `No on-demand tool matched "${trimmedQuery || regex}". Retry with English keywords, "select:<name>", server filter, or regex. Servers: ${availableServers}.`;
+          : unavailable?.length
+            ? 'These tools are currently unavailable in this session (disconnected, disabled or not permitted).'
+            : unknownPrefix
+              ? `No tools are available under "${unknownPrefix}" now. Servers: ${availableServers}.`
+              : builtinDomains.length
+                ? `No on-demand MCP tool matched "${trimmedQuery || regex}", but matching built-in Nisyro command domains are listed in builtin_domains. Call read_skill with the listed skill name or nisyro help to use them.`
+                : matches.length
+                  ? 'No more results for this query.'
+                  : `No on-demand tool matched "${trimmedQuery || regex}". Retry with English keywords, "select:<name>", server filter, or regex. Servers: ${availableServers}.`;
       const result = {
         tools: hits,
         ...(page.nextOffset !== undefined && { nextOffset: page.nextOffset, truncated: true }),
         ...(notFound?.length && { not_found: notFound }),
+        ...(unavailable?.length && { unavailable }),
         ...(alreadyAvailable?.length && { already_available: alreadyAvailable }),
         ...(builtinDomains.length && { builtin_domains: builtinDomains }),
         ...(hint && { hint }),

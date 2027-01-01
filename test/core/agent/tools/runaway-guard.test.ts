@@ -205,3 +205,22 @@ it('handles cyclic and oversized payloads safely during fingerprinting', () => {
     }),
   ).not.toThrow();
 });
+
+it('classifies error families even when tool error output exceeds 4 KiB', () => {
+  const { round, emit } = guard();
+  const largeError = 'ENOENT: missing artifact\n' + 'x'.repeat(8192);
+  let reminded = false;
+  for (let i = 0; i < 3; i++) {
+    round();
+    const event = { toolName: 'command', input: { command: `step-${i}` }, toolCallId: `big-${i}` };
+    emit('tool_call', event);
+    const patched = emit('tool_result', {
+      ...event,
+      isError: true,
+      content: [{ type: 'text', text: largeError }],
+    }) as { content?: { text?: string }[] } | undefined;
+    if (patched?.content?.some((b) => b.text?.includes('command:category:not_found')))
+      reminded = true;
+  }
+  expect(reminded).toBe(true);
+});

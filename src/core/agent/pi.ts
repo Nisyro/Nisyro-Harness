@@ -279,6 +279,12 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
     if (key === null || !readFiles.has(key)) return 'Read the file before changing it.';
     if (Array.isArray(args.edits) && exceedsEditBudget(args.edits))
       return 'This edit would compare too many changed lines. Split the replacements into smaller targeted edits. No changes were written.';
+    if (
+      typeof args.oldText === 'string' &&
+      typeof args.newText === 'string' &&
+      exceedsEditBudget([{ oldText: args.oldText, newText: args.newText }])
+    )
+      return 'This edit would compare too many changed lines. Split the replacements into smaller targeted edits. No changes were written.';
   }
   const results = new ResultDelivery({
     session: input.auditSessionId,
@@ -385,7 +391,7 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
           segments.clear();
           preparation.reset();
           readFiles.clear();
-          turnCatalog.rebuild();
+          turnCatalog.resetWindow();
           assembly.reset();
           scopedResources?.skillWindow?.endWindow();
           permissions?.disclosureWindow?.endWindow();
@@ -413,7 +419,7 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
         api.on('session_tree', () => {
           preparation.reset();
           assembly.reset();
-          turnCatalog.rebuild();
+          turnCatalog.resetWindow();
           scopedResources?.skillWindow?.endWindow();
           scopedResources?.skillWindow?.forgetAnnouncements();
           permissions?.disclosureWindow?.endWindow();
@@ -683,6 +689,7 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
           contextWindow: model.contextWindow,
           maxTokens: requestedMax,
           inputTokens,
+          minOutputTokens: model.reasoning && session.thinkingLevel !== 'off' ? 2048 : 1024,
         });
         if (clamped !== undefined && clamped < requestedMax)
           outboundOptions = { ...options, maxTokens: clamped };

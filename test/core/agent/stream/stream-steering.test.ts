@@ -83,4 +83,33 @@ describe('stream-steering', () => {
     expect(rendered).not.toContain('</discarded_response>');
     expect(rendered).toContain('<\\/discarded_response>');
   });
+
+  it('handles undefined tool call arguments safely in interruptedDraft', () => {
+    const draft: AssistantMessage = {
+      role: 'assistant',
+      api: 'openai-completions',
+      provider: 'test',
+      model: 'm',
+      timestamp: 1,
+      stopReason: 'stop',
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      content: [
+        {
+          type: 'toolCall',
+          id: 'c1',
+          name: 'read',
+          arguments: undefined as never,
+        },
+      ],
+    };
+    expect(() => interruptedDraft(draft)).not.toThrow();
+    expect(interruptedDraft(draft)).toContain('[tool call, did not run] read {}');
+  });
 });

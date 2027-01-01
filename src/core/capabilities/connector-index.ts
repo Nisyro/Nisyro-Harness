@@ -252,7 +252,6 @@ function buildConnectorSearchIndex(tools: readonly ToolDefinition[]): ConnectorS
     }
     scored.sort((a, b) => b.matched - a.matched || b.score - a.score || a.index - b.index);
     const ordered = [...exactMatches, ...scored.map((entry) => entry.index)];
-    if (ordered.length === 0 && input.regex) return pool.map((doc) => doc.tool);
     return ordered.map((index) => docs[index]!.tool);
   }
 

@@ -285,6 +285,22 @@ export function guardStream(
           const loopGuard = new ReplyLoopGuard();
           const writer = new OutputWriter();
           if (metrics) metrics.writer = writer;
+          const retryReasoningLoop = (message: string, contentIndex: number) => {
+            reasoningLoopRetried = true;
+            const discarded: AssistantMessage = {
+              ...(partial ? structuredClone(partial) : emptyReply()),
+              stopReason: 'error',
+              errorMessage: message,
+            };
+            output.push({
+              type: 'thinking_end',
+              contentIndex,
+              content: '',
+              partial: partial ?? emptyReply(),
+            });
+            termination.meter(discarded);
+            termination.observe(() => metrics?.finish(discarded, 'reply_loop'));
+          };
           let ended = false;
           for (;;) {
             const next = await source.next();
@@ -319,8 +335,7 @@ export function guardStream(
                   !loopGuard.hasSpoken &&
                   !reasoningLoopRetried
                 ) {
-                  reasoningLoopRetried = true;
-                  termination.meter(partial ?? emptyReply());
+                  retryReasoningLoop('Model stopped after repeated output', event.contentIndex);
                   break;
                 }
                 return fail('Model stopped after repeated output', 'reply_loop');
@@ -328,20 +343,27 @@ export function guardStream(
               const trip = loopGuard.feed(event);
               if (trip) {
                 if (trip.reasoning && !loopGuard.hasSpoken && !reasoningLoopRetried) {
-                  reasoningLoopRetried = true;
-                  termination.meter(partial ?? emptyReply());
+                  retryReasoningLoop(replyLoopMessage(trip), event.contentIndex);
                   break;
                 }
                 return fail(replyLoopMessage(trip), 'reply_loop');
               }
-            } else if (event.type === 'toolcall_start' || event.type === 'toolcall_delta') {
-              loopGuard.feed(event);
+            } else if (
+              event.type === 'toolcall_start' ||
+              event.type === 'toolcall_delta' ||
+              event.type === 'toolcall_end'
+            ) {
+              const trip = loopGuard.feed(event);
+              if (trip) return fail(replyLoopMessage(trip), 'reply_loop');
             }
 
             if (event.type === 'done') {
               checkSummary(event.message);
               const incomplete = completeness.incompleteError(event.message);
-              if (incomplete) return fail(incomplete);
+              if (incomplete) {
+                partial = event.message;
+                return fail(incomplete);
+              }
               dispatch.receipt?.accept();
               request.remember?.(event.message);
             }
@@ -362,7 +384,10 @@ export function guardStream(
             if (retryMedia(final)) continue;
             checkSummary(final);
             const incomplete = completeness.incompleteError(final);
-            if (incomplete) return fail(incomplete);
+            if (incomplete) {
+              partial = final;
+              return fail(incomplete);
+            }
             if (final.stopReason !== 'error' && final.stopReason !== 'aborted') {
               dispatch.receipt?.accept();
               request.remember?.(final);

@@ -70,8 +70,9 @@ export function prepareDisclosure(input: Input): CatalogStage {
     if (!disabled.has(tool.name)) candidates.push(tool);
   }
   let surface: ToolDefinition[];
+  let commitWindow: (() => void) | undefined;
   if (windowState) {
-    const planned = windowState.plan({
+    const planned = windowState.stage({
       connectors: candidates,
       modelKey: input.modelKey ?? model,
       ptc: Boolean(input.ptc),
@@ -83,6 +84,7 @@ export function prepareDisclosure(input: Input): CatalogStage {
       shouldDefer: (list) => shouldDeferConnectorTools(list, window, model, Boolean(input.ptc)),
       renderCatalog: (list) => toolDisclosurePrompt(list, !input.ptc, window, model),
     });
+    commitWindow = planned.commit;
     staged.deferred = planned.deferredTools;
     staged.unavailable = new Set(planned.unavailableDeferred);
     loadedDefinitions(staged);
@@ -111,6 +113,7 @@ export function prepareDisclosure(input: Input): CatalogStage {
     current,
     commit() {
       if (!current()) throw new Error('Obsolete connector catalog');
+      commitWindow?.();
       input.publish(model, window);
       published = true;
       disclosure.deferred = staged.deferred;

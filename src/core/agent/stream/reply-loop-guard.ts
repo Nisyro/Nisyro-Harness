@@ -5,6 +5,8 @@ const LOOP_DISTINCT = 16;
 const UNIT_MOST = 4096;
 const UNIT_KEPT = 256;
 const RUN_ON_UNITS = 3;
+const TOOL_RUN_ON_UNITS = 16;
+const TOOL_SINGLE_CHAR_RUN_ON_UNITS = 64;
 const RUN_ON_DISTINCT = 8;
 
 const LETTER = /\p{L}/u;
@@ -20,14 +22,50 @@ const PICTOGRAPH = /\p{Extended_Pictographic}/u;
 type UnitTrip = { kind: 'window'; units: number } | { kind: 'runOn'; characters: number };
 
 export type ReplyLoopTrip =
-  | { reasoning: boolean; kind: 'window'; units: number }
-  | { reasoning: boolean; kind: 'runOn'; characters: number };
+  | {
+      reasoning: boolean;
+      channel?: 'reasoning' | 'text' | 'toolcall';
+      kind: 'window';
+      units: number;
+    }
+  | {
+      reasoning: boolean;
+      channel?: 'reasoning' | 'text' | 'toolcall';
+      kind: 'runOn';
+      characters: number;
+    };
 
 export function replyLoopMessage(trip: ReplyLoopTrip) {
-  const channel = trip.reasoning ? 'reasoning' : 'text';
+  const channel = trip.channel === 'toolcall' ? 'tool call' : trip.reasoning ? 'reasoning' : 'text';
   return trip.kind === 'runOn'
     ? `Model stopped: its ${channel} repeated the same few words for ${trip.characters} characters without a break.`
     : `Model stopped: its ${channel} was stuck in a loop; its last ${LOOP_WINDOW} lines and sentences contain only ${trip.units} distinct ones.`;
+}
+
+class ToolCallRun {
+  private current = '';
+  private runOn = 0;
+  private maxPeriod = 0;
+
+  add(text: string): UnitTrip | undefined {
+    if (!text.length) return undefined;
+    this.current += text;
+    while (this.current.length >= UNIT_MOST) {
+      const chunk = this.current.slice(0, UNIT_MOST);
+      this.current = this.current.slice(UNIT_MOST);
+      const period = periodicPeriod(chunk);
+      if (period !== undefined) {
+        this.runOn += 1;
+        this.maxPeriod = Math.max(this.maxPeriod, period);
+        const limit = this.maxPeriod === 1 ? TOOL_SINGLE_CHAR_RUN_ON_UNITS : TOOL_RUN_ON_UNITS;
+        if (this.runOn >= limit) return { kind: 'runOn', characters: this.runOn * UNIT_MOST };
+      } else {
+        this.runOn = 0;
+        this.maxPeriod = 0;
+      }
+    }
+    return undefined;
+  }
 }
 
 class UnitRun {
@@ -91,15 +129,20 @@ class UnitRun {
   }
 }
 
-function runOnWords(text: string): boolean {
+function periodicPeriod(text: string): number | undefined {
   const worded = hasWordOrEmoji(text);
-  if (!worded && (LETTER_OR_DIGIT.test(text) || !VISIBLE.test(text))) return false;
+  if (!worded && (LETTER_OR_DIGIT.test(text) || !VISIBLE.test(text))) return undefined;
   for (let size = 1; size <= 64 && 4 * size <= text.length; size += 1) {
     let index = size;
     while (index < text.length && text[index] === text[index - size]) index += 1;
-    if (index === text.length) return true;
+    if (index === text.length) return size;
   }
-  if (!worded) return false;
+  return undefined;
+}
+
+function runOnWords(text: string): boolean {
+  if (periodicPeriod(text) !== undefined) return true;
+  if (!hasWordOrEmoji(text)) return false;
   const words = new Set<string>();
   let count = 0;
   for (const [word] of text.toLowerCase().matchAll(TOKEN)) {
@@ -140,6 +183,7 @@ function hasWord(text: string) {
 export class ReplyLoopGuard {
   private readonly thinking = new UnitRun();
   private readonly text = new UnitRun();
+  private readonly toolCalls = new Map<number, ToolCallRun>();
   private spoke = false;
 
   get hasSpoken() {
@@ -150,15 +194,30 @@ export class ReplyLoopGuard {
     if (event.type === 'text_delta') {
       if (event.delta.trim().length > 0) this.spoke = true;
       const trip = this.text.add(event.delta);
-      return trip && { ...trip, reasoning: false };
+      return trip && { ...trip, reasoning: false, channel: 'text' };
     }
-    if (event.type === 'toolcall_start' || event.type === 'toolcall_delta') {
+    if (event.type === 'toolcall_start') {
       this.spoke = true;
+      this.toolCalls.set(event.contentIndex, new ToolCallRun());
+      return undefined;
+    }
+    if (event.type === 'toolcall_delta') {
+      this.spoke = true;
+      let run = this.toolCalls.get(event.contentIndex);
+      if (!run) {
+        run = new ToolCallRun();
+        this.toolCalls.set(event.contentIndex, run);
+      }
+      const trip = run.add(event.delta);
+      return trip && { ...trip, reasoning: false, channel: 'toolcall' };
+    }
+    if (event.type === 'toolcall_end') {
+      this.toolCalls.delete(event.contentIndex);
       return undefined;
     }
     if (event.type === 'thinking_delta') {
       const trip = this.thinking.add(event.delta);
-      return trip && { ...trip, reasoning: true };
+      return trip && { ...trip, reasoning: true, channel: 'reasoning' };
     }
     return undefined;
   }

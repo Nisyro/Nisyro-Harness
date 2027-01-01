@@ -46,6 +46,13 @@ function diagnosticStatus(reply: Extract<AgentMessage, { role: 'assistant' }>): 
   const match = text ? /\(HTTP (\d{3})\)/.exec(text) : null;
   return match?.[1] ? Number(match[1]) : undefined;
 }
+function diagnosticRawError(
+  reply: Extract<AgentMessage, { role: 'assistant' }>,
+): string | undefined {
+  const value = reply.diagnostics?.findLast(({ type }) => type === 'nisyro.model.failure')?.details
+    ?.rawError;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
 function endedAfterSuccessfulTools(
   messages: readonly AgentMessage[],
   reply: AgentMessage | undefined,
@@ -156,7 +163,7 @@ function resolveOutcome(entry: Pick<Live, 'session'>, run: Run): TurnOutcome {
     failure = modelError(last);
     failureClassification = classifyTurnFailure({
       kind: 'provider_error',
-      errorMessage: last.errorMessage ?? failure,
+      errorMessage: diagnosticRawError(last) ?? last.errorMessage ?? failure,
       status: diagnosticStatus(last),
     });
   } else if (last?.role === 'assistant') {

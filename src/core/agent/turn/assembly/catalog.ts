@@ -79,6 +79,7 @@ export class TurnCatalog {
   private readonly prefixes = new CatalogPrefix();
   private serial = 0;
   private generation = 0;
+  private needsReplan = false;
   private readonly revision = new PublicationRevision();
   signalFor(name: string) {
     return dependencyOf(this.capability(name)) === 'local' ? this.revision.local() : this.signal;
@@ -181,6 +182,10 @@ export class TurnCatalog {
   rebuild() {
     this.prefixes.clear();
   }
+  resetWindow() {
+    this.needsReplan = true;
+    this.rebuild();
+  }
   prefix(model: ModelKey, prompt: string) {
     const intake = new DefinitionIntake();
     const bindings = this.bindings().map((tool) => {
@@ -278,6 +283,7 @@ export class TurnCatalog {
       executable,
       declarations,
     };
+    this.needsReplan = false;
     this.invalidate();
   }
   async refresh(api: CatalogApi, model: ModelKey, signal?: AbortSignal) {
@@ -288,7 +294,8 @@ export class TurnCatalog {
       signal?.throwIfAborted();
       const mode = source.getMode();
       const last = this.current;
-      const changed = last.mode !== mode || this.publication.needsRecovery || !this.fresh;
+      const changed =
+        last.mode !== mode || this.publication.needsRecovery || !this.fresh || this.needsReplan;
       const before = source.revision?.();
       const tools = changed ? await source.loadTools(mode) : last.definitions;
       signal?.throwIfAborted();

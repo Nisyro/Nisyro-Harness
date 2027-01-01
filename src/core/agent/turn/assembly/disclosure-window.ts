@@ -74,6 +74,10 @@ export interface ToolDisclosureWindowPlanResult {
   readonly notice?: string;
 }
 
+export interface StagedToolDisclosureWindowPlan extends ToolDisclosureWindowPlanResult {
+  readonly commit: () => void;
+}
+
 const byName = (a: ToolDefinition, b: ToolDefinition) =>
   a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 
@@ -302,6 +306,12 @@ export class ToolDisclosureWindow {
   }
 
   plan(input: ToolDisclosureWindowPlanInput): ToolDisclosureWindowPlanResult {
+    const { commit, ...result } = this.stage(input);
+    commit();
+    return result;
+  }
+
+  stage(input: ToolDisclosureWindowPlanInput): StagedToolDisclosureWindowPlan {
     const windowFingerprint = fingerprint([input.modelKey, input.ptc, input.mode, input.enabled]);
     const budgetTokens =
       Number.isFinite(input.contextWindow) && input.contextWindow > 0
@@ -390,9 +400,7 @@ export class ToolDisclosureWindow {
                 modelId: input.modelId,
               })
             : undefined;
-          this.unsentWindow = undefined;
-          this.retirePending();
-          this.pending =
+          const nextPending =
             notice && availability
               ? {
                   text: notice,
@@ -409,6 +417,11 @@ export class ToolDisclosureWindow {
             gateways: current.gateways,
             catalogPrompt: current.catalogPrompt,
             ...(notice ? { notice } : {}),
+            commit: () => {
+              this.unsentWindow = undefined;
+              this.retirePending();
+              this.pending = nextPending;
+            },
           };
         }
       }
@@ -439,9 +452,7 @@ export class ToolDisclosureWindow {
           modelId: input.modelId,
         })
       : undefined;
-    this.unsentWindow = { window: nextWindow, sent: false };
-    this.retirePending();
-    this.pending = notice
+    const nextPending = notice
       ? { text: notice, deviation: NO_DEVIATION, added: new Map(), confirmed: false }
       : undefined;
     return {
@@ -452,6 +463,11 @@ export class ToolDisclosureWindow {
       gateways: defer,
       catalogPrompt,
       ...(notice ? { notice } : {}),
+      commit: () => {
+        this.unsentWindow = { window: nextWindow, sent: false };
+        this.retirePending();
+        this.pending = nextPending;
+      },
     };
   }
 

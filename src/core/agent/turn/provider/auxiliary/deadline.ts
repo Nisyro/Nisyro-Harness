@@ -60,6 +60,16 @@ export class AuxiliaryDeadline {
     this.signal.throwIfAborted();
     return Math.max(1, this.remaining);
   }
+  private adjustForSleep(wallStart: number, monoStart: number, delay: number): boolean {
+    const wallNow = Date.now();
+    if (!overranSystemSleep(wallStart, wallNow, delay)) return false;
+    const wallOverrun = Math.max(0, wallNow - wallStart - delay);
+    const monoOverrun = Math.max(0, performance.now() - monoStart - delay);
+    const shift = Math.min(wallOverrun, monoOverrun);
+    if (shift > 0) this.began += shift;
+    this.sleepAdjustedMs += wallOverrun;
+    return true;
+  }
   async pause(delay: number, custom?: (ms: number, signal?: AbortSignal) => Promise<void>) {
     this.admit();
     const remaining = this.policy.maxRetryElapsedMs! - this.elapsed;
@@ -77,17 +87,18 @@ export class AuxiliaryDeadline {
     try {
       if (custom) await waitFor(custom(delay, this.parent), combined);
       else await sleep(delay, undefined, { signal: combined });
-      const wallNow = Date.now();
-      if (overranSystemSleep(wallStart, wallNow, delay)) {
-        const overrun = Math.max(0, wallNow - wallStart - delay);
-        this.began += overrun;
-        this.sleepAdjustedMs += overrun;
-      }
+      this.adjustForSleep(wallStart, start, delay);
       this.admit();
       return this.elapsed < this.policy.maxRetryElapsedMs!;
     } catch (cause) {
       this.signal.throwIfAborted();
-      if (timeout.signal.aborted) return false;
+      if (timeout.signal.aborted) {
+        if (this.adjustForSleep(wallStart, start, delay)) {
+          this.admit();
+          return this.elapsed < this.policy.maxRetryElapsedMs!;
+        }
+        return false;
+      }
       throw cause;
     } finally {
       clearTimeout(timer);

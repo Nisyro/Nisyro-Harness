@@ -80,7 +80,7 @@ export function resolveDynamicMaxTokens(input: DynamicMaxTokensInput): number | 
   const minOutputTokens = Math.max(1, Math.floor(input.minOutputTokens ?? 1024));
   const available = contextWindow - inputTokens - safetyMargin;
   if (available >= maxTokens) return undefined;
-  return available > 0 ? Math.min(maxTokens, available) : Math.min(maxTokens, minOutputTokens);
+  return Math.min(maxTokens, Math.max(minOutputTokens, available));
 }
 
 export function resolveCompactionBudgets(

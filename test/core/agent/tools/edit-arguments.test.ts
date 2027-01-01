@@ -1,7 +1,9 @@
+import { validateToolArguments, type JsonObject } from '@earendil-works/pi-ai';
 import { describe, expect, it } from 'vitest';
 import {
   normalizeSingleEditArguments,
   prepareBatchEditArguments,
+  prepareSingleEditArguments,
 } from '../../../../src/core/agent/tools/edit-arguments';
 
 describe('edit-arguments', () => {
@@ -60,5 +62,62 @@ describe('edit-arguments', () => {
         { oldText: 'a', newText: 'b' },
       ],
     });
+  });
+
+  it('prepares single-edit alias and edits payloads before schema validation', () => {
+    const schema = {
+      name: 'edit',
+      description: 'edit',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string' },
+          oldText: { type: 'string' },
+          newText: { type: 'string' },
+        },
+        required: ['path', 'oldText', 'newText'],
+      },
+    };
+    const canonical = { path: 'a.ts', oldText: 'old', newText: 'new' };
+    expect(prepareSingleEditArguments(canonical)).toBe(canonical);
+
+    const fromAliases = prepareSingleEditArguments({
+      path: 'a.ts',
+      old_string: 'old',
+      new_string: 'new',
+    });
+    expect(fromAliases).toEqual({ path: 'a.ts', oldText: 'old', newText: 'new' });
+    expect(
+      validateToolArguments(schema, {
+        type: 'toolCall',
+        id: '1',
+        name: 'edit',
+        arguments: fromAliases as JsonObject,
+      }),
+    ).toEqual({ path: 'a.ts', oldText: 'old', newText: 'new' });
+
+    const fromSingleEdits = prepareSingleEditArguments({
+      path: 'a.ts',
+      edits: JSON.stringify([{ old_string: 'a', new_string: 'b' }]),
+    });
+    expect(fromSingleEdits).toEqual({ path: 'a.ts', oldText: 'a', newText: 'b' });
+    expect(
+      validateToolArguments(schema, {
+        type: 'toolCall',
+        id: '2',
+        name: 'edit',
+        arguments: fromSingleEdits as JsonObject,
+      }),
+    ).toEqual({ path: 'a.ts', oldText: 'a', newText: 'b' });
+
+    expect(() =>
+      prepareSingleEditArguments({
+        path: 'a.ts',
+        edits: [
+          { oldText: 'a', newText: 'b' },
+          { oldText: 'c', newText: 'd' },
+        ],
+      }),
+    ).toThrow(/one replacement per call/);
   });
 });

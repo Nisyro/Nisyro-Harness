@@ -8,6 +8,7 @@ import {
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { guardStream } from '../../../../src/core/agent/stream/stream-guard';
+import { streamFailure } from '../../../../src/core/agent/stream/stream-failure';
 import { requestMedia } from '../../../../src/core/agent/stream/request-media';
 import { guardRunaway } from '../../../../src/core/agent/tools/runaway-guard';
 import { normalizeSingleEditArguments } from '../../../../src/core/agent/tools/edit-arguments';
@@ -283,5 +284,107 @@ describe('core loop resilience benchmarks', () => {
       category: 'context_overflow',
       level: 'standard',
     });
+  });
+
+  it('preserves raw provider error classification through streamFailure into settleResponse', async () => {
+    const settleError = async (rawError: string, status?: number) => {
+      const processed = streamFailure(
+        { ...basePartial, stopReason: 'error', errorMessage: rawError },
+        status === undefined ? undefined : { status, headers: {} },
+        undefined,
+        false,
+        false,
+      ).message;
+      return settleResponse(
+        {
+          session: {
+            messages: [processed],
+            sendCustomMessage: vi.fn(),
+          } as never,
+        },
+        {
+          id: 't-raw',
+          streamedAt: 0,
+          scheduled: false,
+          readOnly: false,
+          cancelled: false,
+          steers: [],
+          notices: [],
+          done: Promise.resolve(),
+          lastAssistant: processed,
+        },
+        false,
+      );
+    };
+
+    const topicRefusal = await settleError(
+      'Model declined the request (stop_reason: refusal; category: cyberattacks)',
+    );
+    expect(topicRefusal.status).toBe('failed');
+    expect(topicRefusal.failureClassification).toBeUndefined();
+
+    const untypedRefusal = await settleError('Model declined the request (stop_reason: refusal)');
+    expect(untypedRefusal.failureClassification).toMatchObject({
+      category: 'safety',
+      level: 'safety',
+    });
+
+    const incomplete = await settleError(
+      'Anthropic stream ended without stop_reason (messageDeltaCount=1, rawEventCount=3)',
+    );
+    expect(incomplete.failureClassification).toMatchObject({
+      category: 'incomplete_stream',
+      resendFirst: true,
+    });
+
+    const imageLimit = await settleError('The num of images is larger than the limit: 20', 400);
+    expect(imageLimit.failureClassification).toMatchObject({
+      category: 'image_limit',
+      level: 'image',
+    });
+  });
+
+  it('keeps AuxiliaryDeadline elapsed accurate across POSIX and Windows sleep clock behaviors', async () => {
+    const baseWall = Date.now();
+    const baseMono = 10_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseWall);
+    const perfSpy = vi.spyOn(performance, 'now').mockReturnValue(baseMono);
+    const posixDeadline = new AuxiliaryDeadline(undefined, 30_000, {
+      maxRetries: 2,
+      maxRetryElapsedMs: 10_000,
+    });
+    try {
+      perfSpy.mockReturnValue(baseMono + 100);
+      const ok = await posixDeadline.pause(500, async () => {
+        nowSpy.mockReturnValue(baseWall + 45_000);
+        perfSpy.mockReturnValue(baseMono + 600);
+      });
+      expect(ok).toBe(true);
+      expect(posixDeadline.elapsed).toBe(600);
+      expect(posixDeadline.snapshot().sleepAdjustedMs).toBeGreaterThanOrEqual(40_000);
+    } finally {
+      posixDeadline.close();
+    }
+
+    nowSpy.mockReturnValue(baseWall);
+    perfSpy.mockReturnValue(baseMono);
+    const windowsDeadline = new AuxiliaryDeadline(undefined, 30_000, {
+      maxRetries: 2,
+      maxRetryElapsedMs: 10_000,
+    });
+    try {
+      perfSpy.mockReturnValue(baseMono + 100);
+      const ok = await windowsDeadline.pause(500, async () => {
+        nowSpy.mockReturnValue(baseWall + 45_000);
+        perfSpy.mockReturnValue(baseMono + 45_100);
+      });
+      expect(ok).toBe(true);
+      expect(windowsDeadline.elapsed).toBe(600);
+      expect(windowsDeadline.snapshot().sleepAdjustedMs).toBeGreaterThanOrEqual(40_000);
+    } finally {
+      windowsDeadline.close();
+      nowSpy.mockRestore();
+      perfSpy.mockRestore();
+    }
   });
 });

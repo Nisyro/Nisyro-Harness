@@ -134,6 +134,7 @@ describe('kernel efficiency benchmarks', () => {
       render: () => renderSkills(baseSkills),
     });
     const firstTools = stage(initialConnectors);
+    firstTools.commit();
     const firstCatalogPrompt = disclosureWindow.catalogPrompt();
     skillWindow.markSent();
     disclosureWindow.markSent();
@@ -183,6 +184,7 @@ describe('kernel efficiency benchmarks', () => {
       });
       const currentConnectors = turn >= 10 ? initialConnectors.slice(0, 40) : initialConnectors;
       const staged = stage(currentConnectors);
+      staged.commit();
 
       const visibleDeclarations = (tools: readonly ToolDefinition[]) =>
         tools.filter((tool) => tool.exposure !== 'deferred').map((tool) => tool.name);

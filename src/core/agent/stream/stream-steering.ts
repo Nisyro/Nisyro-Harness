@@ -19,13 +19,18 @@ export function interruptedDraft(partial: AssistantMessage | undefined) {
     let body: string;
     if (block.type === 'toolCall') {
       label = '[tool call, did not run] ' + block.name + ' ';
-      body = JSON.stringify(block.arguments, (key, value: unknown) =>
-        /^(?:password|secret|token|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|cookie|bearer)$/i.test(
-          key,
-        )
-          ? '[redacted]'
-          : value,
-      );
+      try {
+        body =
+          JSON.stringify(block.arguments ?? {}, (key, value: unknown) =>
+            /^(?:password|secret|token|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|cookie|bearer)$/i.test(
+              key,
+            )
+              ? '[redacted]'
+              : value,
+          ) ?? '{}';
+      } catch {
+        body = '{}';
+      }
     } else {
       if (block.type === 'thinking' && block.redacted) continue;
       label = block.type === 'text' ? '[text] ' : '[thinking] ';

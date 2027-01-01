@@ -106,4 +106,18 @@ it('caps output reserve at a quarter of large windows and dynamically clamps max
   expect(
     resolveDynamicMaxTokens({ contextWindow: 200_000, maxTokens: 128_000, inputTokens: 199_000 }),
   ).toBe(1_024);
+  expect(
+    resolveDynamicMaxTokens({ contextWindow: 200_000, maxTokens: 128_000, inputTokens: 197_951 }),
+  ).toBe(1_024);
+  expect(
+    resolveDynamicMaxTokens({ contextWindow: 200_000, maxTokens: 128_000, inputTokens: 197_452 }),
+  ).toBe(1_024);
+  expect(
+    resolveDynamicMaxTokens({
+      contextWindow: 200_000,
+      maxTokens: 128_000,
+      inputTokens: 197_900,
+      minOutputTokens: 2_048,
+    }),
+  ).toBe(2_048);
 });
