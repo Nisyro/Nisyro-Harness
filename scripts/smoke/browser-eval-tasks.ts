@@ -1,3 +1,4 @@
+import { scriptValue } from './script-value';
 import { dispatchScenario } from './browser-eval-dispatch';
 import { zoomScenario } from './browser-eval-zoom';
 import { revisionScenario } from './browser-eval-revision';
@@ -140,7 +141,7 @@ function frameScenario(task: 'frame-save' | 'frame-review', seed: number) {
   const frameHtml = (
     label: 'Current' | 'Archived',
   ) => `<!doctype html><title>Dispatch</title><h2>${label} dispatch</h2><label>Destination <input value="Oxford"></label><button id="submit">Submit</button><output></output><button id="review" hidden>Confirm staff review</button><script>
- const label=${JSON.stringify(label)};
+ const label=${scriptValue(label)};
  let queue=Promise.resolve();
  const record=(event)=>queue=queue.then(()=>fetch('/${random}/event',{method:'POST',body:label+':'+event}));
  const field=document.querySelector('input');const result=document.querySelector('output');
@@ -280,14 +281,14 @@ export function scenario(task: Task, seed: number) {
       task === 'editor'
         ? `<h1>Travel note</h1><div role="textbox" aria-label="Article" contenteditable="true">${original}</div><button>Save</button><output></output><script>
       const editor=document.querySelector('[contenteditable]');
-      const valid=()=>editor.innerHTML===${JSON.stringify(saved)};
+      const valid=()=>editor.innerHTML===${scriptValue(saved)};
       editor.addEventListener('input',()=>record(valid()?'edit':'wrong-edit'));
       document.querySelector('button').onclick=async()=>{const ok=valid();await record(ok?'saved':'wrong-save');if(ok)document.querySelector('output').textContent=receipt};
     </script>`
         : `<h1>Shape board</h1><canvas aria-label="Shape board" width="450" height="275" style="display:block;margin:32px 0 20px 85px"></canvas><output></output><script>
       const board=document.querySelector('canvas');
       const context=board.getContext('2d');context.fillStyle='white';context.fillRect(0,0,450,275);
-      const blue=${JSON.stringify(blue)};
+      const blue=${scriptValue(blue)};
       for(let slot=0;slot<6;slot++){
         const x=75+(slot%3)*150,y=70+Math.floor(slot/3)*135;
         context.beginPath();context.arc(x,y,36,0,Math.PI*2);
@@ -299,7 +300,7 @@ export function scenario(task: Task, seed: number) {
         await record(ok?'hit':'miss');if(ok)document.querySelector('output').textContent=receipt;
       });
     </script>`;
-    const html = `<!DOCTYPE html><title>${task}</title><script>const receipt=${JSON.stringify(expected)};let queue=Promise.resolve();const record=value=>queue=queue.then(()=>fetch('/${random}/event',{method:'POST',body:value}));</script>${page}`;
+    const html = `<!DOCTYPE html><title>${task}</title><script>const receipt=${scriptValue(expected)};let queue=Promise.resolve();const record=value=>queue=queue.then(()=>fetch('/${random}/event',{method:'POST',body:value}));</script>${page}`;
     return { task, random, html, prompt, events, score };
   }
   const count = 14 + (seed % 5);
@@ -335,12 +336,12 @@ export function scenario(task: Task, seed: number) {
  }</script>`
       : task === 'pages'
         ? `<h1>Receipts</h1><table><thead><tr><th>Receipt</th><th>Amount</th></tr></thead><tbody></tbody></table><button>Next page</button><output></output><script>
- const pages=${JSON.stringify([0, 5, 10].map((start, i) => codes.slice(start, i === 2 ? undefined : start + 6).map((code, j) => [code, costs[start + j]])))};
+ const pages=${scriptValue([0, 5, 10].map((start, i) => codes.slice(start, i === 2 ? undefined : start + 6).map((code, j) => [code, costs[start + j]])))};
  let index=0;const next=document.querySelector('button');
  const render=()=>{document.querySelector('tbody').innerHTML=pages[index].map(([id,amount])=>'<tr><td>'+id+'</td><td>'+amount+'</td></tr>').join('');next.disabled=index===pages.length-1;document.querySelector('output').textContent='Page '+(index+1)+' of '+pages.length;};
  next.onclick=async()=>{next.disabled=true;await record('page:'+(++index));setTimeout(render,180)};render();</script>`
         : `<h1>Stock</h1><section aria-label="Stock list" style="overflow:auto;height:120px"><div style="height:${count * 30}px;position:relative"></div></section><output></output><script>
- const items=${JSON.stringify(codes)};const container=document.querySelector('section');const seen=new Set();const render=()=>{const offset=Math.floor(container.scrollTop/30);const visible=items.slice(offset,offset+5);container.firstChild.innerHTML='<div style="position:absolute;top:'+offset*30+'px">'+visible.map(code=>'<article style="height:30px">'+code+'</article>').join('')+'</div>';for(const code of visible)if(!seen.has(code)){seen.add(code);void record(code)};document.querySelector('output').textContent=seen.size+' of '+items.length;};container.onscroll=render;render();</script>`;
+ const items=${scriptValue(codes)};const container=document.querySelector('section');const seen=new Set();const render=()=>{const offset=Math.floor(container.scrollTop/30);const visible=items.slice(offset,offset+5);container.firstChild.innerHTML='<div style="position:absolute;top:'+offset*30+'px">'+visible.map(code=>'<article style="height:30px">'+code+'</article>').join('')+'</div>';for(const code of visible)if(!seen.has(code)){seen.add(code);void record(code)};document.querySelector('output').textContent=seen.size+' of '+items.length;};container.onscroll=render;render();</script>`;
   const events: string[] = [];
   const html = `<!DOCTYPE html><title>${task}</title><script>const record=async(value)=>{await fetch('/${random}/event',{method:'POST',body:value})}</script>${page}`;
   const score = (answer: string) => ({

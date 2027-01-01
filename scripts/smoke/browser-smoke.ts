@@ -60,7 +60,7 @@ const server = createServer((request, response) => {
  <p><output></output></p><a href="/second" target="_blank">Open details</a>
  <div id="host"></div><script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button>Shadow</button>'</script>
  <iframe srcdoc="<button>Nested</button>" title="Frame"></iframe>
- <p>${request.url}</p><input type="password" value="redacted">`);
+ <p id="path"></p><script>document.getElementById('path').textContent=location.pathname+location.search</script><input type="password" value="redacted">`);
   }
 });
 app.once('browser-window-created', (_event, window) => {

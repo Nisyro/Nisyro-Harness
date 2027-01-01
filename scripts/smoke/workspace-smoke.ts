@@ -1,3 +1,4 @@
+import { scriptValue } from './script-value';
 import { nativeImage, app, BrowserWindow, ipcMain, net, dialog } from 'electron';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -108,6 +109,7 @@ app
       },
     });
     const db = openDatabase([
+      browserModule,
       workspaceModule,
       remotesModule,
       notificationsModule,
@@ -339,6 +341,11 @@ app
     assert.ok(childAddress && typeof childAddress === 'object');
     const restoreRequests = { posts: 0, gets: 0 };
     const site = createServer((request, response) => {
+      if (request.url === '/favicon.ico') {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
       if (request.url === '/draft-confirm?private=omit' && request.method === 'POST') {
         response.writeHead(200, { 'Content-Type': 'text/plain' });
         response.end('Saved');
@@ -376,7 +383,7 @@ app
       if (request.url === '/reading-one' || request.url === '/reading-two') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end(
-          `<!doctype html><h2>Pending</h2><script>setTimeout(()=>{document.querySelector('h2').textContent='Source ${request.url}'},${request.url === '/reading-one' ? 220 : 460})</script>`,
+          `<!doctype html><h2>Pending</h2><script>setTimeout(()=>{document.querySelector('h2').textContent='Source '+location.pathname},${request.url === '/reading-one' ? 220 : 460})</script>`,
         );
         return;
       }
@@ -484,7 +491,7 @@ app
       if (request.url === '/links') {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<a id="same" href="/detail?item=7" target="_blank">Same</a>
-        <a id="other" href="http://localhost:${request.headers.host?.split(':').at(-1)}/detail?item=7" target="_blank">Other</a>
+        <a id="other" href="http://localhost:${request.socket.localPort}/detail?item=7" target="_blank">Other</a>
         <a id="swap" href="/detail?item=7" target="_blank" onmouseenter="this.href='/journey'">Change</a>
         <a id="wrong" href="/detail?item=7" target="_blank" onclick="event.preventDefault();window.open('/journey')">Wrong</a>
         <button type="button" id="script" onclick="setTimeout(()=>window.open('/detail?item=7'),120)">Open report</button>
@@ -528,7 +535,7 @@ app
         'Content-Type': 'text/html',
         'Set-Cookie': 'visiting=1; SameSite=Lax',
       });
-      response.end(`<title>Agent test</title><button id="reveal" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');document.querySelector('#revealed').hidden=false;this.dataset.hits=(+this.dataset.hits||0)+1">Reveal</button><span hidden id="revealed">Visible detail</span><section aria-label="Tools"><button id="icon:more" aria-describedby="explanation"><svg width="16" height="16"><title>Show more</title></svg></button><span id="explanation">Display more actions</span></section><button id="change-controls" onclick="this.textContent='Changed';document.querySelector('#removed-control').outerHTML='<button>Added control</button>'">Change controls</button><button id="removed-control">Remove control</button><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie ? 'returning' : 'first visit'}</p>
+      response.end(`<title>Agent test</title><button id="reveal" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');document.querySelector('#revealed').hidden=false;this.dataset.hits=(+this.dataset.hits||0)+1">Reveal</button><span hidden id="revealed">Visible detail</span><section aria-label="Tools"><button id="icon:more" aria-describedby="explanation"><svg width="16" height="16"><title>Show more</title></svg></button><span id="explanation">Display more actions</span></section><button id="change-controls" onclick="this.textContent='Changed';document.querySelector('#removed-control').outerHTML='<button>Added control</button>'">Change controls</button><button id="removed-control">Remove control</button><div id="async-target"></div><button id="save-async" onclick="fetch('/saved-result?private=omit',{method:'POST'}).then(r=>r.text()).then(text=>setTimeout(()=>document.querySelector('#async-target').textContent=text,150))">Async save</button><p>${request.headers.cookie?.split('; ').includes('visiting=1') ? 'returning' : 'first visit'}</p>
         <input aria-label="Name"><input type="password" value="fixture-password"><input type="checkbox" aria-label="Keep"><select><option>one</option><option>two</option></select>
         <button id="apply" onclick="document.querySelector('p').textContent=document.querySelector('input').value + '-' + document.querySelector('select').value">Apply</button>
         <ul><li><a href="/red">Red</a><button class="edit" onclick="this.textContent='Red selected'">Edit</button></li><li><a href="/blue">Blue</a><button class="edit" onclick="this.outerHTML='<button class=edit>Blue selected</button>'">Edit</button></li></ul>
@@ -715,6 +722,11 @@ app
         const scope = randomUUID();
         const perform = (name: string, input: object = {}) =>
           executeDomainCommand(name, input, undefined, scope);
+        await browserModule.ipc!.call('clearData', {
+          history: 'all',
+          cache: false,
+          cookies: false,
+        });
         const restore = () =>
           browserModule.ipc!.call('action', { scope, action: { type: 'restore' } });
         const tabState = async () =>
@@ -1826,6 +1838,7 @@ app
         );
         await runBrowser('browser_tab', { ...opened, action: 'close' });
       }
+      await browserModule.ipc!.call('clearData', { history: null, cache: false, cookies: true });
       const opened = z.object({ tabId: z.uuid() }).parse(await runBrowser('browser_open', { url }));
       await runBrowser('browser_wait', { text: 'first visit' });
       await assert.rejects(runBrowser('browser_screenshot', opened), /hidden/);
@@ -3781,6 +3794,9 @@ app
       }
       const otherSession = randomUUID();
       await executeDomainCommand('browser_open', { url }, undefined, otherSession);
+      await executeDomainCommand('browser_wait', { text: 'returning' }, undefined, otherSession);
+      await browserModule.ipc!.call('clearData', { history: null, cache: false, cookies: true });
+      await executeDomainCommand('browser_open', { url }, undefined, otherSession);
       await executeDomainCommand('browser_wait', { text: 'first visit' }, undefined, otherSession);
       await assert.rejects(executeDomainCommand('browser_text', opened, undefined, otherSession));
     } finally {
@@ -3790,7 +3806,7 @@ app
       win.hide();
     }
     const rendererRange = await invoke(`
-      const response = await fetch(${JSON.stringify(largePdf.previewUrl)}, { headers: { Range: 'bytes=0-4' } });
+      const response = await fetch(${scriptValue(largePdf.previewUrl)}, { headers: { Range: 'bytes=0-4' } });
       return { status: response.status, range: response.headers.get('content-range'), text: await response.text() };
     `);
     assert.equal(rendererRange.status, 206);
@@ -3803,7 +3819,7 @@ app
       maximized: null,
     };
     await invoke(
-      `await window.nisyro.bridge.invoke('workspace:saveLayout', { owner: { kind: 'project', id: ${JSON.stringify(promoted.id)} }, layout: ${JSON.stringify(layout)} });`,
+      `await window.nisyro.bridge.invoke('workspace:saveLayout', { owner: { kind: 'project', id: ${scriptValue(promoted.id)} }, layout: ${scriptValue(layout)} });`,
     );
     const provider = await invoke(
       `return await window.nisyro.bridge.invoke('llm:save', { name: '测试模型服务', baseUrl: 'https://models.example.com/api/v1', apiKey: 'test-model-key', models: ['qwen', 'deepseek-chat', 'mistral'] });`,
@@ -3813,12 +3829,12 @@ app
     assert.equal(providers[0].enabled, true);
     assert.equal('apiKey' in providers[0], false);
     const verified = await invoke(
-      `return await window.nisyro.bridge.invoke('llm:verify', { id: ${JSON.stringify(providers[0].id)}, baseUrl: ${JSON.stringify(providers[0].baseUrl)} });`,
+      `return await window.nisyro.bridge.invoke('llm:verify', { id: ${scriptValue(providers[0].id)}, baseUrl: ${scriptValue(providers[0].baseUrl)} });`,
     );
     assert.equal(verified.ok, true, verified.message);
     assert.deepEqual(verified.models, ['qwen', 'mistral']);
     await invoke(
-      `await window.nisyro.bridge.invoke('llm:setEnabled', { id: ${JSON.stringify(provider.id)}, enabled: false });`,
+      `await window.nisyro.bridge.invoke('llm:setEnabled', { id: ${scriptValue(provider.id)}, enabled: false });`,
     );
     assert.equal(
       (await invoke(`return await window.nisyro.bridge.invoke('llm:list');`))[0].enabled,
@@ -3850,9 +3866,7 @@ app
       join(process.cwd(), '.tools', 'agent-home.png'),
       (await win.webContents.capturePage()).toPNG(),
     );
-    await invoke(
-      `await window.nisyro.bridge.invoke('workspace:remove', ${JSON.stringify(moveTo)});`,
-    );
+    await invoke(`await window.nisyro.bridge.invoke('workspace:remove', ${scriptValue(moveTo)});`);
     const connectorButton =
       "[...document.querySelectorAll('#main-nav button')].find((button) => button.querySelector('span')?.textContent === '连接器')";
     await invoke(`const link = ${connectorButton};
@@ -3974,7 +3988,7 @@ app
     closeDatabase();
     assert.deepEqual(
       await invoke(
-        `return await window.nisyro.bridge.invoke('workspace:layout', { kind: 'project', id: ${JSON.stringify(promoted.id)} });`,
+        `return await window.nisyro.bridge.invoke('workspace:layout', { kind: 'project', id: ${scriptValue(promoted.id)} });`,
       ),
       layout,
     );

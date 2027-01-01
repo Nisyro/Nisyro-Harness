@@ -18,7 +18,7 @@ async function run() {
   await app.whenReady();
   const win = new BrowserWindow({ width: 900, height: 680 });
   provideHostPorts({ ...electronPorts, workspaceClient: () => win.webContents });
-  openDatabase([]);
+  openDatabase([browserModule]);
   browserModule.register?.();
   const session = randomUUID();
   const runBrowser = (name: string, input: object = {}) =>

@@ -797,7 +797,7 @@ async function main() {
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   provideHostPorts({ ...electronPorts, workspaceClient: () => window.webContents });
-  openDatabase([workspaceModule]);
+  openDatabase([workspaceModule, browserModule]);
   browserModule.register?.();
   try {
     const results = [];
