@@ -63,7 +63,7 @@ import { formatDuration } from '../thread/ToolTimeline';
 import { openSubagent } from '../thread/ToolViews';
 import { ChatEnvironment } from './ChatEnvironment';
 import { ChatSessionMenu } from './ChatSessionMenu';
-import sidebarLogo from '../../../../../assets/Nisyro-sidebar.png';
+import appLogo from '../../../../../assets/Nisyro.png';
 import { pickChatGreeting } from './greetings';
 
 function parseChatTabId(tabId: string): string | null {
@@ -687,8 +687,8 @@ function ChatSessionView({
                 alt=""
                 className="h-auto w-20 select-none"
                 draggable={false}
-                height={587}
-                src={sidebarLogo}
+                height={800}
+                src={appLogo}
                 width={800}
               />
               <h1 className="chat-greeting w-full wrap-anywhere text-center text-ui-large-title text-ink">
