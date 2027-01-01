@@ -209,6 +209,125 @@ export async function syncGitBranch(
   }
 }
 
+export async function gitIndex(directory: string) {
+  const repository = await gitRepository(directory);
+  if (!repository) throw new Error(i18nT('core.unable_to_read_git'));
+  const raw = await git(directory, [
+    'diff',
+    '--cached',
+    '--raw',
+    '-z',
+    '--no-abbrev',
+    '--no-relative',
+    '--no-renames',
+    '--no-ext-diff',
+  ]);
+  const parts = text(raw).split('\0');
+  const paths: string[] = [];
+  let blocked = false;
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const path = parts[i + 1]!;
+    if (parts[i]!.endsWith(' U') || !path.startsWith(repository.prefix)) blocked = true;
+    else paths.push(path.slice(repository.prefix.length));
+  }
+  return { paths, blocked, version: createHash('sha256').update(raw).digest('hex') };
+}
+
+async function stageFiles(directory: string, paths: string[], stage: boolean) {
+  if (
+    !paths.length ||
+    paths.some(
+      (path) =>
+        path.includes('\\') ||
+        path.includes('\0') ||
+        path.split('/').some((part) => !part || part === '..' || part === '.'),
+    )
+  )
+    throw new Error(i18nT('core.invalid_name'));
+  if (stage) {
+    const known = new Set(
+      text(
+        await git(directory, [
+          'ls-files',
+          '--cached',
+          '--others',
+          '--exclude-standard',
+          '-z',
+          '--',
+          '.',
+        ]),
+      ).split('\0'),
+    );
+    if (paths.some((path) => !known.has(path))) throw new Error(i18nT('review.index_changed'));
+  }
+  const input = Buffer.from(paths.map((path) => `:(literal)${path}\0`).join(''));
+  await git(
+    directory,
+    [...(stage ? ['add', '-A'] : ['reset', '-q']), '--pathspec-from-file=-', '--pathspec-file-nul'],
+    input,
+    120_000,
+  );
+}
+
+export async function updateGitIndex(
+  directory: string,
+  version: string,
+  paths: string[],
+  stage: boolean,
+) {
+  const current = await gitIndex(directory);
+  if (
+    current.version !== version ||
+    (!stage && paths.some((path) => !current.paths.includes(path)))
+  )
+    throw new Error(i18nT('review.index_changed'));
+  await stageFiles(directory, paths, stage);
+}
+
+export async function commitProject(
+  directory: string,
+  input: {
+    branch: string | null;
+    head: string | null;
+    version: string;
+    paths: string[];
+    message: string;
+    amend: boolean;
+  },
+) {
+  const [index, head, tracking] = await Promise.all([
+    gitIndex(directory),
+    gitHead(directory),
+    gitTracking(directory),
+  ]);
+  if (
+    index.blocked ||
+    index.version !== input.version ||
+    head !== input.head ||
+    tracking.branch !== input.branch ||
+    (index.paths.length && input.paths.length) ||
+    (input.amend && !head)
+  )
+    throw new Error(i18nT('review.index_changed'));
+  if (input.paths.length) await stageFiles(directory, input.paths, true);
+  if (!index.paths.length && !input.paths.length && !input.amend)
+    throw new Error(i18nT('review.index_changed'));
+  try {
+    await git(
+      directory,
+      ['commit', ...(input.amend ? ['--amend'] : []), '-F', '-'],
+      Buffer.from(input.message),
+      120_000,
+    );
+  } catch (cause) {
+    if (cause instanceof Error && 'stderr' in cause && 'stdout' in cause) {
+      const detail = String(cause.stderr).trim() || String(cause.stdout).trim();
+      if (detail) throw new Error(detail);
+    }
+    throw cause;
+  }
+}
+
 interface GitGraphCommit extends GitCommit {
   current: boolean;
   branches: string[];
@@ -247,7 +366,14 @@ export async function gitGraph(directory: string, limit: number, allBranches: bo
     remoteHeads.get('origin') ??
     remoteHeads.values().next().value ??
     (/ refs\/(?:heads|remotes\/[^/]+)\/main /.test(refs) ? 'main' : 'master');
-  const info = { ...tracking, head, defaultBranch };
+  const branchRefs = [...refs.matchAll(/^(\S+) refs\/(heads|remotes)\/(\S+) $/gm)].map(
+    ([, hash, kind, name]) => ({
+      hash: hash!,
+      name: name!,
+      ref: `refs/${kind}/${name}`,
+    }),
+  );
+  const info = { ...tracking, head, defaultBranch, branchRefs };
   if (!head && !allBranches) return { ...info, commits: [], hasMore: false };
   const key = `${limit}\0${allBranches}\0${head}\0${refs}`;
   const cached = graphs.get(directory);
@@ -360,23 +486,43 @@ export async function gitCommit(directory: string, hash: string, base?: string) 
   const files = base
     ? text(await git(directory, ['diff', '--name-status', '-z', '-M', base, hash, '--']))
     : record.trailing;
-  const summary = text(
+  const options = ['--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv'];
+  const raw = text(
     await git(
       directory,
       base
-        ? ['diff', '--shortstat', base, hash, '--']
-        : ['show', '--format=', '--shortstat', '--diff-merges=first-parent', hash],
+        ? ['diff', ...options, base, hash, '--']
+        : ['show', '--format=', ...options, '--diff-merges=first-parent', hash, '--'],
     ),
   );
-  const count = (pattern: RegExp) => Number(pattern.exec(summary)?.[1] ?? 0);
+  const records = raw.split('\0');
+  const stats = new Map<string, { added: number; deleted: number }>();
+  let insertions = 0;
+  let deletions = 0;
+  for (let i = 0; i < records.length; i++) {
+    const line = records[i]!;
+    const match = /^(\d+|-)\t(\d+|-)\t/.exec(line);
+    if (!match) continue;
+    let path = line.slice(match[0].length);
+    if (!path) {
+      i += 2;
+      path = records[i]!;
+    }
+    if (match[1] === '-' || match[2] === '-') continue;
+    const added = Number(match[1]),
+      deleted = Number(match[2]);
+    stats.set(path, { added, deleted });
+    insertions += added;
+    deletions += deleted;
+  }
+  const entries = parseFiles(files).map((file) => ({
+    ...file,
+    stat: stats.get(file.path) ?? null,
+  }));
   return {
     commit: record.commit,
-    files: parseFiles(files),
-    stats: {
-      files: count(/(\d+) files? changed/),
-      insertions: count(/(\d+) insertions?\(\+\)/),
-      deletions: count(/(\d+) deletions?\(-\)/),
-    },
+    files: entries,
+    stats: { files: entries.length, insertions, deletions },
   };
 }
 

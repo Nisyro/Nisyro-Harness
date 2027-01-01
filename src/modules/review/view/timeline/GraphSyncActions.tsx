@@ -1,7 +1,12 @@
 import { t as i18nT } from '../../../../core/protocol/i18n';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowPathIcon, ArrowUpIcon, CloudIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowPathIcon,
+  ArrowUpIcon,
+  CloudIcon,
+  EllipsisHorizontalIcon,
+} from '@heroicons/react/24/outline';
 import { errorMessage } from '../../../../core/protocol/contract';
 import { Button } from '../../../../ui/Button';
 import {
@@ -19,8 +24,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../../ui/Select';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  useAfterMenuClose,
+} from '../../../../ui/DropdownMenu';
 import { showToast } from '../../../../ui/Toast';
 import { reviewClient } from '../client';
+import { useReviewHost } from '../ReviewHost';
+import { GraphActionDialog, type GraphRequest } from './GraphCommitMenu';
 
 type Action = Parameters<typeof reviewClient.syncGitBranch>[0]['action'];
 type Graph = Awaited<ReturnType<typeof reviewClient.projectGraph>>;
@@ -35,12 +53,24 @@ export function GraphSyncActions({
   projectId,
   graph,
   onRefresh,
+  menu,
+  primary = false,
 }: {
   projectId: string;
   graph: Graph;
+  menu?: ReactNode;
+  primary?: boolean;
   onRefresh: () => void;
 }) {
+  const afterMenu = useAfterMenuClose();
+  const host = useReviewHost();
+  const [request, setRequest] = useState<GraphRequest | null>(null);
   const { branch, upstream, remoteNames, head } = graph;
+  const branches = graph.branchRefs?.filter(({ ref }) => ref !== `refs/heads/${branch}`) ?? [];
+  const requestAction = (hash: string, action: GraphRequest['action']) => {
+    const commit = graph.commits.find((c) => c.hash === hash) ?? { hash, message: '', parents: [] };
+    afterMenu.defer(() => setRequest({ commit, action, branch }));
+  };
   const [pending, setPending] = useState<Exclude<Action, { kind: 'fetch' }> | null>(null);
   const sync = useMutation({
     mutationFn: (action: Action) => reviewClient.syncGitBranch({ projectId, action }),
@@ -97,57 +127,144 @@ export function GraphSyncActions({
   ] as const;
   return (
     <>
-      {buttons.map(({ kind, enabled, title }) => {
-        const busy = sync.isPending && sync.variables.kind === kind;
-        return (
-          <span
-            key={kind}
-            title={
-              enabled || (kind === 'pull' && upstream?.gone) ? title : `${title}：${unavailable}`
-            }
-          >
+      {primary ? (
+        <Button
+          variant="accent"
+          className="min-w-0 flex-1 rounded-r-none"
+          disabled={!destination || sync.isPending}
+          onClick={() => destination && setPending({ kind, ...destination })}
+        >
+          {kind === 'publish' ? <CloudIcon /> : <ArrowUpIcon />}
+          {i18nT(labels[kind])}
+        </Button>
+      ) : menu !== undefined ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <IconButton
-              aria-label={i18nT(labels[kind])}
-              aria-busy={busy}
+              aria-label={i18nT('review.git_actions')}
+              title={i18nT('review.git_actions')}
               size="xs"
-              disabled={!enabled || sync.isPending}
-              onClick={() => {
-                if (kind === 'fetch') sync.mutate({ kind });
-                else if (destination) {
-                  if (kind === 'pull') sync.mutate({ kind, ...destination });
-                  else setPending({ kind, ...destination });
-                }
-              }}
+              disabled={sync.isPending}
             >
-              {busy ? (
-                <ArrowPathIcon className="motion-safe:animate-spin" />
-              ) : kind === 'publish' ? (
-                <span aria-hidden className="relative size-4">
-                  <CloudIcon className="absolute -top-0.5 -left-0.5 [clip-path:polygon(0_0,100%_0,100%_50%,50%_50%,50%_100%,0_100%)]" />
-                  <span className="absolute -right-0.5 -bottom-0.5 grid size-2.5 place-items-center rounded-full bg-current">
-                    <ArrowUpIcon className="size-2! stroke-[3] text-canvas" />
-                  </span>
-                </span>
-              ) : (
-                <svg
-                  aria-hidden
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.25"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M8 1v9" strokeDasharray={kind === 'fetch' ? '1 3' : undefined} />
-                  <path d={kind === 'push' ? 'M4 5l4-4 4 4' : 'M4 6l4 4 4-4'} />
-                  <path d="M1.5 13.5h4.75m3.5 0h4.75" />
-                  <circle cx="8" cy="13.5" r="1.75" />
-                </svg>
-              )}
+              <EllipsisHorizontalIcon />
             </IconButton>
-          </span>
-        );
-      })}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onCloseAutoFocus={afterMenu.onCloseAutoFocus}>
+            {buttons.map(({ kind, enabled, title }) => (
+              <DropdownMenuItem
+                key={kind}
+                disabled={!enabled}
+                title={enabled ? title : unavailable}
+                onSelect={() => {
+                  if (kind === 'fetch') sync.mutate({ kind });
+                  else if (destination) {
+                    if (kind === 'pull') sync.mutate({ kind, ...destination });
+                    else afterMenu.defer(() => setPending({ kind, ...destination }));
+                  }
+                }}
+              >
+                {i18nT(labels[kind])}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            {menu}
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger disabled={!branches.length}>
+                {i18nT('review.check_out')}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-w-80 overflow-y-auto">
+                {branches.map(({ name, ref, hash }) => (
+                  <DropdownMenuItem
+                    key={ref}
+                    onSelect={() =>
+                      requestAction(hash, {
+                        kind: ref.startsWith('refs/heads/') ? 'checkout' : 'track',
+                        name,
+                      })
+                    }
+                  >
+                    <span className="truncate">{name}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem
+              disabled={!head}
+              onSelect={() => head && requestAction(head, { kind: 'branch', name: '' })}
+            >
+              {i18nT('review.create_branch')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!head}
+              onSelect={() => head && requestAction(head, { kind: 'tag', name: '' })}
+            >
+              {i18nT('review.create_tag_2')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        buttons.map(({ kind, enabled, title }) => {
+          const busy = sync.isPending && sync.variables.kind === kind;
+          return (
+            <span
+              key={kind}
+              title={
+                enabled || (kind === 'pull' && upstream?.gone) ? title : `${title}：${unavailable}`
+              }
+            >
+              <IconButton
+                aria-label={i18nT(labels[kind])}
+                aria-busy={busy}
+                size="xs"
+                disabled={!enabled || sync.isPending}
+                onClick={() => {
+                  if (kind === 'fetch') sync.mutate({ kind });
+                  else if (destination) {
+                    if (kind === 'pull') sync.mutate({ kind, ...destination });
+                    else setPending({ kind, ...destination });
+                  }
+                }}
+              >
+                {busy ? (
+                  <ArrowPathIcon className="motion-safe:animate-spin" />
+                ) : kind === 'publish' ? (
+                  <span aria-hidden className="relative size-4">
+                    <CloudIcon className="absolute -top-0.5 -left-0.5 [clip-path:polygon(0_0,100%_0,100%_50%,50%_50%,50%_100%,0_100%)]" />
+                    <span className="absolute -right-0.5 -bottom-0.5 grid size-2.5 place-items-center rounded-full bg-current">
+                      <ArrowUpIcon className="size-2! stroke-[3] text-canvas" />
+                    </span>
+                  </span>
+                ) : (
+                  <svg
+                    aria-hidden
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.25"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M8 1v9" strokeDasharray={kind === 'fetch' ? '1 3' : undefined} />
+                    <path d={kind === 'push' ? 'M4 5l4-4 4 4' : 'M4 6l4 4 4-4'} />
+                    <path d="M1.5 13.5h4.75m3.5 0h4.75" />
+                    <circle cx="8" cy="13.5" r="1.75" />
+                  </svg>
+                )}
+              </IconButton>
+            </span>
+          );
+        })
+      )}
+      {request && (
+        <GraphActionDialog
+          projectId={projectId}
+          request={request}
+          onOpen={host.open}
+          onRefresh={onRefresh}
+          onClose={() => setRequest(null)}
+        />
+      )}
       {pending && (
         <Dialog
           open

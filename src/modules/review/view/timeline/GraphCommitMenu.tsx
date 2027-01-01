@@ -30,7 +30,7 @@ type Graph = Awaited<ReturnType<typeof reviewClient.projectGraph>>;
 type Commit = Graph['commits'][number];
 type Action = Parameters<typeof reviewClient.applyCommitAction>[0]['action'];
 export type GraphRequest = {
-  commit: Commit;
+  commit: Pick<Commit, 'hash' | 'parents' | 'message'>;
   action: Action | { kind: 'compare'; name: string };
   branch: string | null;
 };
@@ -260,7 +260,8 @@ export function GraphActionDialog({
               : !input && 'name' in action
                 ? `${action.name} · `
                 : null}
-          {hash.slice(0, 8)} · {commit.message.split('\n', 1)[0]}
+          {hash.slice(0, 8)}
+          {commit.message && ` · ${commit.message.split('\n', 1)[0]}`}
         </DialogDescription>
         <form
           onSubmit={(event) => {

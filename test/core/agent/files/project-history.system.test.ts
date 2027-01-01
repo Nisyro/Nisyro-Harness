@@ -10,6 +10,9 @@ import {
 import {
   applyCommitAction,
   comparisonBase,
+  commitProject,
+  gitIndex,
+  updateGitIndex,
   gitCommit,
   gitGraph,
   syncGitBranch,
@@ -70,6 +73,72 @@ beforeEach(() => {
   git(['commit', '-qm', 'initial']);
 });
 
+it('按确认范围暂存、取消暂存、提交与修改，拒绝过期的暂存区或分支', async () => {
+  git(['config', 'user.name', 'Tester']);
+  git(['config', 'user.email', 'tester@example.com']);
+  git(['branch', '-M', 'main']);
+  const head = git(['rev-parse', 'HEAD']).trim();
+  const clean = await gitIndex(root);
+  write('a.md', 'staged');
+  write('b.md', 'working');
+  write('new [1].txt', 'new');
+  await updateGitIndex(root, clean.version, ['a.md', 'new [1].txt'], true);
+  const both = await gitIndex(root);
+  expect(both.paths).toEqual(['a.md', 'new [1].txt']);
+  await updateGitIndex(root, both.version, ['new [1].txt'], false);
+  const index = await gitIndex(root);
+  expect(index.paths).toEqual(['a.md']);
+  write('a.md', 'unstaged');
+  const input = {
+    branch: 'main',
+    head,
+    version: index.version,
+    paths: [],
+    message: 'first\n\nbody',
+    amend: false,
+  };
+  await expect(commitProject(root, { ...input, branch: 'elsewhere' })).rejects.toThrow();
+  await expect(commitProject(root, { ...input, version: both.version })).rejects.toThrow();
+  await expect(commitProject(root, { ...input, paths: ['b.md'] })).rejects.toThrow();
+  await commitProject(root, input);
+  expect(git(['show', 'HEAD:a.md'])).toBe('staged');
+  expect(git(['show', 'HEAD:b.md'])).toBe('committed');
+  expect(git(['log', '-1', '--format=%B']).trim()).toBe(input.message);
+  const first = git(['rev-parse', 'HEAD']).trim();
+  await commitProject(root, {
+    ...input,
+    head: first,
+    version: clean.version,
+    paths: ['b.md', 'new [1].txt'],
+    amend: true,
+    message: 'amended',
+  });
+  expect(git(['rev-parse', 'HEAD^']).trim()).toBe(head);
+  expect(git(['show', 'HEAD:new [1].txt'])).toBe('new');
+  expect(git(['show', 'HEAD:b.md'])).toBe('working');
+  expect(git(['diff', '--name-only']).trim()).toBe('a.md');
+  await expect(updateGitIndex(root, clean.version, ['../outside'], true)).rejects.toThrow();
+});
+
+it('子目录不得连带提交外部暂存文件，重命名和二进制文件保留准确统计', async () => {
+  const folder = file('nested');
+  mkdirSync(folder);
+  write('nested/binary', 'a\0b');
+  git(['mv', 'a.md', 'nested/moved.md']);
+  git(['add', '.']);
+  const blocked = await gitIndex(folder);
+  expect(blocked.blocked).toBe(true);
+  expect(blocked.paths).toEqual(['binary', 'moved.md']);
+  git(['commit', '-qm', 'move']);
+  const head = git(['rev-parse', 'HEAD']).trim();
+  const result = await gitCommit(root, head);
+  expect(result.files).toEqual([
+    { path: 'nested/binary', status: 'added', stat: null },
+    { path: 'nested/moved.md', oldPath: 'a.md', status: 'renamed', stat: { added: 0, deleted: 0 } },
+  ]);
+  expect(result.stats).toEqual({ files: 2, insertions: 0, deletions: 0 });
+});
+
 it('提交图保留合并的两个父提交，区分当前分支与其他分支的历史', async () => {
   git(['branch', '-M', 'main']);
   git(['switch', '-qc', 'feature']);
@@ -94,7 +163,9 @@ it('提交图保留合并的两个父提交，区分当前分支与其他分支�
   expect(page.commits).toMatchObject([
     { hash: merge, current: true, branches: ['main'], parents: [main, feature] },
   ]);
-  expect((await gitCommit(root, merge)).files).toEqual([{ path: 'b.md', status: 'modified' }]);
+  expect((await gitCommit(root, merge)).files).toEqual([
+    { path: 'b.md', status: 'modified', stat: { added: 1, deleted: 1 } },
+  ]);
   const history = await gitGraph(root, 10, false);
   expect(history.commits.map((commit) => commit.message)).toEqual([
     'merge feature',
@@ -134,8 +205,8 @@ it('图表按所选提交签出、标记和挑拣，比较使用指定基准并�
   expect(await comparisonBase(root, topic, 'HEAD', true)).toBe(base);
   expect(await comparisonBase(root, main, 'sample', false)).toBe(topic);
   expect((await gitCommit(root, topic, main)).files).toEqual([
-    { path: 'main.txt', status: 'deleted' },
-    { path: 'topic.txt', status: 'added' },
+    { path: 'main.txt', status: 'deleted', stat: { added: 0, deleted: 1 } },
+    { path: 'topic.txt', status: 'added', stat: { added: 1, deleted: 0 } },
   ]);
   await applyCommitAction(root, topic, { kind: 'pick' });
   expect(readFileSync(file('topic.txt'), 'utf8')).toBe('change');

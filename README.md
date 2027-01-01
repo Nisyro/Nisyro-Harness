@@ -80,6 +80,8 @@ Open code, Markdown, or images from Files. Split the view to compare two files o
 
 Click a file in the agent’s change summary to see what changed during that turn. In a Git project, Changes shows the working tree, including uncommitted edits you or another tool made outside the chat.
 
+Use the branch icon in the project sidebar to stage files, enter a commit message and press Ctrl+Enter. If nothing is staged, review the file list before committing. The commit menu also lets you amend, push or publish a branch. Open **+ → Changes** to compare local edits, the last chat turn, a commit or a branch. Expand files inline or side by side. Click the arrow on a file to open its own diff tab.
+
 ![README diff in the Git working tree. The added line on the right runs pnpm install --frozen-lockfile before pnpm dev](docs/screenshots/en-US/review.png)
 
 In this example, only the local development section changed. For a second opinion, ask for a **read-only review**:

@@ -43,7 +43,6 @@ import { showToast } from '../../../../ui/Toast';
 import {
   CodeScrollbar,
   DocumentEditor,
-  documentTabId,
   documentFind,
   findKeyOf,
   ImagePreview,
@@ -62,12 +61,11 @@ import {
 } from '../../../workspace/view';
 import type { FileChangeDetail } from '../../../../core/protocol/agent';
 import { formatByName, imageMimeOf, isTextContent } from '../../../../core/protocol/files';
-import { agentClient, reviewClient } from '../client';
+import { reviewClient } from '../client';
 import { Centered } from '../Centered';
-import { projectChangesQuery } from '../queries';
+import { changeFileQuery, projectChangesQuery } from '../queries';
 import { CommitReview } from '../timeline/CommitReview';
-import { ProjectChanges } from '../timeline/ProjectChanges';
-import { useReviewHost } from '../ReviewHost';
+import { ChangesReview } from '../timeline/ChangesReview';
 import { chatStoragePath } from './chat-storage-path';
 import {
   isTimelineReview,
@@ -83,7 +81,6 @@ import type { ChangeDirection, synchronizeMarkdownScroll } from '../diff/markdow
 import { errorMessage } from '../../../../core/protocol/contract';
 
 export function ReviewTab({ tabId, groupId }: { tabId: TabId; groupId: string }) {
-  const host = useReviewHost();
   const target = parseReviewTabId(tabId);
   if (!target)
     return (
@@ -95,13 +92,7 @@ export function ReviewTab({ tabId, groupId }: { tabId: TabId; groupId: string })
   if (target.kind === 'changes')
     return (
       <Shell label={i18nT('review.project_changes')}>
-        <ProjectChanges
-          projectId={target.projectId}
-          activeTab={tabId}
-          activeFile={null}
-          onOpen={host.open}
-          onOpenFile={(path) => host.open(documentTabId(path))}
-        />
+        <ChangesReview projectId={target.projectId} key={target.projectId} />
       </Shell>
     );
   if (target.kind === 'commit') return <CommitReview {...target} />;
@@ -143,11 +134,7 @@ function TurnFileReview({
     data: detail,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ['review', 'turn-file-change', sessionId, turnId, path],
-    queryFn: () => agentClient['read-turn-file-change']({ sessionId, turnId, path }),
-    staleTime: Infinity,
-  });
+  } = useQuery(changeFileQuery({ kind: 'turn', sessionId, turnId, path }));
 
   return (
     <FileReview
@@ -252,34 +239,31 @@ function ProjectFileReview({
     data: detail,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ['review', 'project-review', target],
-    queryFn: () => {
-      const { projectId, path } = target;
-      if (target.kind === 'commit-file')
-        return reviewClient.readProjectCommitFile({
-          projectId,
-          base: target.base,
-          hash: target.hash,
-          path,
-          ...(target.oldPath && { oldPath: target.oldPath }),
-        });
-      if (target.kind === 'project-comparison')
-        return reviewClient.compareProjectFileVersions({
-          projectId,
-          path,
-          from: target.from,
-          to: target.to,
-        });
-      return reviewClient.readProjectFileVersion({
-        projectId,
-        path,
-        fromEventId: target.fromEventId,
-        toEventId: target.toEventId,
-      });
-    },
-    staleTime: target.kind === 'project-comparison' && target.to === null ? 0 : Infinity,
-  });
+  } = useQuery<FileChangeDetail>(
+    target.kind === 'commit-file'
+      ? changeFileQuery(target)
+      : {
+          queryKey: ['review', 'project-review', target],
+          queryFn: () => {
+            const { projectId, path } = target;
+
+            if (target.kind === 'project-comparison')
+              return reviewClient.compareProjectFileVersions({
+                projectId,
+                path,
+                from: target.from,
+                to: target.to,
+              });
+            return reviewClient.readProjectFileVersion({
+              projectId,
+              path,
+              fromEventId: target.fromEventId,
+              toEventId: target.toEventId,
+            });
+          },
+          staleTime: target.kind === 'project-comparison' && target.to === null ? 0 : Infinity,
+        },
+  );
   return (
     <FileReview
       currentFile={target.kind === 'project-comparison' && target.to === null ? target.path : null}
@@ -378,10 +362,7 @@ function UncommittedFileReview({
     data: detail,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ['review', 'uncommitted-file', projectId, path],
-    queryFn: () => reviewClient.readUncommittedFileChange({ projectId, path }),
-  });
+  } = useQuery(changeFileQuery({ kind: 'uncommitted', projectId, path }));
   const { data: cwd } = useQuery({
     ...projectChangesQuery(projectId),
     select: (summary) => summary.cwd,

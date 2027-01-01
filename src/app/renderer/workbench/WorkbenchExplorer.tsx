@@ -8,7 +8,6 @@ import {
   FolderPlusIcon as FolderPlus,
   GlobeAltIcon as Globe,
   PlusIcon as Plus,
-  ShareIcon,
 } from '@heroicons/react/24/outline';
 import type { TabId } from '../../../core/protocol/workbench';
 import {
@@ -19,6 +18,7 @@ import {
 } from '../../../modules/review/view';
 import { hiddenWorkspaceNames, type WorkspaceEntry } from '../../../modules/workspace/contract';
 import { parseRemoteNodeId } from '../../../modules/remotes/contract';
+import { BranchIcon } from '../../../ui/BranchIcon';
 import { Button } from '../../../ui/Button';
 import { PanelHeader } from '../../../ui/PanelHeader';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
@@ -369,7 +369,7 @@ export function WorkbenchExplorer({
                 aria-label={t('shell.project_sidebar_content')}
                 className="ml-2.5 shrink-0"
                 compact
-                icons={{ files: FolderIcon, changes: ShareIcon }}
+                icons={{ files: FolderIcon, changes: BranchIcon }}
                 labels={{ files: t('shell.files'), changes: t('shell.changes') }}
                 onChange={setMode}
                 options={['files', 'changes']}

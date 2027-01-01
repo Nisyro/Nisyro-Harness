@@ -1,5 +1,42 @@
 import { queryOptions, skipToken } from '@tanstack/react-query';
-import { reviewClient } from './client';
+import { agentClient, reviewClient } from './client';
+import type { ReviewTabTarget } from './tab/tab-id';
+
+export type ChangeTarget = Extract<
+  ReviewTabTarget,
+  { kind: 'commit-file' | 'turn' | 'uncommitted' }
+>;
+
+export function changeFileQuery(target: ChangeTarget) {
+  if (target.kind === 'turn') {
+    const { sessionId, turnId, path } = target;
+    return {
+      queryKey: ['review', 'turn-file-change', sessionId, turnId, path],
+      queryFn: () => agentClient['read-turn-file-change']({ sessionId, turnId, path }),
+      staleTime: Infinity,
+    };
+  }
+  const { projectId, path } = target;
+  if (target.kind === 'uncommitted') {
+    return {
+      queryKey: ['review', 'uncommitted-file', projectId, path],
+      queryFn: () => reviewClient.readUncommittedFileChange({ projectId, path }),
+    };
+  }
+  const { hash, base, oldPath } = target;
+  return {
+    queryKey: ['review', 'project-review', target],
+    queryFn: () =>
+      reviewClient.readProjectCommitFile({
+        projectId,
+        hash,
+        base,
+        path,
+        ...(oldPath && { oldPath }),
+      }),
+    staleTime: Infinity,
+  };
+}
 
 export function projectChangesQuery(projectId: string) {
   return queryOptions({
