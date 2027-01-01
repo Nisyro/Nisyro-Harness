@@ -5,6 +5,7 @@ import { ProviderDispatch } from '../turn/provider/dispatch/transaction';
 import { transportFailure } from '../turn/provider/transport-failure';
 import { ProviderSource, waitFor } from '../turn/provider/source';
 import { WireHistory } from '../turn/provider/wire-observation';
+import { StreamCompletenessGuard } from '../turn/provider/wire/completeness';
 import { OutputWriter } from '../turn/execution/output-writer';
 import { OutputError } from '../turn/execution/output';
 import { RequestPayload, type FileTransport } from '../turn/provider/payload';
@@ -171,6 +172,7 @@ export function guardStream(
 
       let media: Awaited<ReturnType<typeof requestMedia>> | undefined;
       const replay = new MediaReplay(model);
+      let reasoningLoopRetried = false;
       for (;;) {
         metrics = observeStream(replay.strategy, scope, summary, chain);
         if (!metrics) {
@@ -215,6 +217,7 @@ export function guardStream(
 
         const source = new ProviderSource(signal);
         const attempt = metrics;
+        const completeness = new StreamCompletenessGuard(model.api);
         const dispatch = new ProviderDispatch({
           model,
           signal: source.signal,
@@ -224,7 +227,10 @@ export function guardStream(
             response = received;
             attempt?.response(received.status, received.headers);
           },
-          observe: (event) => attempt?.wire?.observe(event),
+          observe: (event) => {
+            completeness.observe(event);
+            attempt?.wire?.observe(event);
+          },
           capture: (actual) => {
             attempt?.capture(actual);
             attempt?.wire?.capture(actual);
@@ -279,6 +285,22 @@ export function guardStream(
           const loopGuard = new ReplyLoopGuard();
           const writer = new OutputWriter();
           if (metrics) metrics.writer = writer;
+          const retryReasoningLoop = (message: string, contentIndex: number) => {
+            reasoningLoopRetried = true;
+            const discarded: AssistantMessage = {
+              ...(partial ? structuredClone(partial) : emptyReply()),
+              stopReason: 'error',
+              errorMessage: message,
+            };
+            output.push({
+              type: 'thinking_end',
+              contentIndex,
+              content: '',
+              partial: partial ?? emptyReply(),
+            });
+            termination.meter(discarded);
+            termination.observe(() => metrics?.finish(discarded, 'reply_loop'));
+          };
           let ended = false;
           for (;;) {
             const next = await source.next();
@@ -307,14 +329,41 @@ export function guardStream(
             if (event.type !== 'start') watchdog.received();
             if (event.type === 'text_delta' || event.type === 'thinking_delta') {
               tails[event.type] = (tails[event.type] + event.delta).slice(-4096);
-              if (repeatingReply(tails[event.type]))
+              if (repeatingReply(tails[event.type])) {
+                if (
+                  event.type === 'thinking_delta' &&
+                  !loopGuard.hasSpoken &&
+                  !reasoningLoopRetried
+                ) {
+                  retryReasoningLoop('Model stopped after repeated output', event.contentIndex);
+                  break;
+                }
                 return fail('Model stopped after repeated output', 'reply_loop');
+              }
+              const trip = loopGuard.feed(event);
+              if (trip) {
+                if (trip.reasoning && !loopGuard.hasSpoken && !reasoningLoopRetried) {
+                  retryReasoningLoop(replyLoopMessage(trip), event.contentIndex);
+                  break;
+                }
+                return fail(replyLoopMessage(trip), 'reply_loop');
+              }
+            } else if (
+              event.type === 'toolcall_start' ||
+              event.type === 'toolcall_delta' ||
+              event.type === 'toolcall_end'
+            ) {
               const trip = loopGuard.feed(event);
               if (trip) return fail(replyLoopMessage(trip), 'reply_loop');
             }
 
             if (event.type === 'done') {
               checkSummary(event.message);
+              const incomplete = completeness.incompleteError(event.message);
+              if (incomplete) {
+                partial = event.message;
+                return fail(incomplete);
+              }
               dispatch.receipt?.accept();
               request.remember?.(event.message);
             }
@@ -334,6 +383,11 @@ export function guardStream(
             const final = writer.finish(await source.result());
             if (retryMedia(final)) continue;
             checkSummary(final);
+            const incomplete = completeness.incompleteError(final);
+            if (incomplete) {
+              partial = final;
+              return fail(incomplete);
+            }
             if (final.stopReason !== 'error' && final.stopReason !== 'aborted') {
               dispatch.receipt?.accept();
               request.remember?.(final);

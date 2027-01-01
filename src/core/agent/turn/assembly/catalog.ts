@@ -26,7 +26,12 @@ export interface CatalogSource {
   disclosure?: ToolDisclosure;
   revision?: () => number;
   revisionSignal?: () => AbortSignal;
-  stageTools?: (tools: ToolDefinition[], window: number, model: string) => CatalogStage;
+  stageTools?: (
+    tools: ToolDefinition[],
+    window: number,
+    model: string,
+    context?: { ptc: boolean; mode: ExecutionMode; modelKey: string },
+  ) => CatalogStage;
   prepareTools?: (tools: ToolDefinition[], window: number, model: string) => ToolDefinition[];
   loadTools(mode: ExecutionMode): Promise<ToolDefinition[]>;
 }
@@ -74,6 +79,7 @@ export class TurnCatalog {
   private readonly prefixes = new CatalogPrefix();
   private serial = 0;
   private generation = 0;
+  private needsReplan = false;
   private readonly revision = new PublicationRevision();
   signalFor(name: string) {
     return dependencyOf(this.capability(name)) === 'local' ? this.revision.local() : this.signal;
@@ -176,6 +182,10 @@ export class TurnCatalog {
   rebuild() {
     this.prefixes.clear();
   }
+  resetWindow() {
+    this.needsReplan = true;
+    this.rebuild();
+  }
   prefix(model: ModelKey, prompt: string) {
     const intake = new DefinitionIntake();
     const bindings = this.bindings().map((tool) => {
@@ -202,7 +212,12 @@ export class TurnCatalog {
     });
     const intake = new DefinitionIntake();
     const input = Array.from(intake.collect(definitions).values());
-    const stage = source.stageTools?.(input, model.contextWindow, model.id);
+    const route = modelIdentity(model);
+    const stage = source.stageTools?.(input, model.contextWindow, model.id, {
+      ptc: this.program,
+      mode,
+      modelKey: route,
+    });
     const prepared =
       stage?.tools ?? source.prepareTools?.(input, model.contextWindow, model.id) ?? input;
     const active = intake.collect(prepared);
@@ -227,7 +242,6 @@ export class TurnCatalog {
       disabled: this.disabled,
       direct: directOnly,
     });
-    const route = modelIdentity(model);
     const publication = this.lifecycle.prepare({
       owner: source.owner,
       mode,
@@ -269,6 +283,7 @@ export class TurnCatalog {
       executable,
       declarations,
     };
+    this.needsReplan = false;
     this.invalidate();
   }
   async refresh(api: CatalogApi, model: ModelKey, signal?: AbortSignal) {
@@ -279,7 +294,8 @@ export class TurnCatalog {
       signal?.throwIfAborted();
       const mode = source.getMode();
       const last = this.current;
-      const changed = last.mode !== mode || this.publication.needsRecovery || !this.fresh;
+      const changed =
+        last.mode !== mode || this.publication.needsRecovery || !this.fresh || this.needsReplan;
       const before = source.revision?.();
       const tools = changed ? await source.loadTools(mode) : last.definitions;
       signal?.throwIfAborted();

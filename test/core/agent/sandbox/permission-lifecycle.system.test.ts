@@ -639,7 +639,8 @@ it('连接器工具过多时按需搜索调用，审批与拒绝沿用原链路'
     const names = bodies[0]!.tools.map(({ function: { name } }) => name);
     expect(names).toEqual(expect.arrayContaining(['tool_search', 'mcp_invoke']));
     expect(names.filter((name) => name.startsWith('mcp_demo'))).toEqual([]);
-    expect(JSON.stringify(bodies[0]!.messages)).toContain('- demo: 70 tools (mcp_demo_item0');
+    expect(JSON.stringify(bodies[0]!.messages)).toContain('## Server \\"demo\\" (70 tools)');
+    expect(JSON.stringify(bodies[0]!.messages)).toContain('\\"mcp_demo_item0\\"');
     expect(
       bodies
         .slice(1)
@@ -684,7 +685,8 @@ it('连接器工具过多时按需搜索调用，审批与拒绝沿用原链路'
       [],
     );
     const context = JSON.stringify(last.messages);
-    expect(context).toContain('- demo: 70 tools (mcp_demo_item0');
+    expect(context).toContain('## Server \\"demo\\" (70 tools)');
+    expect(context).toContain('\\"mcp_demo_item0\\"');
     expect(context).toContain('Inside run_code, call tools.tool_search');
     expect(context).toContain('tools[\\"tool_search\\"]');
     expect(context).not.toContain('tools[\\"mcp_demo_item0\\"]');

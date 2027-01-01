@@ -24,6 +24,24 @@ export function sameModel(message: Assistant, model: ModelIdentity) {
   );
 }
 
+export function hasObservedPrefixCache(
+  messages: readonly AgentMessage[],
+  model: ModelIdentity,
+): boolean {
+  for (let index = segmentStart(messages); index < messages.length; index++) {
+    const message = messages[index]!;
+    if (
+      message.role !== 'assistant' ||
+      message.stopReason === 'error' ||
+      message.stopReason === 'aborted' ||
+      !sameModel(message, model)
+    )
+      continue;
+    if ((message.usage.cacheRead ?? 0) > 0 || (message.usage.cacheWrite ?? 0) > 0) return true;
+  }
+  return false;
+}
+
 export function prefixBound(model: ModelIdentity) {
   return (
     model.thinkingPrefixBinding ?? (model.api === 'anthropic-messages' || /claude/i.test(model.id))

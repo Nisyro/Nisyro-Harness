@@ -33,6 +33,8 @@ interface Settlement {
   goalLimited?: boolean;
   hookHalted?: boolean;
   failure?: string;
+  failureCategory?: string;
+  recoveryLevel?: string;
 }
 function outcome(value: Settlement) {
   if (value.status === 'waiting_input') return 'waiting_input';
@@ -180,6 +182,8 @@ export class TurnReport {
       model,
       status: settlement.status,
       outcome: outcome(settlement),
+      ...(settlement.failureCategory && { failureCategory: settlement.failureCategory }),
+      ...(settlement.recoveryLevel && { recoveryLevel: settlement.recoveryLevel }),
       events: this.events,
       skipped: this.skipped,
       durationMs: elapsed(now),

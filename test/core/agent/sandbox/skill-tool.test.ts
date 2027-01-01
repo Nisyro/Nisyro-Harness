@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { registerCommandDomain } from '../../../../src/core/capabilities/commands';
 import { skillCatalogPrompt } from '../../../../src/core/agent/sandbox/skill-catalog';
 import { loadPi } from '../../../../src/core/agent/pi';
 import { provideTestHostPorts } from '../../host-mock';
@@ -15,6 +17,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '/tmp/nisyro-skill-tool' } })
 vi.mock('../../../../src/core/capabilities/skills', () => ({
   listGlobalSkills: () => [],
   readDisabledSkillPaths: () => state.disabled,
+  effectiveDisabledSkills: () => new Set<string>(),
 }));
 vi.mock('../../../../src/core/remote/helper', async (original) => ({
   ...(await original<typeof import('../../../../src/core/remote/helper')>()),
@@ -240,4 +243,55 @@ it('finds applicable sections and references without following example links', a
   expect((await read({ section: 10, revision: guide.revision })).text).toContain(
     'Restore deployment',
   );
+});
+
+it('appends unlocked Nisyro command signatures on plain full skill reads only', async () => {
+  registerCommandDomain({
+    name: 'demo-unlocked',
+    description: 'Demo domain bound to a skill',
+    skill: { name: 'demo-bound-skill', files: [] },
+    commands: {
+      demo_read: {
+        effect: 'read',
+        description: 'Read demo state.',
+        schema: z.object({ id: z.string() }),
+        execute: () => ({ ok: true }),
+      },
+      demo_write: {
+        effect: 'write',
+        description: 'Write demo state.',
+        schema: z.object({ id: z.string(), value: z.string() }),
+        execute: () => ({ ok: true }),
+      },
+    },
+  });
+  const project = { host: join(root, 'project') };
+  writeSkill('demo-bound', 'demo-bound-skill', 'Bound skill');
+  const tool = scopedSkillTool(
+    project,
+    await scopedProjectSkills(project),
+    undefined,
+    undefined,
+    undefined,
+    (command) => command.effect === 'read',
+  );
+  const full = await tool.execute('full', { name: 'demo-bound-skill' }, undefined, undefined, {
+    model: { contextWindow: 65_536 },
+  } as never);
+  const fullText = (full.content[0] as { type: 'text'; text: string }).text;
+  expect(fullText).toContain('Instructions for demo-bound-skill.');
+  expect(fullText).toContain('## Unlocked Nisyro commands');
+  expect(fullText).toContain('`demo_read`');
+  expect(fullText).not.toContain('`demo_write`');
+
+  const outline = await tool.execute(
+    'outline',
+    { name: 'demo-bound-skill', outline: true },
+    undefined,
+    undefined,
+    { model: { contextWindow: 65_536 } } as never,
+  );
+  const outlineText = (outline.content[0] as { type: 'text'; text: string }).text;
+  expect(() => JSON.parse(outlineText)).not.toThrow();
+  expect(outlineText).not.toContain('Unlocked Nisyro commands');
 });

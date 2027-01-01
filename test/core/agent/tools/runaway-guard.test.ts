@@ -1,6 +1,9 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
-import { guardRunaway } from '../../../../src/core/agent/tools/runaway-guard';
+import {
+  classifyToolErrorFamily,
+  guardRunaway,
+} from '../../../../src/core/agent/tools/runaway-guard';
 
 function guard() {
   const handlers = new Map<string, (event: unknown) => unknown>();
@@ -122,4 +125,102 @@ it('recognizes a repeated batch despite changes in parallel completion order', (
   }
   expect(warnings).toEqual([9]);
   expect(stop).not.toHaveBeenCalled();
+});
+
+it('detects 2-step ABAB oscillation cycles across rounds', () => {
+  const { round, call, stop } = guard();
+  const warnings: { index: number; text: string }[] = [];
+  for (let i = 0; i < 4; i++) {
+    round();
+    const response = call(i % 2 === 0 ? 'edit' : 'command', 'unchanged', { step: i % 2 }) as
+      { content?: { text?: string }[] } | undefined;
+    const text = response?.content?.at(-1)?.text;
+    if (text) warnings.push({ index: i, text });
+  }
+  expect(warnings).toEqual([
+    { index: 3, text: expect.stringContaining('repeated the same sequence') },
+  ]);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+it('detects same-error-family streaks across varying arguments and ignores benign host codes', () => {
+  expect(
+    classifyToolErrorFamily('command', { errorCode: 'USER_STEERED' }, [
+      { type: 'text', text: 'x' },
+    ]),
+  ).toBeUndefined();
+  expect(
+    classifyToolErrorFamily('command', { errorCode: 'PERMISSION_DENIED' }, [
+      { type: 'text', text: 'x' },
+    ]),
+  ).toBeUndefined();
+  expect(
+    classifyToolErrorFamily('read', undefined, [{ type: 'text', text: 'ENOENT: no such file' }]),
+  ).toBe('read:category:not_found');
+
+  const { round, emit } = guard();
+  const fail = (path: string) => {
+    const event = { toolName: 'read', input: { path }, toolCallId: path };
+    emit('tool_call', event);
+    return emit('tool_result', {
+      ...event,
+      isError: true,
+      content: [{ type: 'text', text: `ENOENT: ${path} not found` }],
+    });
+  };
+  round();
+  expect(fail('missing-1.ts')).toBeUndefined();
+  round();
+  expect(fail('missing-2.ts')).toBeUndefined();
+  round();
+  const warned = fail('missing-3.ts');
+  expect(warned).toMatchObject({
+    content: expect.arrayContaining([
+      expect.objectContaining({
+        text: expect.stringContaining('same error family (read:category:not_found)'),
+      }),
+    ]),
+  });
+
+  round();
+  const ok = { toolName: 'read', input: { path: 'exists.ts' }, toolCallId: 'ok' };
+  emit('tool_call', ok);
+  emit('tool_result', { ...ok, isError: false, content: [{ type: 'text', text: 'ok' }] });
+  round();
+  expect(fail('missing-4.ts')).toBeUndefined();
+});
+
+it('handles cyclic and oversized payloads safely during fingerprinting', () => {
+  const { round, emit } = guard();
+  const cyclic: Record<string, unknown> = { huge: 'x'.repeat(100_000) };
+  cyclic.self = cyclic;
+  round();
+  expect(() =>
+    emit('tool_result', {
+      toolName: 'command',
+      toolCallId: 'c1',
+      input: cyclic,
+      isError: false,
+      content: [{ type: 'text', text: 'y'.repeat(100_000) }],
+    }),
+  ).not.toThrow();
+});
+
+it('classifies error families even when tool error output exceeds 4 KiB', () => {
+  const { round, emit } = guard();
+  const largeError = 'ENOENT: missing artifact\n' + 'x'.repeat(8192);
+  let reminded = false;
+  for (let i = 0; i < 3; i++) {
+    round();
+    const event = { toolName: 'command', input: { command: `step-${i}` }, toolCallId: `big-${i}` };
+    emit('tool_call', event);
+    const patched = emit('tool_result', {
+      ...event,
+      isError: true,
+      content: [{ type: 'text', text: largeError }],
+    }) as { content?: { text?: string }[] } | undefined;
+    if (patched?.content?.some((b) => b.text?.includes('command:category:not_found')))
+      reminded = true;
+  }
+  expect(reminded).toBe(true);
 });

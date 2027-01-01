@@ -29,6 +29,10 @@ export interface Lifecycle {
   pendingInput: boolean;
   summaryFailed: boolean;
 }
+export function precomputeThreshold(threshold: number, contextWindow: number): number {
+  return contextWindow >= 200_000 ? threshold * 0.65 : threshold * 0.8;
+}
+
 export function pressurePlan(
   point: Checkpoint,
   life: Lifecycle,
@@ -56,7 +60,7 @@ export function pressurePlan(
   const available = Math.max(0, usage.contextWindow - tokens);
   if (tokens >= threshold && (point === 'admission' || life.customTrigger))
     return { action: life.summaryFailed ? 'trim' : 'summarize', threshold, tokens, available };
-  if (point === 'settlement' && tokens >= threshold * 0.8) {
+  if (point === 'settlement' && tokens >= precomputeThreshold(threshold, usage.contextWindow)) {
     if (life.summaryFailed) return { action: 'skip', reason: 'no_summary' };
     return { action: 'precompute', threshold, tokens, available };
   }

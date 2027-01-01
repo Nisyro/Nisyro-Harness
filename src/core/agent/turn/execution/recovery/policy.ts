@@ -3,7 +3,9 @@ import {
   decideOutputLimitRecovery,
   emptyReply,
   EMPTY_REPLY_REMINDER,
+  isPostToolEmptyReply,
   OUTPUT_BUDGET_RETRIES,
+  POST_TOOL_EMPTY_REPLY_REMINDER,
 } from '../../../context/output-limit';
 export type RetryCause = 'truncated_call' | 'reasoning' | 'empty' | 'hook';
 export type StopCause =
@@ -29,6 +31,8 @@ export interface RecoveryState {
   waiting: boolean;
   hooks: boolean;
   current: boolean;
+  afterTools?: boolean;
+  compacted?: boolean;
 }
 export interface Retry {
   kind: 'retry';
@@ -99,6 +103,7 @@ export class RecoveryPolicy {
       reply,
       this.counts.truncated_call + this.counts.reasoning,
       this.budget.output,
+      state.compacted === true,
     );
     if (output.kind === 'exhausted') return { kind: 'stop', reason: 'budget' };
     if (output.kind === 'retry')
@@ -109,6 +114,8 @@ export class RecoveryPolicy {
       );
     if (emptyReply(reply))
       return this.retry('empty', EMPTY_REPLY_REMINDER, 'nisyro-empty-reply-retry');
+    if (isPostToolEmptyReply(reply, state.afterTools === true))
+      return this.retry('empty', POST_TOOL_EMPTY_REPLY_REMINDER, 'nisyro-empty-reply-retry');
     if (reply.stopReason !== 'stop') return { kind: 'stop', reason: 'terminal' };
     if (reply.content.some((block) => block.type === 'toolCall'))
       return { kind: 'stop', reason: 'tool_call' };

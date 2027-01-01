@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { overranSystemSleep } from '../resend';
 import { waitFor } from '../source';
 interface RetryPolicy {
   maxRetries: number;
@@ -13,12 +14,13 @@ function millis(value: number | undefined, fallback: number) {
 export class AuxiliaryDeadline {
   private readonly owner = new AbortController();
   private readonly timer: NodeJS.Timeout;
-  private readonly began = performance.now();
+  private began = performance.now();
   readonly signal: AbortSignal;
   readonly totalMs: number;
   readonly policy: RetryPolicy;
   private closed = false;
   private slept = 0;
+  private sleepAdjustedMs = 0;
   private waits = 0;
   private requested = 0;
   constructor(
@@ -58,6 +60,16 @@ export class AuxiliaryDeadline {
     this.signal.throwIfAborted();
     return Math.max(1, this.remaining);
   }
+  private adjustForSleep(wallStart: number, monoStart: number, delay: number): boolean {
+    const wallNow = Date.now();
+    if (!overranSystemSleep(wallStart, wallNow, delay)) return false;
+    const wallOverrun = Math.max(0, wallNow - wallStart - delay);
+    const monoOverrun = Math.max(0, performance.now() - monoStart - delay);
+    const shift = Math.min(wallOverrun, monoOverrun);
+    if (shift > 0) this.began += shift;
+    this.sleepAdjustedMs += wallOverrun;
+    return true;
+  }
   async pause(delay: number, custom?: (ms: number, signal?: AbortSignal) => Promise<void>) {
     this.admit();
     const remaining = this.policy.maxRetryElapsedMs! - this.elapsed;
@@ -65,6 +77,7 @@ export class AuxiliaryDeadline {
     this.waits++;
     this.requested += delay;
     const start = performance.now();
+    const wallStart = Date.now();
     const timeout = new AbortController();
     const combined = AbortSignal.any([this.signal, timeout.signal]);
     const timer =
@@ -74,11 +87,18 @@ export class AuxiliaryDeadline {
     try {
       if (custom) await waitFor(custom(delay, this.parent), combined);
       else await sleep(delay, undefined, { signal: combined });
+      this.adjustForSleep(wallStart, start, delay);
       this.admit();
       return this.elapsed < this.policy.maxRetryElapsedMs!;
     } catch (cause) {
       this.signal.throwIfAborted();
-      if (timeout.signal.aborted) return false;
+      if (timeout.signal.aborted) {
+        if (this.adjustForSleep(wallStart, start, delay)) {
+          this.admit();
+          return this.elapsed < this.policy.maxRetryElapsedMs!;
+        }
+        return false;
+      }
       throw cause;
     } finally {
       clearTimeout(timer);
@@ -91,6 +111,7 @@ export class AuxiliaryDeadline {
       elapsedMs: Math.round(this.elapsed),
       timeoutMs: this.totalMs,
       backoffMs: Math.round(this.slept),
+      ...(this.sleepAdjustedMs > 0 && { sleepAdjustedMs: Math.round(this.sleepAdjustedMs) }),
       requestedMs: this.requested,
       waits: this.waits,
       expired: this.expired,

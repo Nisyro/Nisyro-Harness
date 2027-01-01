@@ -83,6 +83,7 @@ export function withLLMRetry(send: StreamFn, config: RetryOptions): StreamFn {
           message,
           response,
           cancelled: signal.aborted,
+          jitter: Math.random,
         });
         accounting.observe(outcome, decision, elapsed);
         const retry = decision.action === 'retry';
