@@ -1,15 +1,6 @@
 import { skipToken, useQuery, type QueryClient } from '@tanstack/react-query';
-import type { WorkspaceEntry } from '../../../modules/workspace/contract';
 import { onWorkspaceEvent, workspaceClient } from '../../../modules/workspace/view';
 import { remotesClient } from '../../../modules/remotes/view';
-
-export interface RemoteReference {
-  key: string;
-  title: string;
-}
-
-const noRemoteReferences: RemoteReference[] = [];
-const noLocalFiles: WorkspaceEntry[] = [];
 
 const LOCAL_CHANGE_DEBOUNCE_MS = 300;
 
@@ -50,17 +41,11 @@ export function useLocalReferenceFiles(cwd: string | null) {
   });
 }
 
-export function useLocalReferences(cwd: string | null): WorkspaceEntry[] {
-  return useLocalReferenceFiles(cwd).data ?? noLocalFiles;
-}
-
-export function useRemoteReferences(projectId: string | null): RemoteReference[] {
-  return (
-    useQuery({
-      queryKey: ['remotes', 'remoteReferences', projectId],
-      queryFn: projectId ? () => remotesClient.references(projectId) : skipToken,
-      staleTime: Infinity,
-      gcTime: Infinity,
-    }).data ?? noRemoteReferences
-  );
+export function useRemoteReferenceFiles(projectId: string | null) {
+  return useQuery({
+    queryKey: ['remotes', 'remoteReferences', projectId],
+    queryFn: projectId ? () => remotesClient.references(projectId) : skipToken,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
 }

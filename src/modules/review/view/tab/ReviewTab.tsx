@@ -43,6 +43,7 @@ import { showToast } from '../../../../ui/Toast';
 import {
   CodeScrollbar,
   DocumentEditor,
+  documentTabId,
   documentFind,
   findKeyOf,
   ImagePreview,
@@ -65,6 +66,8 @@ import { agentClient, reviewClient } from '../client';
 import { Centered } from '../Centered';
 import { projectChangesQuery } from '../queries';
 import { CommitReview } from '../timeline/CommitReview';
+import { ProjectChanges } from '../timeline/ProjectChanges';
+import { useReviewHost } from '../ReviewHost';
 import { chatStoragePath } from './chat-storage-path';
 import {
   isTimelineReview,
@@ -80,6 +83,7 @@ import type { ChangeDirection, synchronizeMarkdownScroll } from '../diff/markdow
 import { errorMessage } from '../../../../core/protocol/contract';
 
 export function ReviewTab({ tabId, groupId }: { tabId: TabId; groupId: string }) {
+  const host = useReviewHost();
   const target = parseReviewTabId(tabId);
   if (!target)
     return (
@@ -88,6 +92,18 @@ export function ReviewTab({ tabId, groupId }: { tabId: TabId; groupId: string })
       </Shell>
     );
 
+  if (target.kind === 'changes')
+    return (
+      <Shell label={i18nT('review.project_changes')}>
+        <ProjectChanges
+          projectId={target.projectId}
+          activeTab={tabId}
+          activeFile={null}
+          onOpen={host.open}
+          onOpenFile={(path) => host.open(documentTabId(path))}
+        />
+      </Shell>
+    );
   if (target.kind === 'commit') return <CommitReview {...target} />;
   if (target.kind === 'snapshot' || target.kind === 'project-snapshot')
     return <SnapshotFileReview groupId={groupId} tabId={tabId} target={target} />;

@@ -59,6 +59,7 @@ import { errorMessage } from '../../../../core/protocol/contract';
 import { BackgroundTasks } from '../../../../ui/agent/BackgroundTasks';
 import { messageTasks, sessionTasks } from './session-tasks';
 import { useTaskHistory } from './task-history';
+import { taskHistoryQuery } from './use-subagents';
 import { formatDuration } from '../thread/ToolTimeline';
 import { openSubagent } from '../thread/ToolViews';
 import { ChatEnvironment } from './ChatEnvironment';
@@ -365,9 +366,7 @@ function ChatSessionView({
     transcript &&
     (liveTranscript?.entryId === transcript.entryId ? liveTranscript : transcript).messages;
   const { data: taskHistory } = useQuery({
-    queryKey: ['chat', 'task-history', active, chat?.revision],
-    queryFn: () => chatClient.taskHistory(active),
-    gcTime: 0,
+    ...taskHistoryQuery(active, chat?.revision),
     enabled: !floating && chat !== null && Boolean(window.nisyro),
     placeholderData: (previous) => previous,
   });

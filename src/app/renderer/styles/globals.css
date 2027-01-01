@@ -273,7 +273,7 @@
     [data-composer-bar],
     [data-turn-changes],
     [data-legal-pane],
-    [data-browser-toolbar],
+    [data-browser-toolbar='page'],
     [data-browser-bookmarks] li,
     [data-browser-recent] ul
   ),
