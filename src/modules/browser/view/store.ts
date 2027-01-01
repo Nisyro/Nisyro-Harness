@@ -8,10 +8,17 @@ import {
   type BrowserState,
   type BrowserAction,
   type BrowserPreferences,
+  type ChromeImportPhase,
 } from '../contract';
 
 const bridge = typeof window === 'undefined' ? undefined : window.nisyro?.bridge;
 export const client = createClient(browserContract, bridge);
+type ImportProgress = {
+  profile: string;
+  phase: ChromeImportPhase;
+  done: number;
+  total: number;
+};
 export interface BrowserHost {
   open: (action: BrowserAction) => void;
   present: (scope: string, id: string, aside: boolean, background?: boolean) => void;
@@ -22,8 +29,15 @@ type State = {
   pages: Record<string, BrowserState>;
   preferences?: BrowserPreferences;
   host?: BrowserHost;
+  chromeImport: ImportProgress | null;
 };
-export const useBrowser = create<State>(() => ({ pages: {} }));
+export const useBrowser = create<State>(() => ({ pages: {}, chromeImport: null }));
+subscribe(browserContract, bridge, 'importProgress', (next) =>
+  useBrowser.setState({ chromeImport: next }),
+);
+export function resetChromeImport() {
+  useBrowser.setState({ chromeImport: null });
+}
 export function failure(error: unknown) {
   showToast({ variant: 'error', title: t('browser.failure'), description: errorMessage(error) });
 }

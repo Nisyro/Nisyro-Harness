@@ -322,6 +322,7 @@
   --color-chart-4: light-dark(#6342bd, #c7b5ff);
   --color-success: var(--success);
   --color-success-tint: var(--success-tint);
+  --color-success-fill: var(--success-fill);
   --color-warning: var(--warning);
   --color-warning-tint: var(--warning-tint);
   --color-danger: var(--danger);

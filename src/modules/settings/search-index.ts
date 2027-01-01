@@ -91,6 +91,7 @@ const settingsSearchItems: Partial<Record<SettingsSectionId, SearchItem[]>> = {
     ['browser-downloads', 'browser.downloads'],
     ['browser-history', 'browser.history', 'browser.history_group', 'browser.history_hint'],
     ['browser-retention', 'browser.retention', 'browser.retention_hint'],
+    ['browser-chrome-import', 'browser.chrome_import', 'Chrome', 'Cookie', 'Cookies'],
     [
       'browser-clear',
       'browser.data',

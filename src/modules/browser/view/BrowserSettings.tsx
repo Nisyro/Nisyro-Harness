@@ -4,6 +4,7 @@ import { SettingRow } from '../../../ui/SettingRow';
 import { Switch } from '../../../ui/Switch';
 import { HistorySettings } from './HistorySettings';
 import { ClearBrowserData } from './ClearBrowserData';
+import { ImportChromeCookies } from './ImportChromeCookies';
 import { ErrorText } from '../../../ui/Alert';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../ui/Select';
 import { t } from '../../../core/protocol/i18n';
@@ -104,6 +105,11 @@ export function BrowserSettings() {
         <HistorySettings value={value} disabled={disabled} update={update.mutate} />
       </SettingsGroup>
       <SettingsGroup title={t('browser.data_group')}>
+        {window.nisyro?.platform === 'win32' && (
+          <SettingRow settingId="browser-chrome-import" title={t('browser.chrome_import')}>
+            <ImportChromeCookies disabled={disabled} />
+          </SettingRow>
+        )}
         <SettingRow settingId="browser-clear" title={t('browser.data')}>
           <ClearBrowserData disabled={disabled} />
         </SettingRow>

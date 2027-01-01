@@ -31,6 +31,27 @@ export const clearSelection = z
   })
   .refine((value) => value.history !== null || value.cache || value.cookies);
 export type ClearSelection = z.output<typeof clearSelection>;
+export const chromeProfile = z.string().regex(/^(?:Default|Profile \d+)$/);
+export const chromeAccount = z.object({
+  profile: chromeProfile,
+  name: z.string().max(256),
+  email: z.string().max(320),
+});
+export type ChromeAccount = z.output<typeof chromeAccount>;
+export const chromeImport = z.strictObject({ profile: chromeProfile, scope: z.literal('all') });
+export const chromeImportResult = z.object({
+  imported: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  source: z.enum(['offline', 'appBound']),
+});
+export const chromeImportPhase = z.enum(['reading', 'decrypting', 'elevating', 'writing']);
+export type ChromeImportPhase = z.output<typeof chromeImportPhase>;
+export const chromeImportProgress = z.object({
+  profile: chromeProfile,
+  phase: chromeImportPhase,
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
 export type Bookmark = { title: string; url: string };
 export interface PageDialog {
   dialogId: string;
@@ -178,6 +199,8 @@ export const browserContract = defineContract(
     },
     deleteVisits: { input: z.array(visitId).min(1), output: z.void() },
     clearData: { input: clearSelection, output: z.void() },
+    chromeAccounts: { input: z.void(), output: z.array(chromeAccount).max(32) },
+    importChrome: { input: chromeImport, output: chromeImportResult },
     clear: { input: z.void(), output: z.void() },
   },
   {
@@ -192,5 +215,6 @@ export const browserContract = defineContract(
     link: z.string(),
     shortcut: z.object({ id, key: z.string() }),
     preferences: browserPreferences,
+    importProgress: chromeImportProgress,
   },
 );
