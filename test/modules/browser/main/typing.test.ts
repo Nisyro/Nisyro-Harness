@@ -34,6 +34,27 @@ it('maps platform editing operations to native key events', () => {
   });
   expect(keyboardEvent({ key: 'Tab', shift: true })).toMatchObject({ code: 'Tab', modifiers: 8 });
 });
+it.each([
+  ['WordLeft', 'MoveWordLeft'],
+  ['WordRight', 'MoveWordRight'],
+  ['DocumentStart', 'MoveToBeginningOfDocument'],
+  ['DocumentEnd', 'MoveToEndOfDocument'],
+])('dispatches %s as one macOS editing command on key down only', async (key, command) => {
+  for (const shift of [true, false]) {
+    const events: object[] = [];
+    const send = async (_method: string, event: object) => events.push(event);
+    await sendKey({ key, shift }, send, true);
+    await sendKey({ key, shift }, send, false);
+    const mac = keyboardEvent({ key, shift }, true);
+    const other = keyboardEvent({ key, shift }, false);
+    expect(events).toEqual([
+      { ...mac, type: 'keyDown', commands: [shift ? command + 'AndModifySelection' : command] },
+      { ...mac, type: 'keyUp' },
+      { ...other, type: 'keyDown' },
+      { ...other, type: 'keyUp' },
+    ]);
+  }
+});
 it('does not accept arbitrary key chords or shift-modified formatting', () => {
   for (const name of ['Control+V', 'Paste', 'F12', 'Meta', 'constructor', '__proto__']) {
     expect(key.safeParse(name).success).toBe(false);

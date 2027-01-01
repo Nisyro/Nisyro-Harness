@@ -124,15 +124,30 @@ export function keyboardEvent(
     windowsVirtualKeyCode: keys[key],
   };
 }
+function macMovementCommand(key: string) {
+  switch (key) {
+    case 'WordLeft':
+      return 'MoveWordLeft';
+    case 'WordRight':
+      return 'MoveWordRight';
+    case 'DocumentStart':
+      return 'MoveToBeginningOfDocument';
+    case 'DocumentEnd':
+      return 'MoveToEndOfDocument';
+  }
+}
 export async function sendKey(
   input: { key: string; shift?: boolean },
   send: (method: string, args: object) => Promise<unknown>,
+  mac = process.platform === 'darwin',
 ) {
-  const event = keyboardEvent(input);
+  const event = keyboardEvent(input, mac);
+  const movement = mac && macMovementCommand(input.key);
   const key = input.key;
   await send('dispatchKeyEvent', {
     ...event,
     type: 'keyDown',
+    ...(movement ? { commands: [movement + (input.shift ? 'AndModifySelection' : '')] } : {}),
     text: key === 'Enter' ? '\r' : key === 'Space' ? ' ' : undefined,
   });
   await send('dispatchKeyEvent', { ...event, type: 'keyUp' });
