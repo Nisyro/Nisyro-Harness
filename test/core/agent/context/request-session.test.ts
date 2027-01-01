@@ -4,7 +4,11 @@ import type { ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-co
 import {
   createToolDisclosure,
   discloseConnectorTools,
+  toolDisclosurePrompt,
 } from '../../../../src/core/capabilities/tool-search';
+import { ToolDisclosureWindow } from '../../../../src/core/agent/turn/assembly/disclosure-window';
+import { prepareDisclosure } from '../../../../src/core/agent/turn/assembly/disclosure';
+import { SkillCatalogWindow } from '../../../../src/core/agent/turn/assembly/skills/catalog-window';
 import { expect, it } from 'vitest';
 import { loadPi, openPiSession } from '../../../../src/core/agent/pi';
 import { provideTestHostPorts } from '../../host-mock';
@@ -127,6 +131,159 @@ it('retains the model-visible prefix through live project edits after recovering
     expect(JSON.stringify(third!.slice(second!.length))).not.toContain(paths[1]);
     expect(JSON.stringify(second!.slice(first!.length))).toContain(instructions);
     expect(JSON.stringify(third!).split(instructions)).toHaveLength(2);
+  } finally {
+    session.dispose();
+  }
+}, 15_000);
+
+it('preserves byte-identical prefix across mid-window skill and MCP mutations and emits append-only availability notices', async () => {
+  provideTestHostPorts({});
+  const pi = await loadPi();
+  const manager = pi.SessionManager.inMemory(process.cwd());
+  const skillWindow = new SkillCatalogWindow();
+  const disclosureWindow = new ToolDisclosureWindow();
+  const disclosure = createToolDisclosure();
+  let revision = 0;
+  let liveSkills = [
+    { name: 'alpha', description: 'Alpha guide' },
+    { name: 'beta', description: 'Beta guide' },
+  ];
+  let liveConnectors: ToolDefinition[] = Array.from({ length: 65 }, (_, index) => ({
+    name: 'mcp_srv_' + index,
+    label: 'srv_' + index,
+    description: 'Server tool ' + index,
+    namespace: { name: 'srv' },
+    parameters: { type: 'object', properties: {} } as ToolDefinition['parameters'],
+    execute: async () => ({ content: [], details: undefined }),
+  }));
+  const requests: Context['messages'][] = [];
+  const session = await openPiSession({
+    cwd: process.cwd(),
+    inMemory: manager,
+    selection: {
+      provider: {
+        id: 'window-freeze-test',
+        name: 'test',
+        baseUrl: 'https://example.invalid/v1',
+        apiKey: 'test',
+        models: ['test'],
+        piProvider: null,
+        enabled: true,
+      },
+      model: 'test',
+      effort: null,
+    },
+    appendSystemPrompt: [],
+    restricted: true,
+    customTools: liveConnectors,
+    scopedResources: {
+      selectedSkills: new Map(),
+      skillWindow,
+      agentsFiles: [],
+      async skillPrompt(window) {
+        const planned = skillWindow.plan({
+          entries: liveSkills,
+          budgetTokens: Math.min(5000, Math.floor(window * 0.02)),
+          upstreamKey: 'session-freeze',
+          render: () =>
+            '## Skills\n' + liveSkills.map((s) => `- ${s.name}: ${s.description}`).join('\n'),
+        });
+        return planned.catalog;
+      },
+    },
+    permissions: {
+      owner: randomUUID(),
+      projectId: null,
+      mode: 'full',
+      getMode: () => 'full',
+      disclosure,
+      disclosureWindow,
+      revision: () => revision,
+      stableTools: [],
+      stageTools(tools, window, model, context) {
+        return prepareDisclosure({
+          disclosure,
+          tools,
+          connectors: new Set(tools.map((t) => t.name)),
+          disabled: new Set(),
+          window,
+          model,
+          enabled: true,
+          ptc: context?.ptc,
+          mode: context?.mode,
+          modelKey: context?.modelKey,
+          windowState: disclosureWindow,
+          publish: () => undefined,
+        });
+      },
+      loadTools: async () => liveConnectors,
+      prompt: () =>
+        disclosureWindow.catalogPrompt() ||
+        (disclosure.deferred.length ? toolDisclosurePrompt(disclosure.deferred) : ''),
+    },
+    shellPath: '',
+    skillPaths: [],
+    globalSkillDirs: [],
+    disabledSkills: new Set(),
+    disabledTools: [],
+  });
+  session.agent.streamFunction = (model, context) => {
+    requests.push(structuredClone(context.messages));
+    const stream = createAssistantMessageEventStream();
+    stream.end({
+      role: 'assistant',
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      timestamp: Date.now(),
+      stopReason: 'stop',
+      content: [{ type: 'text', text: 'ok' }],
+      usage: {
+        input: 10,
+        output: 10,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 20,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    });
+    return stream;
+  };
+  try {
+    await session.prompt('turn 1');
+    liveSkills = [
+      { name: 'alpha', description: 'Alpha guide v2' },
+      { name: 'gamma', description: 'Gamma guide' },
+    ];
+    liveConnectors = [
+      ...liveConnectors.slice(1),
+      {
+        name: 'mcp_new_tool',
+        label: 'new_tool',
+        description: 'Brand new tool',
+        namespace: { name: 'new' },
+        parameters: { type: 'object', properties: {} } as ToolDefinition['parameters'],
+        execute: async () => ({ content: [], details: undefined }),
+      },
+    ];
+    revision += 1;
+    await session.prompt('turn 2');
+    expect(requests).toHaveLength(2);
+    const [first, second] = requests;
+    expect(second!.slice(0, first!.length)).toEqual(first);
+    const tail = second!
+      .slice(first!.length)
+      .flatMap((message) =>
+        'content' in message && Array.isArray(message.content)
+          ? message.content.flatMap((block) => (block.type === 'text' ? [block.text] : []))
+          : [],
+      )
+      .join('\n');
+    expect(tail).toContain('<skill-availability-update>');
+    expect(tail).toContain('"gamma"');
+    expect(tail).toContain('<tool-availability-update>');
+    expect(tail).toContain('"mcp_new_tool"');
+    expect(tail).toContain('"mcp_srv_0"');
   } finally {
     session.dispose();
   }

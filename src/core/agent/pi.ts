@@ -1,4 +1,6 @@
 import { clearSelections, selectSkills } from './turn/assembly/skills/selection';
+import type { SkillCatalogWindow } from './turn/assembly/skills/catalog-window';
+import type { ToolDisclosureWindow } from './turn/assembly/disclosure-window';
 import { ContextRecovery } from './turn/runner/compaction/recovery/coordinator';
 import { CompactionSources } from './turn/runner/compaction/source';
 import { ResultDelivery } from './turn/execution/results/delivery';
@@ -70,6 +72,7 @@ import {
   extractedPreferences,
 } from './prompt/memory';
 import { planCompaction } from './context/compaction-plan';
+import { resolveDynamicMaxTokens } from './context/provider-budget';
 import { inspectProjection } from './context/report/projection';
 import { requestEstimate, requestProjection, requestTokens } from './context/context-usage';
 import { runtimeContextUpdate, type RuntimeContextSections } from './context/runtime-context';
@@ -153,6 +156,7 @@ export interface OpenSessionInput {
     getMode: () => ExecutionMode;
     beforeRequest?: () => Promise<void>;
     disclosure?: ToolDisclosure;
+    disclosureWindow?: ToolDisclosureWindow;
     revision?: CatalogSource['revision'];
     revisionSignal?: CatalogSource['revisionSignal'];
     stageTools?: CatalogSource['stageTools'];
@@ -169,6 +173,7 @@ export interface OpenSessionInput {
   shellPath: string;
   skillPaths: string[];
   scopedResources?: {
+    skillWindow?: SkillCatalogWindow;
     skillCatalog?: () => readonly ReminderSkill[];
     selectedSkills: Map<string, SkillOrigin>;
     agentsFiles: { path: string; content: string }[];
@@ -382,6 +387,8 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
           readFiles.clear();
           turnCatalog.rebuild();
           assembly.reset();
+          scopedResources?.skillWindow?.endWindow();
+          permissions?.disclosureWindow?.endWindow();
           if (input.ptc && !input.inMemory) nextPtc = input.ptc.refresh();
           await hooks?.afterCompact(reason, compactionEntry.summary);
         });
@@ -407,6 +414,10 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
           preparation.reset();
           assembly.reset();
           turnCatalog.rebuild();
+          scopedResources?.skillWindow?.endWindow();
+          scopedResources?.skillWindow?.forgetAnnouncements();
+          permissions?.disclosureWindow?.endWindow();
+          permissions?.disclosureWindow?.forgetAnnouncements();
           sources.clear();
           segments.clear();
           readFiles.clear();
@@ -657,7 +668,26 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
         while (Date.now() < until && hostPorts().network.isOnline?.() === false)
           await sleep(Math.min(1000, until - Date.now()), undefined, { signal: options?.signal });
       }
-      return send(model, context, options);
+      let outboundOptions = options;
+      if (!session.isCompacting && model.contextWindow > 0 && model.maxTokens > 0) {
+        const system = getCurrentSystemMessage(
+          context.messages.filter((message) => message.role === 'system'),
+        );
+        const estimate = requestEstimate(model, pi.estimateTokens, view);
+        const inputTokens = requestTokens(context.messages, estimate, system);
+        const requestedMax =
+          options?.maxTokens && options.maxTokens > 0
+            ? Math.min(options.maxTokens, model.maxTokens)
+            : model.maxTokens;
+        const clamped = resolveDynamicMaxTokens({
+          contextWindow: model.contextWindow,
+          maxTokens: requestedMax,
+          inputTokens,
+        });
+        if (clamped !== undefined && clamped < requestedMax)
+          outboundOptions = { ...options, maxTokens: clamped };
+      }
+      return send(model, context, outboundOptions);
     },
     pi.resizeImage,
     (interrupt) => listenForSteering(session, () => interrupt(input.steeringContext?.())),
@@ -673,6 +703,13 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
       0,
     );
   if (audit) session.subscribe(audit.observe);
+  if (scopedResources?.skillWindow || permissions?.disclosureWindow) {
+    session.subscribe((event) => {
+      if (event.type !== 'message_end' || event.message.role !== 'assistant') return;
+      scopedResources?.skillWindow?.receiveResponse(event.message);
+      permissions?.disclosureWindow?.receiveResponse(event.message);
+    });
+  }
   if (scopedResources) {
     const { selectedSkills } = scopedResources;
     session.subscribe((event) => {
@@ -803,8 +840,12 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
     const available = new Set(permissions ? turnCatalog.available() : session.getActiveToolNames());
     const policy = available.has('ask_user') ? input.questionPolicy?.() : undefined;
     const background = input.personalContext?.();
+    const skillAvailabilityNotice = scopedResources?.skillWindow?.activeNotice();
+    const toolAvailabilityNotice = permissions?.disclosureWindow?.activeNotice();
     const baseSections: RuntimeContextSections = {
       ...(background && { user_background: background }),
+      ...(skillAvailabilityNotice && { skill_availability: skillAvailabilityNotice }),
+      ...(toolAvailabilityNotice && { tool_availability: toolAvailabilityNotice }),
       ...(goal && { goal: goal.prompt }),
       ...(goalBudget && { goal_budget: goalBudget }),
       ...(connectors && { loaded_connectors: connectors }),
@@ -900,6 +941,8 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
     );
     const reminder =
       preview && update ? packReminders([...reminderParts(preview), update]) : (update ?? preview);
+    scopedResources?.skillWindow?.markSent();
+    permissions?.disclosureWindow?.markSent();
     if (reminder) {
       const id = session.sessionManager.appendCustomMessageEntry(
         reminder.customType,
@@ -908,8 +951,12 @@ export async function openPiSession(input: OpenSessionInput): Promise<AgentSessi
         reminder.details,
       );
       reminder.timestamp = Date.parse(session.sessionManager.getEntry(id)!.timestamp);
+      if (skillAvailabilityNotice) scopedResources?.skillWindow?.confirmNoticeSent();
+      if (toolAvailabilityNotice) permissions?.disclosureWindow?.confirmNoticeSent();
       return projection.fit([...requestContext, ...turn.project([reminder])]).messages;
     }
+    if (skillAvailabilityNotice) scopedResources?.skillWindow?.confirmNoticeSent();
+    if (toolAvailabilityNotice) permissions?.disclosureWindow?.confirmNoticeSent();
     return fitted.messages;
   };
   view.inspect = async (query) => {

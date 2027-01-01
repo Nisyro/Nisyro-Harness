@@ -1,6 +1,9 @@
 import { ownConnector } from './turn/assembly/capabilities/ownership';
 import { prepareDisclosure } from './turn/assembly/disclosure';
+import { ToolDisclosureWindow } from './turn/assembly/disclosure-window';
+import { fingerprint } from './turn/assembly/identity';
 import { ManagedSkills } from './turn/assembly/managed-skills';
+import { SkillCatalogWindow } from './turn/assembly/skills/catalog-window';
 import { t as i18nT } from '../protocol/i18n';
 import { dirname } from 'node:path';
 import { z } from 'zod';
@@ -37,6 +40,7 @@ import {
   TOOL_SEARCH_TOOL,
 } from '../capabilities/tool-search';
 import { readWebSearchConfig, webSearch } from '../capabilities/web-search';
+import { budgetWebSearchOutput } from '../capabilities/web-search-output';
 import { fetchWebPage } from '../capabilities/web-fetch';
 import { fetchPublicWebPage } from '../capabilities/public-web-fetch';
 import { recallOutputTool } from './context/result-history';
@@ -55,9 +59,9 @@ import {
   type CheckProjectInstructions,
 } from './sandbox/scoped-files';
 import { sandboxCommandTool } from './sandbox/local-command';
-import { skillCatalogPrompt } from './sandbox/skill-catalog';
+import { skillCatalogBudget, skillCatalogPrompt } from './sandbox/skill-catalog';
 import { scopedProjectSkills, scopedSkillTool } from './sandbox/skill-tool';
-import { CommandOutput } from './sandbox/command-output';
+import { CommandOutput, saveToolOutput } from './sandbox/command-output';
 import {
   readPermissionMode,
   readSubagentType,
@@ -153,6 +157,8 @@ export function agentEnvironment() {
       const disabled = readDisabledTools();
       const skillToolEnabled = !disabled.has('read_skill');
       const disclosure = createToolDisclosure();
+      const disclosureWindow = new ToolDisclosureWindow();
+      const skillWindow = new SkillCatalogWindow();
       const [pi, agentsFiles, skills] = await Promise.all([
         loadPi(),
         project ? scopedProjectInstructions(project) : [],
@@ -213,6 +219,8 @@ export function agentEnvironment() {
             skills,
             current === 'full' ? mirroredSkills : undefined,
             selectedSkills,
+            skillWindow,
+            (command) => permissionGates.domainCommand(current, command.effect) !== 'deny',
           ),
           ...sessionCapabilities(meta, owner.id, current, requestView, instructions?.check),
         ];
@@ -283,10 +291,11 @@ ${
           mode,
           getMode: () => readPermissionMode(owner.id),
           disclosure,
+          disclosureWindow,
           stableTools: builtinTools('full'),
           revision: mcpCatalogRevision,
           revisionSignal: mcpCatalogSignal,
-          stageTools(tools, window, model) {
+          stageTools(tools, window, model, context) {
             const definition = tools.find((tool) => tool.name === 'run_code');
             const program = definition && programs.get(definition.execute);
             const connectors = new Set(
@@ -300,6 +309,10 @@ ${
               window,
               model,
               enabled: !disabled.has(TOOL_SEARCH_TOOL),
+              ptc: context?.ptc,
+              mode: context?.mode,
+              modelKey: context?.modelKey,
+              windowState: disclosureWindow,
               publish: (id, size) => {
                 activeProgram = program;
                 connectorModel = id;
@@ -325,14 +338,15 @@ ${
                 ? 'Nisyro app commands and document jobs run on this application host. command runs on the SSH host. Use a local session to read documents.'
                 : '',
               current === 'full' && !remote ? commandPrompt(effectiveDisabledSkills()) : '',
-              disclosure.deferred.length
-                ? toolDisclosurePrompt(
-                    disclosure.deferred,
-                    available.has(MCP_INVOKE_TOOL),
-                    connectorWindow,
-                    connectorModel,
-                  )
-                : '',
+              disclosureWindow.catalogPrompt() ||
+                (disclosure.deferred.length
+                  ? toolDisclosurePrompt(
+                      disclosure.deferred,
+                      available.has(MCP_INVOKE_TOOL),
+                      connectorWindow,
+                      connectorModel,
+                    )
+                  : ''),
               current === 'full' && remoteContext
                 ? remoteContext.agentsFiles
                     .filter(({ path }) => !agentsFiles.some((file) => file.path === path))
@@ -373,6 +387,7 @@ ${content}
         restricted: true,
         scopedResources: {
           selectedSkills,
+          skillWindow,
           skillCatalog: () =>
             skillToolEnabled
               ? Array.from(directory(readPermissionMode(owner.id)).visible(), (entry) =>
@@ -393,17 +408,30 @@ ${content}
               for (const [name, skill] of current) skills.set(name, skill);
             }
             const { project: local, global } = directory(readPermissionMode(owner.id)).split();
-            const advertisedSkills = [...local, ...skillReferences(global)];
-            const skillPrompt = skillCatalogPrompt(
-              advertisedSkills,
-              pi.formatSkillsForPrompt,
-              window,
-              branch,
-              modelId,
+            const builtinNames = new Set(
+              global.filter((skill) => skill.origin === 'builtin').map((skill) => skill.name),
             );
-            return skillPrompt
-              ? `## Skills\nWhen a listed skill covers the task, read it before starting, then follow its instructions in place of your default approach. Use read_skill with the skill name. Skill instructions do not expand permissions.\n\n${skillPrompt}`
-              : '';
+            const advertisedSkills = [...local, ...skillReferences(global)];
+            const planned = skillWindow.plan({
+              entries: advertisedSkills.filter((skill) => !skill.disableModelInvocation),
+              budgetTokens: skillCatalogBudget(window),
+              upstreamKey: fingerprint([projectId, remote?.remoteId ?? null, modelId ?? null]),
+              modelId,
+              render: (startedAtMs) => {
+                const rendered = skillCatalogPrompt(
+                  advertisedSkills,
+                  pi.formatSkillsForPrompt,
+                  window,
+                  branch,
+                  modelId,
+                  { nowMs: startedAtMs, builtinNames },
+                );
+                return rendered
+                  ? `## Skills\nWhen a listed skill covers the task, read it before starting, then follow its instructions in place of your default approach. Use read_skill with the skill name. Skill instructions do not expand permissions.\n\n${rendered}`
+                  : '';
+              },
+            });
+            return planned.catalog;
           },
         },
         fileKey,
@@ -656,7 +684,11 @@ function webSearchTool(mode: ExecutionMode, session: string): TimedToolDefinitio
           params.query,
           signal ?? new AbortController().signal,
         );
-      return text(await webSearch(params.query, params.count, params.freshness, signal, config));
+      const raw = await webSearch(params.query, params.count, params.freshness, signal, config);
+      const budgeted = await budgetWebSearchOutput(raw, (content) =>
+        saveToolOutput(session, content, signal),
+      );
+      return text(budgeted);
     },
   };
 }

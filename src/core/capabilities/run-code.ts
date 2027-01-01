@@ -7,6 +7,7 @@ import { ProgramScheduler, type ChildRequest } from '../agent/turn/execution/pro
 import { ProgramMessages, ProgramProtocolError } from '../agent/turn/execution/program/messages';
 import { ProgramReport } from '../agent/turn/execution/program/report';
 import { repairRuntimeToolInput } from '../agent/turn/assembly/repair';
+import { renderToolUnavailableMessage } from '../agent/turn/assembly/disclosure-window';
 import { validateToolArguments as inspectArguments } from '../agent/turn/execution/value';
 import { toolSignature } from '../agent/turn/assembly/schema-signature';
 import { issueListingTooCostly } from '../agent/turn/assembly/schema-cost';
@@ -446,6 +447,8 @@ export function createRunCodeTool(
         } catch {
           return refuse('PTC_INVALID_ARGUMENTS', 'Expected valid JSON tool arguments.');
         }
+        if (disclosure.unavailable?.has(name))
+          return refuse('PTC_TOOL_UNAVAILABLE', renderToolUnavailableMessage(name));
         if (!names.includes(name) && !disclosure.loaded.has(name))
           return refuse(
             'PTC_TOOL_NOT_LOADED',

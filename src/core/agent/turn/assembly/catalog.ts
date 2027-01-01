@@ -26,7 +26,12 @@ export interface CatalogSource {
   disclosure?: ToolDisclosure;
   revision?: () => number;
   revisionSignal?: () => AbortSignal;
-  stageTools?: (tools: ToolDefinition[], window: number, model: string) => CatalogStage;
+  stageTools?: (
+    tools: ToolDefinition[],
+    window: number,
+    model: string,
+    context?: { ptc: boolean; mode: ExecutionMode; modelKey: string },
+  ) => CatalogStage;
   prepareTools?: (tools: ToolDefinition[], window: number, model: string) => ToolDefinition[];
   loadTools(mode: ExecutionMode): Promise<ToolDefinition[]>;
 }
@@ -202,7 +207,12 @@ export class TurnCatalog {
     });
     const intake = new DefinitionIntake();
     const input = Array.from(intake.collect(definitions).values());
-    const stage = source.stageTools?.(input, model.contextWindow, model.id);
+    const route = modelIdentity(model);
+    const stage = source.stageTools?.(input, model.contextWindow, model.id, {
+      ptc: this.program,
+      mode,
+      modelKey: route,
+    });
     const prepared =
       stage?.tools ?? source.prepareTools?.(input, model.contextWindow, model.id) ?? input;
     const active = intake.collect(prepared);
@@ -227,7 +237,6 @@ export class TurnCatalog {
       disabled: this.disabled,
       direct: directOnly,
     });
-    const route = modelIdentity(model);
     const publication = this.lifecycle.prepare({
       owner: source.owner,
       mode,
