@@ -722,7 +722,11 @@ it('侧栏快捷键确认后只暂存并提交列出的文件', async () => {
     dialog.querySelector<HTMLButtonElement>('button[aria-expanded=false]')!.click(),
   );
   expect(dialog.textContent).toContain('new.py');
-  await act(async () => dialog.querySelector<HTMLButtonElement>('[data-slot=button]')!.click());
+  await act(async () =>
+    dialog
+      .querySelector<HTMLButtonElement>('[data-slot=dialog-footer] > button:last-child')!
+      .click(),
+  );
   expect(api.commitProject).toHaveBeenCalledExactlyOnceWith({
     projectId,
     branch: 'main',
@@ -756,7 +760,11 @@ it('提交弹窗按勾选范围更新统计，默认保护暂存内容', async (
   await act(async () => include.click());
   expect(dialog.textContent).toContain('+9');
   await inputMessage(dialog.querySelector('textarea')!, 'mixed');
-  await act(async () => dialog.querySelector<HTMLButtonElement>('[data-slot=button]')!.click());
+  await act(async () =>
+    dialog
+      .querySelector<HTMLButtonElement>('[data-slot=dialog-footer] > button:last-child')!
+      .click(),
+  );
   expect(api.commitProject).toHaveBeenCalledWith(
     expect.objectContaining({
       paths: ['src/app.ts', 'new.py'],
@@ -781,14 +789,30 @@ it('弹窗选择推送时保留草稿且不创建提交', async () => {
   await act(async () => byLabel('提交或推送').click());
   const dialog = document.querySelector('[role="dialog"]')!;
   const action = (label: string) =>
-    Array.from(dialog.querySelectorAll('button')).find((e) => e.textContent === label)!;
-  await inputMessage(dialog.querySelector('textarea')!, 'draft');
+    Array.from(
+      dialog.querySelectorAll<HTMLButtonElement>('[data-slot=segmented-control] button'),
+    ).find((e) => e.textContent === label)!;
+  const message = dialog.querySelector('textarea')!;
+  expect(message.disabled).toBe(false);
+  await inputMessage(message, 'draft');
+  await act(async () => action('提交并推送').click());
+  expect(dialog.querySelector('textarea')).toBe(message);
+  expect(message.disabled).toBe(false);
   await act(async () => action('推送').click());
+  expect(dialog.querySelector('textarea')).toBe(message);
+  expect(message.disabled).toBe(true);
+  expect(message.value).toBe('draft');
   expect(api.syncGitBranch).not.toHaveBeenCalled();
   await act(async () => action('提交').click());
-  expect(dialog.querySelector('textarea')?.value).toBe('draft');
+  expect(dialog.querySelector('textarea')).toBe(message);
+  expect(message.disabled).toBe(false);
+  expect(message.value).toBe('draft');
   await act(async () => action('推送').click());
-  await act(async () => action('继续').click());
+  const confirm = dialog.querySelector<HTMLButtonElement>(
+    '[data-slot=dialog-footer] > button:last-child',
+  )!;
+  expect(confirm.textContent).toBe('推送');
+  await act(async () => confirm.click());
   expect(api.commitProject).not.toHaveBeenCalled();
   expect(api.syncGitBranch).toHaveBeenCalledExactlyOnceWith({
     projectId,

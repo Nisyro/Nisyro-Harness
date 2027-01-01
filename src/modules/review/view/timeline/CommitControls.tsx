@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useMutation, useIsMutating } from '@tanstack/react-query';
 import { create } from 'zustand';
 import {
-  ArrowUpIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -21,6 +20,7 @@ import {
   DialogDescription,
   DialogClose,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
 } from '../../../../ui/Dialog';
 import {
@@ -39,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../../ui/Select';
+import { SegmentedControl } from '../../../../ui/SegmentedControl';
 import { Textarea } from '../../../../ui/Textarea';
 import { showToast } from '../../../../ui/Toast';
 import { reviewClient } from '../client';
@@ -208,13 +209,13 @@ export function CommitControls({
               }
             }}
           />
-          <div className="flex">
+          <div className="flex items-center rounded-full bg-field shadow-hairline">
             {syncPrimary ? (
               <GraphSyncActions primary projectId={projectId} graph={graph} onRefresh={refresh} />
             ) : (
               <Button
-                variant="accent"
-                className="min-w-0 flex-1 rounded-r-none"
+                variant="ghost"
+                className="min-w-0 flex-1 rounded-r-none text-ink"
                 disabled={!canCommit}
                 onClick={() => start('commit')}
               >
@@ -225,7 +226,7 @@ export function CommitControls({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  variant="accent"
+                  variant="ghost"
                   size="icon"
                   className="rounded-l-none border-l border-line"
                   aria-label={t('review.commit_options')}
@@ -309,11 +310,21 @@ function CommitDialog({
   const { files, staged, stagedStat, remotes, send, input, target } = initial;
   const standalone = kind === 'pushOnly' || kind === 'publishOnly';
   const special = kind === 'amend' || kind === 'sync';
-  const choices: Kind[] = special ? [kind] : ['commit'];
-  if (!special && remotes.length) {
+  const choices: Kind[] = [];
+  if (!special && remotes.length && (files.length || staged.length)) {
+    choices.push('commit');
     choices.push(send);
     if (input.head) choices.push(send === 'push' ? 'pushOnly' : 'publishOnly');
   }
+  const labels = {
+    commit: t(actions.commit),
+    push: t(actions.push),
+    publish: t(actions.publish),
+    pushOnly: t(actions.pushOnly),
+    publishOnly: t(actions.publishOnly),
+    sync: t(actions.sync),
+    amend: t(actions.amend),
+  };
   const branch = input.branch ?? 'HEAD';
   const paths = include ? files.map((f) => f.path) : [];
   const selected = new Set([...staged, ...paths]);
@@ -346,7 +357,7 @@ function CommitDialog({
             event.currentTarget instanceof HTMLElement
               ? event.currentTarget.querySelector('textarea')
               : null;
-          if (field) {
+          if (field && !field.disabled) {
             event.preventDefault();
             field.focus();
           }
@@ -372,22 +383,23 @@ function CommitDialog({
               : t('review.sync_confirm')}
           </p>
         )}
+        <Textarea
+          disabled={standalone}
+          aria-label={t('review.commit_message')}
+          placeholder={t('review.commit_message')}
+          className="h-28 resize-none bg-transparent p-3 focus-visible:shadow-hairline-strong"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={(e) => {
+            if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              e.stopPropagation();
+              submit();
+            }
+          }}
+        />
         {!standalone && (
           <>
-            <Textarea
-              aria-label={t('review.commit_message')}
-              placeholder={t('review.commit_message')}
-              className="h-28 resize-none bg-transparent p-3 focus-visible:shadow-hairline-strong"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              onKeyDown={(e) => {
-                if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  submit();
-                }
-              }}
-            />
             <div className="flex min-h-12 items-center gap-3 px-2 text-ui-body text-ink-2">
               {!!files.length && (
                 <label className="flex min-w-0 cursor-pointer items-center gap-2 py-2">
@@ -429,13 +441,21 @@ function CommitDialog({
           </>
         )}
         {kind !== 'commit' && kind !== 'amend' && (
-          <div className="mb-3 flex min-w-0 items-center gap-2 text-ui-callout text-ink-2">
+          <div
+            className={cn(
+              'mb-3 flex min-w-0 items-center gap-2 text-ui-callout text-ink-2',
+              standalone && 'mt-3',
+            )}
+          >
             {send === 'publish' && remotes.length > 1 ? (
               <Select value={remote} onValueChange={setRemote}>
-                <SelectTrigger aria-label={t('review.remote_warehouse')}>
+                <SelectTrigger
+                  className="w-full min-w-0 justify-between"
+                  aria-label={t('review.remote_warehouse')}
+                >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="w-(--radix-select-trigger-width)">
                   {remotes.map((name) => (
                     <SelectItem value={name} key={name}>
                       {name}
@@ -450,52 +470,24 @@ function CommitDialog({
             )}
           </div>
         )}
-        <div className="flex flex-col gap-1 border-t border-line pt-3">
-          {choices.map((choice) => {
-            const active = choice === kind;
-            const Icon =
-              choice === 'commit' || choice === 'amend'
-                ? CheckIcon
-                : choice === 'pushOnly'
-                  ? ArrowUpIcon
-                  : CloudArrowUpIcon;
-            return (
-              <div
-                key={choice}
-                className={cn(
-                  'flex min-h-10 items-center gap-2 rounded-control px-2',
-                  active ? 'bg-field' : 'hover:bg-hover',
-                )}
-              >
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  disabled={
-                    !files.length &&
-                    !staged.length &&
-                    (choice === 'commit' || choice === 'push' || choice === 'publish')
-                  }
-                  className="flex min-h-10 min-w-0 flex-1 items-center gap-2 px-1 text-left text-ui-body text-ink disabled:opacity-50"
-                  onClick={() => setKind(choice)}
-                >
-                  <Icon className="size-5 shrink-0" />
-                  {t(actions[choice])}
-                </button>
-                {active && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="rounded-control bg-surface"
-                    onClick={submit}
-                    disabled={!enabled}
-                  >
-                    {t('core.continue')}
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <DialogFooter className="mt-2 items-center gap-3">
+          {choices.length > 1 && (
+            <SegmentedControl<Kind>
+              className="mr-auto"
+              aria-label={t('review.commit_options')}
+              options={choices}
+              labels={labels}
+              value={kind}
+              onChange={setKind}
+            />
+          )}
+          <Button variant="secondary" onClick={close}>
+            {t('review.cancel')}
+          </Button>
+          <Button onClick={submit} disabled={!enabled}>
+            {labels[kind]}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -129,8 +129,8 @@ export function GraphSyncActions({
     <>
       {primary ? (
         <Button
-          variant="accent"
-          className="min-w-0 flex-1 rounded-r-none"
+          variant="ghost"
+          className="min-w-0 flex-1 rounded-r-none text-ink"
           disabled={!destination || sync.isPending}
           onClick={() => destination && setPending({ kind, ...destination })}
         >
@@ -290,10 +290,13 @@ export function GraphSyncActions({
                 value={pending.remote}
                 onValueChange={(remote) => setPending({ ...pending, remote })}
               >
-                <SelectTrigger aria-label={i18nT('review.remote_warehouse')}>
+                <SelectTrigger
+                  className="w-full min-w-0 justify-between"
+                  aria-label={i18nT('review.remote_warehouse')}
+                >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="w-(--radix-select-trigger-width)">
                   {remoteNames.map((name) => (
                     <SelectItem key={name} value={name}>
                       {name}
