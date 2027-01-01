@@ -114,6 +114,9 @@
 :root[data-wallpaper] .app-content {
   background: var(--wallpaper-content);
 }
+:root[data-wallpaper] [role='tabpanel']:has([data-browser-toolbar]) {
+  animation-fill-mode: backwards;
+}
 :root[data-wallpaper] .app-toolbar {
   background: transparent;
   backdrop-filter: none;
