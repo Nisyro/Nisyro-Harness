@@ -6,6 +6,7 @@ import { emit } from '../../../core/ports';
 import { t } from '../../../core/protocol/i18n';
 import {
   browserContract,
+  browserTabLimit,
   type BrowserState,
   type BrowserActivity,
   type BrowserAction,
@@ -158,7 +159,7 @@ export class Browser {
   private popupListener?: (opener: Tab, child: Tab, url: string) => void;
   watchPopup(opener: Tab, expected: string) {
     if (this.popupListener) throw new Error('Another popup is pending.');
-    if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
+    if (this.tabs.size >= browserTabLimit) throw new Error(t('browser.limit'));
     const known = new Set(this.tabs.keys());
     const initial = this.selection;
     let child: Tab | undefined;
@@ -193,7 +194,7 @@ export class Browser {
     temporary = false,
     background = false,
   ) {
-    if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
+    if (this.tabs.size >= browserTabLimit) throw new Error(t('browser.limit'));
     const tab = new Tab({
       source,
       partition: source ? undefined : webProfile(),
@@ -204,7 +205,7 @@ export class Browser {
       update: () => this.publish(),
       visit: (tab) => this.visit(tab),
       popup: (url) => {
-        if (this.tabs.size >= 20 || !this.tabs.has(tab.id) || !tab.attached) return;
+        if (this.tabs.size >= browserTabLimit || !this.tabs.has(tab.id) || !tab.attached) return;
         if (source) {
           followLink(url);
           return;
@@ -331,6 +332,18 @@ export class Browser {
       case 'preview':
         void this.create(action.source).load(localPage);
         break;
+      case 'openRecent': {
+        const ids = new Set(action.ids);
+        const pages = recentPages().filter((item) => ids.has(item.id));
+        if (pages.length !== ids.size) throw new Error(t('browser.missing'));
+        if (this.tabs.size + pages.length > browserTabLimit)
+          throw new Error(t('browser.batch_limit', { value0: browserTabLimit - this.tabs.size }));
+        for (const [index, page] of pages.entries()) {
+          const tab = this.create(undefined, false, 'user', false, index > 0);
+          void tab.load(page.url);
+        }
+        break;
+      }
       case 'open': {
         const url = action.address && addressUrl(action.address, preferences().engine);
         const tab = this.create();

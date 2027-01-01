@@ -1,4 +1,12 @@
-import { app, dialog, nativeImage, WebContentsView, type BrowserWindow } from 'electron';
+import {
+  app,
+  dialog,
+  nativeImage,
+  WebContentsView,
+  desktopCapturer,
+  type BrowserWindow,
+  type View,
+} from 'electron';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,29 +24,44 @@ for (const key of ['userData', 'home', 'documents']) app.setPath(key, profile);
 (app as typeof app & { setAppPath: (path: string) => void }).setAppPath(root);
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 process.argv.push('--terminal-smoke-test');
+let finishIconPage: (() => void) | undefined;
 const server = createServer((request, response) => {
-  if (request.url === '/shared-check') {
-    const shared = request.headers.cookie?.split('; ').includes('theme=dark');
-    response.writeHead(200, { 'Content-Type': 'text/html' });
-    response.end(shared ? '<title>Shared theme</title>' : '<title>Missing preference</title>');
+  if (request.url === '/tab.svg') {
+    response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+    response.end(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="7" fill="teal"/></svg>',
+    );
     return;
   }
-  if (request.url === '/file') {
-    response.writeHead(200, { 'Content-Disposition': 'attachment; filename="fixture.txt"' });
-    response.end('Browser file');
+  if (request.url === '/first' && !finishIconPage) {
+    finishIconPage = () => serve();
     return;
   }
-  response.writeHead(200, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'X-Frame-Options': 'DENY',
-  });
-  response.end(`<!DOCTYPE html><title>Browser fixture</title><style>body{font:16px system-ui;padding:1rem;color:#242424}input,button{padding:.5rem;margin:.2rem}h2{font-weight:500}</style>
+  serve();
+  function serve() {
+    if (request.url === '/shared-check') {
+      const shared = request.headers.cookie?.split('; ').includes('theme=dark');
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end(shared ? '<title>Shared theme</title>' : '<title>Missing preference</title>');
+      return;
+    }
+    if (request.url === '/file') {
+      response.writeHead(200, { 'Content-Disposition': 'attachment; filename="fixture.txt"' });
+      response.end('Browser file');
+      return;
+    }
+    response.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Frame-Options': 'DENY',
+    });
+    response.end(`<!DOCTYPE html><title>Browser fixture</title><link rel="icon" href="/tab.svg"><style>body{font:16px system-ui;padding:1rem;color:#242424}input,button{padding:.5rem;margin:.2rem}h2{font-weight:500}</style>
  ${request.url?.endsWith('/agent') ? '<style>label + button{background:#d81716;color:white;border:0}#name{background:#1125df;color:white;border:0}</style>' : ''}<h2>Project notes</h2>
  <label>Topic <input id="name"></label><button onclick="document.querySelector('output').textContent=document.querySelector('input').value;if(location.pathname.endsWith('/agent'))history.pushState({},'','#saved')">Save</button>
  <p><output></output></p><a href="/second" target="_blank">Open details</a>
  <div id="host"></div><script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button>Shadow</button>'</script>
  <iframe srcdoc="<button>Nested</button>" title="Frame"></iframe>
  <p>${request.url}</p><input type="password" value="redacted">`);
+  }
 });
 app.once('browser-window-created', (_event, window) => {
   window.webContents.setBackgroundThrottling(false);
@@ -67,14 +90,38 @@ async function run(window: BrowserWindow) {
     console.error(await js('document.body.innerText.slice(-900)'));
     throw new Error('Timed out waiting for ' + label);
   };
+  function children(parent: View, x = 0, y = 0) {
+    const result: { child: WebContentsView; bounds: Electron.Rectangle }[] = [];
+    for (const child of parent.children) {
+      const rect = child.getBounds();
+      const bounds = { ...rect, x: x + rect.x, y: y + rect.y };
+      if (child instanceof WebContentsView && child.webContents !== window.webContents)
+        result.push({ child, bounds });
+      else result.push(...children(child, bounds.x, bounds.y));
+    }
+    return result;
+  }
+  const views = () => children(window.contentView);
+  const nativeFrame = async (width: number, height: number) => {
+    const sources = await desktopCapturer.getSources({
+      types: ['window'],
+      thumbnailSize: { width, height },
+    });
+    return sources.find((item) => item.id === window.getMediaSourceId())?.thumbnail;
+  };
   const capture = async (name: string, includeChildren = true) => {
     if (!process.env.NISYRO_SMOKE_CAPTURE) return;
     await delay(250);
     const { width, height } = window.getContentBounds();
+    if (includeChildren && process.platform === 'win32') {
+      const frame = await nativeFrame(width, height);
+      if (frame && !frame.isEmpty()) {
+        writeFileSync(join(root, '.tools', name + '.png'), frame.toPNG());
+        return;
+      }
+    }
     const pixels = (await window.webContents.capturePage()).resize({ width, height }).toBitmap();
-    for (const child of includeChildren ? window.contentView.children : []) {
-      if (!(child instanceof WebContentsView) || child.webContents === window.webContents) continue;
-      const bounds = child.getBounds();
+    for (const { child, bounds } of includeChildren ? views() : []) {
       const content = (await child.webContents.capturePage())
         .resize({ width: bounds.width, height: bounds.height })
         .toBitmap();
@@ -104,16 +151,37 @@ async function run(window: BrowserWindow) {
     js('window.nisyro.bridge.invoke("browser:' + name + '",' + JSON.stringify(input) + ')');
   const state = () => call('state', scope);
   const action = (action: object) => call('action', { scope, action });
-  const view = () =>
-    window.contentView.children.find(
-      (child): child is WebContentsView =>
-        child instanceof WebContentsView && child.webContents !== window.webContents,
-    );
+  const view = () => views()[0]?.child;
   await js('window.open(' + JSON.stringify(url) + ',"_blank","noopener")');
+  await wait(
+    () => finishIconPage && js('!!document.querySelector("[data-browser-loading]")'),
+    'loading icon',
+  );
+  const iconRect = await js(
+    'document.querySelector("[data-browser-loading]").getBoundingClientRect().toJSON()',
+  );
+  assert.equal(
+    await js(
+      'document.querySelector("[data-browser-loading]").matches("[role=tab] > :first-child")',
+    ),
+    true,
+  );
+  finishIconPage?.();
   await wait(
     async () => view() && view()?.webContents.getTitle() === 'Browser fixture',
     'embedded page',
   );
+  const iconSelector = '[role=tab][data-active=true] > img:first-child';
+  await wait(
+    () => js('document.querySelector(' + JSON.stringify(iconSelector) + ')?.naturalWidth === 16'),
+    'site favicon',
+  );
+  const faviconRect = await js(
+    'document.querySelector(' + JSON.stringify(iconSelector) + ').getBoundingClientRect().toJSON()',
+  );
+  assert.equal(faviconRect.width, iconRect.width);
+  assert.equal(faviconRect.height, iconRect.height);
+  assert.equal(await js('document.querySelector("[data-browser-loading]") === null'), true);
   const embedded = view();
   assert.ok(embedded);
   const wc = embedded.webContents;
@@ -133,6 +201,43 @@ async function run(window: BrowserWindow) {
       writeFileSync(join(root, '.tools/fixture.png'), frame.toPNG());
     return true;
   }, 'first browser frame');
+  if (process.env.NISYRO_SMOKE_CAPTURE && process.platform === 'win32') {
+    const { width, height } = window.getContentBounds();
+    const bounds = views().find(({ child }) => child === embedded)?.bounds;
+    assert.ok(bounds);
+    const radius = await js(
+      'parseFloat(getComputedStyle(document.querySelector("[data-browser-tab]")).borderBottomRightRadius)',
+    );
+    assert.equal(
+      radius,
+      await js(
+        'parseFloat(getComputedStyle(document.querySelector("#app-main")).borderBottomRightRadius)',
+      ),
+    );
+    const inset = Math.floor((radius * window.webContents.getZoomFactor()) / 6);
+    assert.ok(inset > 0);
+    await wc.executeJavaScript('document.documentElement.style.background = "rgb(240,20,30)"');
+    try {
+      await wait(async () => {
+        const frame = await nativeFrame(width, height);
+        if (!frame || frame.isEmpty()) return false;
+        const pixels = frame.resize({ width, height }).toBitmap();
+        const top = bounds.y + inset;
+        const bottom = bounds.y + bounds.height - inset - 1;
+        const red = (x: number, y: number) => {
+          const pos = (y * width + x) * 4;
+          return pixels.readUInt8(pos + 2) > 190 && pixels.readUInt8(pos + 1) < 70;
+        };
+        return (
+          [bounds.x + inset, bounds.x + bounds.width - inset - 1].every(
+            (x) => red(x, top) && !red(x, bottom),
+          ) && red(bounds.x + Math.floor(bounds.width / 2), bottom)
+        );
+      }, 'native web content square at the top and clipped at both bottom corners');
+    } finally {
+      await wc.executeJavaScript('document.documentElement.style.removeProperty("background")');
+    }
+  }
   const decision = wc.executeJavaScript(`confirm('Cancel this edit?')`);
   await wait(
     () =>
@@ -246,6 +351,30 @@ async function run(window: BrowserWindow) {
   await call('update', defaults);
   await action({ type: 'bookmark', id });
   assert.equal((await state()).bookmarks.length, 1);
+  await js(
+    `document.querySelector('button[aria-label="更多浏览器操作"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}))`,
+  );
+  await wait(() => js('!!document.querySelector("[data-browser-library-toggle]")'), 'library menu');
+  await js('document.querySelector("[data-browser-library-toggle]").click()');
+  await wait(
+    () =>
+      !view() &&
+      js(
+        '!!document.querySelector("[data-browser-bookmarks] li") && !!document.querySelector("[data-browser-recent] li")',
+      ),
+    'bookmarks and recent pages',
+  );
+  await capture('browser-library');
+  assert.equal(
+    await js(
+      'document.querySelectorAll("[data-browser-library] input:not([type=checkbox]), [data-browser-recent] [data-slot=icon-button]").length',
+    ),
+    0,
+  );
+  assert.equal(await js('document.querySelectorAll("[data-browser-toolbar] input").length'), 1);
+  assert.equal(await js('!!document.querySelector("[data-browser-recent] h3 time")'), true);
+  await js('document.querySelector("[data-browser-return]").click()');
+  await wait(() => view() === embedded, 'return to existing page');
   await action({ type: 'find', id, text: 'notes', next: false, forward: true });
   await wait(async () => Boolean((await state()).tabs[0].matches), 'find in page');
   await action({ type: 'find', id, text: '', next: false, forward: true });
@@ -264,9 +393,7 @@ async function run(window: BrowserWindow) {
   }
   await js('document.querySelector("button[aria-label=向右分屏]").click()');
   await wait(
-    async () =>
-      (await state()).tabs.length === 2 &&
-      window.contentView.children.filter((item) => item instanceof WebContentsView).length >= 2,
+    async () => (await state()).tabs.length === 2 && views().length >= 2,
     'split browser tabs',
   );
   const splitId = (await state()).active;
@@ -397,6 +524,43 @@ async function run(window: BrowserWindow) {
     await action({ type: 'open', address });
     await wait(async () => (await state()).recent[0]?.url === address, 'record history entry');
   }
+  await action({ type: 'closeAll' });
+  await action({ type: 'open' });
+  await wait(
+    () => js('document.querySelectorAll("[data-browser-recent] li").length === 6'),
+    'recent visits on new tab',
+  );
+  const expectedPages = await js(
+    'Array.from(document.querySelectorAll("[data-browser-recent] [data-visit]"), b => b.title).slice(0,2)',
+  );
+  for (const index of [0, 1])
+    await js(
+      'document.querySelectorAll("[data-browser-recent] input[type=checkbox]")[' +
+        index +
+        '].click()',
+    );
+  await wait(
+    () =>
+      js(
+        'document.querySelector("[data-browser-recent] [data-history-selection]")?.textContent.includes("已选择 2 项")',
+      ),
+    'select recent pages',
+  );
+  await capture('browser-recent-selected');
+  await js(
+    'document.querySelector("[data-browser-recent] [data-history-selection] button:last-child").click()',
+  );
+  await wait(async () => {
+    const snapshot = await state();
+    return (
+      snapshot.tabs.length === 3 &&
+      snapshot.tabs[1].url === expectedPages[0] &&
+      snapshot.tabs[2].url === expectedPages[1] &&
+      snapshot.active === snapshot.tabs[1].id &&
+      snapshot.tabs.every((tab: { loading: boolean }) => !tab.loading)
+    );
+  }, 'open selected pages in separate tabs');
+  assert.equal((await state()).recent.length, 6);
   await action({ type: 'closeAll' });
   await js('document.querySelector("button[aria-label=设置]").click()');
   await wait(

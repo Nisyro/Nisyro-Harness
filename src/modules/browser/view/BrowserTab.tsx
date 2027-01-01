@@ -46,24 +46,60 @@ import {
   browserShortcut,
   type BrowserTab,
   type BrowserState,
-  type Bookmark,
   type BrowserAction,
 } from '../contract';
+import { BrowserLibrary } from './BrowserLibrary';
 import { AgentActivity } from './AgentActivity';
 import { mountTab } from './placement';
 import { act as send, useBrowser, shortcut, failure, browserTitle } from './store';
+
+export function BrowserIcon({ tabId, className }: { tabId: TabId; className: string }) {
+  const id = tabId.slice('browser:'.length);
+  const tab = useBrowser((state) => state.pages[id]?.tabs.find((item) => item.id === id));
+  const [failed, setFailed] = useState<string>();
+  if (tab?.loading)
+    return (
+      <svg
+        aria-hidden="true"
+        data-browser-loading=""
+        className={className + ' text-accent'}
+        viewBox="0 0 16 16"
+        fill="none"
+      >
+        <circle
+          cx="8"
+          cy="8"
+          r="6.5"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray="15 26"
+          className="origin-center motion-safe:animate-spin"
+        />
+      </svg>
+    );
+  if (tab?.favicon && failed !== tab.favicon)
+    return (
+      <img
+        key={tab.favicon}
+        alt=""
+        draggable={false}
+        src={tab.favicon}
+        className={className + ' object-contain'}
+        onError={() => setFailed(tab.favicon)}
+      />
+    );
+  return <GlobeAltIcon className={className} aria-hidden="true" />;
+}
 
 export function BrowserLabel({ tabId, className }: { tabId: TabId; className: string }) {
   const id = tabId.slice('browser:'.length);
   const item = useBrowser((s) => s.pages[id]?.tabs.find((tab) => tab.id === id));
   const title = item?.title || browserTitle(tabId);
   return (
-    <>
-      {item?.loading && <Spinner />}
-      <span className={className} title={item?.url || title} dir="auto">
-        {title}
-      </span>
-    </>
+    <span className={className} title={item?.url || title} dir="auto">
+      {title}
+    </span>
   );
 }
 
@@ -196,7 +232,10 @@ function Page({
           : undefined
       }
     >
-      <div className="flex min-w-0 items-center gap-0.5 p-1">
+      <div
+        data-browser-toolbar=""
+        className="flex min-w-0 shrink-0 items-center gap-0.5 p-1 in-data-wallpaper:bg-surface/80 in-data-wallpaper:[&_button:not([aria-pressed=true])]:text-ink"
+      >
         <IconButton
           disabled={!tab.back}
           title={t('browser.back')}
@@ -222,7 +261,7 @@ function Page({
           {tab.loading ? <XMarkIcon /> : <ArrowPathIcon />}
         </IconButton>
         <form
-          className="flex min-w-0 flex-1 items-center rounded-control bg-field px-1 focus-within:shadow-focus"
+          className="flex min-w-0 flex-1 items-center rounded-control bg-field px-1 focus-within:shadow-focus in-data-wallpaper:bg-surface in-data-wallpaper:shadow-hairline in-data-wallpaper:focus-within:shadow-focus"
           onSubmit={(event) => {
             event.preventDefault();
             const text = address.current?.value.trim();
@@ -328,7 +367,7 @@ function Page({
               <QueueListIcon />
               {t('browser.activity_title')}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setLibrary(!library)}>
+            <DropdownMenuItem data-browser-library-toggle="" onSelect={() => setLibrary(!library)}>
               <ClockIcon />
               {t('browser.library')}
             </DropdownMenuItem>
@@ -513,26 +552,11 @@ function Page({
         </div>
       )}
       {library || empty ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-          {library && !empty && (
-            <Button variant="ghost" className="self-end" onClick={() => setLibrary(false)}>
-              {t('browser.return')}
-            </Button>
-          )}
-          {!state.bookmarks.length && !state.recent.length ? (
-            <div className="grid flex-1 place-content-center justify-items-center gap-3 text-ink-2">
-              <GlobeAltIcon className="size-10" />
-              <span className="text-ui-body">
-                {t(empty ? 'browser.address' : 'browser.no_history')}
-              </span>
-            </div>
-          ) : (
-            <>
-              <Links scope={state.scope} items={state.bookmarks} saved open={open} />
-              <Links scope={state.scope} items={state.recent} open={open} />
-            </>
-          )}
-        </div>
+        <BrowserLibrary
+          state={state}
+          open={open}
+          onReturn={empty ? undefined : () => setLibrary(false)}
+        />
       ) : tab.error ? (
         <div className="grid flex-1 place-content-center justify-items-center gap-3 p-4">
           <ExclamationCircleIcon className="size-8 text-ink-2" />
@@ -541,53 +565,13 @@ function Page({
           <Button onClick={() => act({ type: 'reload', id })}>{t('browser.retry')}</Button>
         </div>
       ) : (
-        <div key={id} ref={mountTab} data-browser-tab={id} className="min-h-0 flex-1 bg-surface" />
+        <div
+          key={id}
+          ref={mountTab}
+          data-browser-tab={id}
+          className="min-h-0 flex-1 rounded-b-card bg-surface"
+        />
       )}
     </div>
-  );
-}
-
-function Links({
-  scope,
-  items,
-  saved,
-  open,
-}: {
-  scope: string;
-  items: Bookmark[];
-  saved?: boolean;
-  open: (url: string) => void;
-}) {
-  if (!items.length) return null;
-  return (
-    <section className="mx-auto mb-4 w-full max-w-xl">
-      <h3 className="px-2 py-1 text-ui-subhead font-medium">
-        {t(saved ? 'browser.bookmarks' : 'browser.recent')}
-      </h3>
-      {items.map((item) => (
-        <div className="flex items-center rounded-control hover:bg-hover" key={item.url}>
-          <button
-            className="flex min-w-0 flex-1 flex-col p-2 text-left"
-            type="button"
-            onClick={() => open(item.url)}
-            title={item.url}
-          >
-            <span className="w-full truncate text-ui-body" dir="auto">
-              {item.title}
-            </span>
-            <span className="w-full truncate text-ui-caption text-ink-2">{item.url}</span>
-          </button>
-          {saved && (
-            <IconButton
-              title={t('browser.unsave')}
-              aria-label={t('browser.unsave')}
-              onClick={() => send({ type: 'unbookmark', url: item.url }, scope)}
-            >
-              <XMarkIcon />
-            </IconButton>
-          )}
-        </div>
-      ))}
-    </section>
   );
 }

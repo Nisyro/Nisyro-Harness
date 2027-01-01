@@ -1,4 +1,4 @@
-import { BrowserWindow, type WebContents, WebContentsView, type Session } from 'electron';
+import { BrowserWindow, View, type WebContents, WebContentsView, type Session } from 'electron';
 import { emit, hostPorts } from '../../../core/ports';
 import { browserContract, browserShortcut, type Bounds } from '../contract';
 import { t } from '../../../core/protocol/i18n';
@@ -22,6 +22,8 @@ export function detachSurfaces() {
   for (const surface of surfaces.values()) surface.detach();
 }
 export class Surface {
+  private readonly frame = new View();
+  private readonly clip = new View();
   readonly view: WebContentsView;
   readonly contents: WebContents;
   private parent: BrowserWindow | null = null;
@@ -49,6 +51,9 @@ export class Surface {
       },
     });
     this.view.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
+    this.clip.setBackgroundBlur(0);
+    this.clip.addChildView(this.view);
+    this.frame.addChildView(this.clip);
     this.contents = this.view.webContents;
     this.contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || !shortcuts) return;
@@ -81,23 +86,32 @@ export class Surface {
     const parent = owner && BrowserWindow.fromWebContents(owner as WebContents);
     if (!parent || parent.isDestroyed() || this.contents.isDestroyed()) return;
     const area = parent.getContentBounds();
-    const rect = fitBounds(bounds, parent.webContents.getZoomFactor(), area.width, area.height);
+    const zoom = parent.webContents.getZoomFactor();
+    const rect = fitBounds(bounds, zoom, area.width, area.height);
     if (rect.width < 2 || rect.height < 2) {
       this.detach();
       return;
     }
     this.lease = lease;
-    this.view.setBounds(rect);
+    const { width, height } = rect;
+    const radius = Math.min(
+      Math.round((bounds.radius ?? 0) * zoom),
+      Math.floor(Math.min(width, height) / 2),
+    );
+    this.frame.setBounds(rect);
+    this.clip.setBounds({ x: 0, y: -radius, width, height: height + radius });
+    this.clip.setBorderRadius(radius);
+    this.view.setBounds({ x: 0, y: radius, width, height });
     if (parent !== this.parent) {
       this.detach();
       this.parent = parent;
-      parent.contentView.addChildView(this.view);
+      parent.contentView.addChildView(this.frame);
       this.view.setVisible(true);
     }
   }
   detach() {
     if (this.parent && !this.parent.isDestroyed())
-      this.parent.contentView.removeChildView(this.view);
+      this.parent.contentView.removeChildView(this.frame);
     this.parent = null;
   }
   dispose() {

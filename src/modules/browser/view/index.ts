@@ -9,7 +9,7 @@ export {
   act as browserAction,
   useBrowser,
 } from './store';
-export { BrowserTabView, BrowserLabel } from './BrowserTab';
+export { BrowserTabView, BrowserLabel, BrowserIcon } from './BrowserTab';
 export { BrowserSettings } from './BrowserSettings';
 export { HtmlDocument } from './HtmlDocument';
 export const browserView = defineView({ pages: {}, opensLink: opensInBrowser });

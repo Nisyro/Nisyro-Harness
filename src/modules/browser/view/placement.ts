@@ -54,7 +54,8 @@ export function viewport(node: HTMLElement, id: string) {
       send(null);
       return;
     }
-    send({ x, y, width, height });
+    const radius = parseFloat(getComputedStyle(node).borderBottomRightRadius) || 0;
+    send({ x, y, width, height, radius });
   }
   const resize = new ResizeObserver(measure);
   resize.observe(node);

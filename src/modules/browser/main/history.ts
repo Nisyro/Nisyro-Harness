@@ -1,12 +1,11 @@
 import type { z } from 'zod';
 import { hostPorts } from '../../../core/ports';
-import type { Bookmark, BrowserPreferences, visitQuery } from '../contract';
+import type { BrowserVisit, BrowserPreferences, visitQuery } from '../contract';
 import { webUrl } from './address';
 import { preferences, takeRecentPages } from './preferences';
 
-type Visit = Bookmark & { id: number; time: number };
 const day = 86400000;
-let recent: Visit[] | undefined;
+let recent: BrowserVisit[] | undefined;
 export function historyCutoff(value: BrowserPreferences) {
   return value.history ? Date.now() - value.retentionDays * day : Number.MAX_SAFE_INTEGER;
 }
@@ -41,8 +40,8 @@ export function recentPages() {
     .prepare(
       'SELECT id,url,title,time FROM browser_visits WHERE time>? ORDER BY time DESC,id DESC LIMIT 60',
     )
-    .all(cutoff) as Visit[];
-  return recent.filter((item) => item.time > cutoff).map(({ url, title }) => ({ url, title }));
+    .all(cutoff) as BrowserVisit[];
+  return recent.filter((item) => item.time > cutoff);
 }
 export function visits({ search, before }: z.output<typeof visitQuery>) {
   const args: unknown[] = [historyCutoff(preferences())];
@@ -58,7 +57,7 @@ export function visits({ search, before }: z.output<typeof visitQuery>) {
   const items = hostPorts()
     .database()
     .prepare(sql + ' ORDER BY time DESC,id DESC LIMIT 51')
-    .all(...args) as Visit[];
+    .all(...args) as BrowserVisit[];
   const more = items.length > 50;
   if (more) items.pop();
   const last = items.at(-1);

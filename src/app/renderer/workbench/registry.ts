@@ -16,7 +16,12 @@ import {
 } from '../../../modules/review/view';
 import { workspaceEntryTitle } from '../../../modules/workspace/view';
 import { useDocumentDrafts, DocumentTab } from '../../../modules/document/view';
-import { BrowserTabView, BrowserLabel, browserTitle } from '../../../modules/browser/view';
+import {
+  BrowserTabView,
+  BrowserLabel,
+  BrowserIcon,
+  browserTitle,
+} from '../../../modules/browser/view';
 import { TerminalTab } from '../../../modules/terminal/view';
 import { t } from '../../../core/protocol/i18n';
 
@@ -37,6 +42,7 @@ export interface TabDescriptor {
   title: (tabId: TabId, client: QueryClient) => string;
   file?: true;
   label?: ComponentType<TabLabelProps>;
+  tabIcon?: ComponentType<Pick<TabLabelProps, 'tabId' | 'className'>>;
   wide?: (tabId: TabId) => boolean;
 }
 
@@ -80,6 +86,7 @@ export const registry: Record<TabKind, TabDescriptor> = {
     component: BrowserTabView,
     icon: GlobeAltIcon,
     label: BrowserLabel,
+    tabIcon: BrowserIcon,
     title: browserTitle,
   },
   terminal: { component: TerminalTab, icon: SquareTerminal, title: () => 'Terminal' },

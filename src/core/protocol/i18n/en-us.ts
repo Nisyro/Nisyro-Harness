@@ -46,6 +46,8 @@ export const messages: Record<string, string> = {
   'browser.history_select': 'Select “{value0}”',
   'browser.history_selected': '{value0} selected',
   'browser.history_delete': 'Delete',
+  'browser.batch_open': 'Open selected',
+  'browser.batch_limit': 'Available tabs: {value0}. Select fewer pages or close other tabs.',
   'browser.history_open': 'Open',
   'browser.history_more': 'Load more',
   'browser.data': 'Clear browsing data',

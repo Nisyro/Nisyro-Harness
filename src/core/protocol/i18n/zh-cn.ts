@@ -44,6 +44,8 @@ export const messages: Record<string, string> = {
   'browser.history_select': '选择记录「{value0}」',
   'browser.history_selected': '已选择 {value0} 项',
   'browser.history_delete': '删除',
+  'browser.batch_open': '批量打开',
+  'browser.batch_limit': '还可打开 {value0} 个标签页，请减少选择或关闭其他标签页。',
   'browser.history_open': '打开',
   'browser.history_more': '加载更多',
   'browser.data': '清除浏览器数据',

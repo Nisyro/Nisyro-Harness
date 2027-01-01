@@ -9,6 +9,8 @@ export const visitQuery = z.strictObject({
   before: visitCursor.nullable(),
 });
 const visitItem = visitCursor.extend({ url: z.string().max(8192), title: z.string().max(512) });
+export type BrowserVisit = z.output<typeof visitItem>;
+export const browserTabLimit = 20;
 export const browserPreferences = z.object({
   internal: z.boolean().default(true),
   agent: z.boolean().default(true),
@@ -41,6 +43,7 @@ export interface BrowserTab extends Bookmark {
   id: string;
   local: boolean;
   loading: boolean;
+  favicon?: string;
   error: string | null;
   back: boolean;
   forward: boolean;
@@ -82,7 +85,7 @@ export interface BrowserState {
   active: string | null;
   paused: boolean;
   activity?: 'reading' | 'navigating' | 'acting';
-  recent: Bookmark[];
+  recent: BrowserVisit[];
   bookmarks: Bookmark[];
 }
 export const scopeSchema = z.string().min(1).max(256);
@@ -95,6 +98,7 @@ const preview = z.object({
 });
 export const browserAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('answerDialog'), id, dialogId: id, accept: z.boolean() }),
+  z.object({ type: z.literal('openRecent'), ids: z.array(visitId).min(1).max(60) }),
   z.object({ type: z.literal('open'), address: address.optional() }),
   z.object({ type: z.literal('preview'), source: preview }),
   z.object({ type: z.literal('navigate'), id, address }),
@@ -147,6 +151,7 @@ export const boundsSchema = z.object({
   y: coordinate,
   width: coordinate,
   height: coordinate,
+  radius: z.number().min(0).max(128).optional(),
 });
 export type Bounds = z.output<typeof boundsSchema>;
 export type PreviewSource = z.output<typeof preview>;

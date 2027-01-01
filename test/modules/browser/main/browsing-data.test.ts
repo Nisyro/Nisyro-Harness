@@ -107,7 +107,9 @@ it('keeps older visits and bookmarks, including when the profile is reopened', a
     expect(recentPages().map((item) => item.title)).toEqual(['older']);
     vi.resetModules();
     const reopened = await import('../../../../src/modules/browser/main/history');
-    expect(reopened.recentPages()).toEqual([{ title: 'older', url: 'https://a.example/' }]);
+    expect(reopened.recentPages()).toEqual([
+      { id: expect.any(Number), time: now - 1, title: 'older', url: 'https://a.example/' },
+    ]);
     reopened.forgetVisits(0);
     expect(reopened.recentPages()).toEqual([]);
     expect(bookmarks()).toEqual([{ title: 'saved', url: 'https://b.example/' }]);

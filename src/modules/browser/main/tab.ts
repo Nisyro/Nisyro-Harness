@@ -1,3 +1,4 @@
+import { TabFavicon } from './favicon';
 import { NetworkLog } from './network';
 import { randomUUID } from 'node:crypto';
 import { shell, type Session, type DownloadItem, type MenuItemConstructorOptions } from 'electron';
@@ -22,6 +23,7 @@ interface TabOptions {
 export class Tab extends Surface {
   readonly source?: PreviewSource;
   readonly dialogs?: PageDialogs;
+  private readonly icon = new TabFavicon();
   private requested = '';
   private error: string | null = null;
   private matches = '';
@@ -127,6 +129,7 @@ export class Tab extends Surface {
       update();
     });
     wc.on('did-navigate', (_event, url, status) => {
+      this.icon.reset();
       this.log('HTTP ' + status + ' ' + this.clean(url));
       wc.setZoomFactor(this.zoom);
       update();
@@ -137,10 +140,18 @@ export class Tab extends Surface {
         update();
       }
     });
+    if (!this.source) {
+      wc.on('page-favicon-updated', (_event, urls) => {
+        if (!this.error) this.icon.load(partition, wc.getURL(), urls, update);
+      });
+      wc.once('destroyed', () => this.icon.reset());
+    }
     wc.on('page-title-updated', update);
     wc.on('did-start-loading', update);
     wc.on('did-stop-loading', update);
     wc.on('did-finish-load', () => {
+      if (!this.source && !this.error && !this.icon.requested)
+        this.icon.load(partition, wc.getURL(), [], update);
       options.visit?.(this);
       update();
     });
@@ -227,6 +238,7 @@ export class Tab extends Surface {
       url,
       local: !!this.source,
       loading: wc.isLoadingMainFrame(),
+      favicon: this.error ? undefined : this.icon.value,
       error: this.error,
       back: wc.navigationHistory.canGoBack(),
       forward: wc.navigationHistory.canGoForward(),
