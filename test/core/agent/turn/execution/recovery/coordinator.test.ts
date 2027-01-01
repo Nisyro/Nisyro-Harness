@@ -111,3 +111,15 @@ it('retries a post-tool empty reply once even on counted APIs like anthropic-mes
     'The tools completed, but your response was empty',
   );
 });
+
+it('uses the compacted continuation prompt when compaction folded cut-off reasoning', async () => {
+  const f = fixture();
+  f.state.reply = reply('reasoning');
+  f.state.compacted = true;
+  f.state.hooks = false;
+  f.send.mockImplementationOnce(async () => {
+    f.state.reply = reply('answer');
+  });
+  expect(await f.coordinator.settle()).toBe('complete');
+  expect(f.send.mock.calls[0]?.[0].content).toContain('folded into the compaction summary above');
+});

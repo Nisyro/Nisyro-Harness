@@ -51,6 +51,13 @@ it('asks the model to continue when reasoning exhausts the output limit', () => 
   expect(isCompleteSystemReminderBlock(decision.prompt)).toBe(true);
   expect(isCompleteSystemReminderBlock(OUTPUT_LIMIT_COMPACTED_REMINDER)).toBe(true);
   expect(isCompleteSystemReminderBlock(POST_TOOL_EMPTY_REPLY_REMINDER)).toBe(true);
+  const compacted = decideOutputLimitRecovery(message, 0, OUTPUT_BUDGET_RETRIES, true);
+  expect(compacted).toEqual({
+    kind: 'retry',
+    attempts: 1,
+    mode: 'reasoning',
+    prompt: OUTPUT_LIMIT_COMPACTED_REMINDER,
+  });
 });
 
 it('distinguishes a tool call cut off by the output limit and uses its own prompt', () => {

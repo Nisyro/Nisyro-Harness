@@ -15,6 +15,8 @@ import { classifyLLMError } from '../../../../src/core/agent/turn/provider/llm-e
 import { decideResend } from '../../../../src/core/agent/turn/provider/resend';
 import { classifyTurnFailure } from '../../../../src/core/agent/turn/execution/recovery/failure-classification';
 import { RecoveryCoordinator } from '../../../../src/core/agent/turn/execution/recovery/coordinator';
+import { AuxiliaryDeadline } from '../../../../src/core/agent/turn/provider/auxiliary/deadline';
+import { settleResponse } from '../../../../src/core/agent/turn/execution/settlement';
 import { decideOutputLimitRecovery } from '../../../../src/core/agent/context/output-limit';
 
 const anthropicModel: Model<'anthropic-messages'> = {
@@ -230,5 +232,56 @@ describe('core loop resilience benchmarks', () => {
         edits: JSON.stringify([{ old_string: 'before', new_string: 'after' }]),
       }),
     ).toEqual({ ok: true, path: 'src/index.ts', oldText: 'before', newText: 'after' });
+  });
+
+  it('adjusts auxiliary retry deadlines for system sleep overruns and surfaces live failure classification in settleResponse', async () => {
+    const baseWall = Date.now();
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(baseWall);
+    const deadline = new AuxiliaryDeadline(undefined, 30_000, {
+      maxRetries: 2,
+      maxRetryElapsedMs: 10_000,
+    });
+    try {
+      const ok = await deadline.pause(500, async () => {
+        nowSpy.mockReturnValue(baseWall + 45_000);
+      });
+      expect(ok).toBe(true);
+      expect(deadline.snapshot().sleepAdjustedMs).toBeGreaterThanOrEqual(40_000);
+    } finally {
+      deadline.close();
+      nowSpy.mockRestore();
+    }
+
+    const overflowReply: AssistantMessage = {
+      ...basePartial,
+      stopReason: 'error',
+      errorMessage: 'prompt is too long: 250000 tokens',
+    };
+    const outcome = await settleResponse(
+      {
+        session: {
+          messages: [overflowReply],
+          sendCustomMessage: vi.fn(),
+        } as never,
+      },
+      {
+        id: 't-overflow',
+        streamedAt: 0,
+        scheduled: false,
+        readOnly: false,
+        cancelled: false,
+        steers: [],
+        notices: [],
+        done: Promise.resolve(),
+        lastAssistant: overflowReply,
+      },
+      false,
+    );
+    expect(outcome.status).toBe('failed');
+    expect(outcome.failureClassification).toMatchObject({
+      category: 'context_overflow',
+      level: 'standard',
+    });
   });
 });

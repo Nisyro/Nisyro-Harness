@@ -1090,6 +1090,8 @@ async function runTurn(
   let awaitingAnswer = false;
   let autoAnswer: string | undefined;
   let failure: string | undefined;
+  let failureCategory: string | undefined;
+  let recoveryLevel: string | undefined;
   let stopNotice: string | undefined;
   const startedAt = new Date().toISOString();
 
@@ -1138,11 +1140,17 @@ async function runTurn(
     if (entry.hooks?.halted) run.cancelled = true;
     if (run.cancelled) status = 'stopped';
     else await start();
-    ({ status, failure, stopNotice, awaitingAnswer, autoAnswer } = await settleResponse(
-      entry,
-      run,
-      child,
-    ));
+    let settled;
+    ({
+      status,
+      failure,
+      failureClassification: settled,
+      stopNotice,
+      awaitingAnswer,
+      autoAnswer,
+    } = await settleResponse(entry, run, child));
+    failureCategory = settled?.category;
+    recoveryLevel = settled?.level;
   } catch (error) {
     primaryFailure = true;
     status = run.cancelled ? 'stopped' : 'failed';
@@ -1170,6 +1178,8 @@ async function runTurn(
           runaway: run.runaway,
           hookHalted,
           failure,
+          ...(failureCategory && { failureCategory }),
+          ...(recoveryLevel && { recoveryLevel }),
           compaction: compaction.snapshot(),
         }),
     });

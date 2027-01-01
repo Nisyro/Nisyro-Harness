@@ -49,6 +49,7 @@ export function decideOutputLimitRecovery(
   message: AgentMessage | undefined,
   attempts: number,
   maxRetries = OUTPUT_BUDGET_RETRIES,
+  compacted = false,
 ): OutputLimitDecision {
   const mode = outputLimitMode(message);
   if (!mode) return { kind: 'none' };
@@ -60,9 +61,11 @@ export function decideOutputLimitRecovery(
   const prompt =
     mode === 'tool_call'
       ? TRUNCATED_TOOL_CALL_PROMPT
-      : hasKeptReasoning
-        ? OUTPUT_BUDGET_KEPT_REASONING_PROMPT
-        : OUTPUT_BUDGET_PROMPT;
+      : compacted
+        ? OUTPUT_LIMIT_COMPACTED_PROMPT
+        : hasKeptReasoning
+          ? OUTPUT_BUDGET_KEPT_REASONING_PROMPT
+          : OUTPUT_BUDGET_PROMPT;
   return {
     kind: 'retry',
     attempts: attempts + 1,

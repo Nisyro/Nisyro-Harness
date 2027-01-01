@@ -32,6 +32,7 @@ export interface RecoveryState {
   hooks: boolean;
   current: boolean;
   afterTools?: boolean;
+  compacted?: boolean;
 }
 export interface Retry {
   kind: 'retry';
@@ -102,6 +103,7 @@ export class RecoveryPolicy {
       reply,
       this.counts.truncated_call + this.counts.reasoning,
       this.budget.output,
+      state.compacted === true,
     );
     if (output.kind === 'exhausted') return { kind: 'stop', reason: 'budget' };
     if (output.kind === 'retry')
