@@ -7,7 +7,9 @@ import type { Tab } from './tab';
 import { webUrl } from './address';
 
 export function profile(local = false) {
-  const partition = session.fromPartition('browser-' + randomUUID(), { cache: false });
+  const partition = local
+    ? session.fromPartition('browser-' + randomUUID(), { cache: false })
+    : session.fromPartition('persist:nisyro-browser');
   partition.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
   partition.setPermissionCheckHandler(() => false);
   partition.setDevicePermissionHandler(() => false);
@@ -29,7 +31,16 @@ export function profile(local = false) {
   return partition;
 }
 
-export function webProfile(locate: (id: number) => Tab | undefined) {
+const webTabs = new Map<number, Tab>();
+let shared: Session | undefined;
+export function registerWebTab(tab: Tab) {
+  const id = tab.contents.id;
+  webTabs.set(id, tab);
+  tab.contents.once('destroyed', () => webTabs.delete(id));
+}
+export function webProfile() {
+  if (shared) return shared;
+  const locate = (id: number) => webTabs.get(id);
   const partition = profile();
   partition.webRequest.onCompleted((details) => {
     if (details.webContentsId)
@@ -54,6 +65,7 @@ export function webProfile(locate: (id: number) => Tab | undefined) {
     if (!tab?.attached || !preferences().downloads || !tab.downloadFile(item))
       event.preventDefault();
   });
+  shared = partition;
   return partition;
 }
 export const localPage = 'nisyro-resource://preview/index.html';
@@ -99,16 +111,4 @@ export function attachDocument(partition: Session, source: PreviewSource, script
     }
     return new Response(null, { status: 404 });
   });
-}
-
-export async function eraseProfile(partition: Session) {
-  partition.webRequest.onCompleted(null);
-  partition.webRequest.onErrorOccurred(null);
-  partition.removeAllListeners('will-download');
-  await Promise.all([
-    partition.clearStorageData(),
-    partition.clearCache(),
-    partition.clearAuthCache(),
-    partition.closeAllConnections(),
-  ]);
 }

@@ -1,7 +1,7 @@
 import { markHandoff } from './pending-write';
 import { recordOrigin, retainTab, type TabOrigin } from './tab-origin';
 import { exportPagePdf } from './pdf-export';
-import { ClipboardItem, clipboard, shell, type Session } from 'electron';
+import { ClipboardItem, clipboard, shell } from 'electron';
 import { emit } from '../../../core/ports';
 import { t } from '../../../core/protocol/i18n';
 import {
@@ -9,12 +9,20 @@ import {
   type BrowserState,
   type BrowserActivity,
   type BrowserAction,
-  type Bookmark,
+  type ClearSelection,
   type PreviewSource,
   type BrowserPreferences,
 } from '../contract';
 import { addressUrl, webUrl } from './address';
-import { eraseProfile, localPage, webProfile } from './profile';
+import { registerWebTab, localPage, webProfile } from './profile';
+import {
+  recentPages,
+  recordVisit,
+  forgetVisits,
+  deleteVisits,
+  pruneHistory,
+  historyCutoff,
+} from './history';
 import { bookmarks, preferences, savePreferences, toggleBookmark } from './preferences';
 import { ProgramLedger } from './programs';
 import { Tab } from './tab';
@@ -22,6 +30,7 @@ import { capture, page } from './automation';
 
 const sessions = new Map<string, Browser>();
 const documents = new Map<string, Tab>();
+let closedPages: { url: string; time: number }[] = [];
 
 export function openLink(url: string) {
   const target = webUrl(url);
@@ -39,7 +48,7 @@ export class Browser {
     (id) => this.tabs.get(id)?.revision,
   );
   readonly tabs = new Map<string, Tab>();
-  private partition?: Session;
+
   active: string | null = null;
   paused = false;
   private handoff?: BrowserState['handoff'];
@@ -112,8 +121,7 @@ export class Browser {
   interrupt() {
     this.operation?.controller.abort();
   }
-  recent: Bookmark[] = [];
-  private closed: string[] = [];
+
   constructor(readonly scope: string) {}
   state(): BrowserState {
     return {
@@ -125,7 +133,7 @@ export class Browser {
       activity: this.operation?.activity,
       program: this.programs.current,
       actions: this.history(undefined, 100),
-      recent: this.recent,
+      recent: recentPages(),
       bookmarks: bookmarks(),
     };
   }
@@ -135,7 +143,8 @@ export class Browser {
   private visit(tab: Tab) {
     const { url, title, error } = tab.state;
     if (!url || error || !preferences().history) return;
-    this.recent = [{ url, title }, ...this.recent.filter((item) => item.url !== url)].slice(0, 60);
+    recordVisit(url, title);
+    for (const owner of sessions.values()) if (owner !== this && owner.tabs.size) owner.publish();
   }
   get(id: string | null = this.active) {
     const tab = id && this.tabs.get(id);
@@ -187,11 +196,7 @@ export class Browser {
     if (this.tabs.size >= 20) throw new Error(t('browser.limit'));
     const tab = new Tab({
       source,
-      partition: source
-        ? undefined
-        : (this.partition ??= webProfile((id) =>
-            Array.from(this.tabs.values()).find((tab) => tab.contents.id === id),
-          )),
+      partition: source ? undefined : webProfile(),
       dialogOpened: () => {
         if (this.active === tab.id && !this.operation?.isolateDialogs)
           this.operation?.controller.abort('dialog');
@@ -224,6 +229,7 @@ export class Browser {
           retainTab(tab);
       });
     }
+    if (!source) registerWebTab(tab);
     this.tabs.set(tab.id, tab);
     if (background) {
       this.publish();
@@ -247,7 +253,8 @@ export class Browser {
     const tab = this.get(id);
     const index = [...this.tabs.keys()].indexOf(id);
     const { url } = tab.state;
-    if (url && preferences().history) this.closed = [url, ...this.closed].slice(0, 10);
+    if (url && preferences().history)
+      closedPages = [{ url, time: Date.now() }, ...closedPages].slice(0, 10);
     if (this.programs.current?.tabId === id) this.interrupt();
     this.programs.clear(id);
     this.activityLog = this.activityLog.filter((item) => item.tabId !== id);
@@ -263,14 +270,11 @@ export class Browser {
   forget() {
     this.programs.results.clear();
     this.activityLog.length = 0;
-    this.recent = [];
-    this.closed = [];
   }
   async dispose() {
     this.interrupt();
     this.programs.clear();
-    const partition = this.partition;
-    this.partition = undefined;
+
     this.active = null;
     const tabs = [...this.tabs.values()];
     this.tabs.clear();
@@ -278,7 +282,6 @@ export class Browser {
     for (const tab of tabs) tab.dispose();
     this.forget();
     this.publish();
-    if (partition) await eraseProfile(partition);
   }
   async act(action: BrowserAction, byAgent = false) {
     if (
@@ -312,10 +315,12 @@ export class Browser {
         await this.dispose();
         break;
       case 'restore': {
-        const url = this.closed[0];
+        const cutoff = historyCutoff(preferences());
+        closedPages = closedPages.filter((page) => page.time > cutoff);
+        const url = closedPages[0]?.url;
         if (!url || !preferences().history) break;
         const tab = this.create();
-        this.closed.shift();
+        closedPages.shift();
         void tab.load(url);
         break;
       }
@@ -429,13 +434,40 @@ export function browser(scope: string) {
 function publishAll() {
   sessions.forEach((session) => session.publish());
 }
+export function removeVisits(ids: number[]) {
+  const urls = deleteVisits(ids);
+  if (!urls.size) return;
+  closedPages = closedPages.filter((item) => !urls.has(item.url));
+  publishAll();
+}
+export function expireHistory(value = preferences()) {
+  const cutoff = historyCutoff(value);
+  closedPages = closedPages.filter((page) => page.time > cutoff);
+  if (pruneHistory(value)) publishAll();
+}
 export function updatePreferences(next: BrowserPreferences) {
   savePreferences(next);
   if (!next.agent) sessions.forEach((session) => session.interrupt());
-  if (!next.history) sessions.forEach((session) => session.forget());
+  expireHistory(next);
   publishAll();
   emit(browserContract, 'preferences', next);
   return next;
+}
+export async function clearBrowserData(selection: ClearSelection) {
+  const { history, cache, cookies } = selection;
+  if (history) {
+    const hours = { hour: 1, day: 24, week: 168, month: 720 };
+    const since = history === 'all' ? 0 : Date.now() - hours[history] * 3600000;
+    forgetVisits(since);
+    closedPages = closedPages.filter((page) => page.time < since);
+    publishAll();
+  }
+  if (cache || cookies) {
+    const dataTypes: ('cache' | 'cookies')[] = [];
+    if (cache) dataTypes.push('cache');
+    if (cookies) dataTypes.push('cookies');
+    await webProfile().clearData({ dataTypes });
+  }
 }
 export async function releaseBrowser(scope: string) {
   const session = sessions.get(scope);

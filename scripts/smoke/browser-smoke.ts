@@ -17,6 +17,12 @@ for (const key of ['userData', 'home', 'documents']) app.setPath(key, profile);
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 process.argv.push('--terminal-smoke-test');
 const server = createServer((request, response) => {
+  if (request.url === '/shared-check') {
+    const shared = request.headers.cookie?.split('; ').includes('theme=dark');
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end(shared ? '<title>Shared theme</title>' : '<title>Missing preference</title>');
+    return;
+  }
   if (request.url === '/file') {
     response.writeHead(200, { 'Content-Disposition': 'attachment; filename="fixture.txt"' });
     response.end('Browser file');
@@ -116,6 +122,7 @@ async function run(window: BrowserWindow) {
     'undefined:undefined',
   );
   assert.notEqual(wc.session, window.webContents.session);
+  const shared = wc.session;
   await wait(() => wc.executeJavaScript('document.readyState==="complete"'), 'page ready');
   await wait(async () => {
     const frame = await wc
@@ -346,10 +353,51 @@ async function run(window: BrowserWindow) {
     await view()!.webContents.executeJavaScript('document.querySelector("p").innerText'),
     'Local',
   );
+  assert.ok(shared.isPersistent());
+  assert.ok((await call('state', 'another-session')).recent.length);
+  await shared.cookies.set({ url, name: 'theme', value: 'dark', path: '/' });
+  await call('action', {
+    scope: 'another-session',
+    action: { type: 'open', address: new URL('/shared-check', url).href },
+  });
+  await wait(
+    async () =>
+      (await call('state', 'another-session')).tabs.some(
+        (item: { title: string; loading: boolean }) =>
+          item.title === 'Shared theme' && !item.loading,
+      ),
+    'second task page',
+  );
+  assert.equal((await call('state', 'another-session')).tabs.length, 1);
+  await call('action', { scope: 'another-session', action: { type: 'closeAll' } });
+  assert.ok((await state()).tabs.length > 0);
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
   await call('clear');
-  await wait(() => !view(), 'clear browser profiles');
+  await wait(() => !view(), 'close task tabs');
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
+  assert.ok((await state()).recent.length);
+  await call('clearData', { history: 'day', cache: false, cookies: false });
+  assert.equal((await state()).recent.length, 0);
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
+  await call('clearData', { history: null, cache: true, cookies: false });
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 1);
+  await call('clearData', { history: null, cache: false, cookies: true });
+  assert.equal((await shared.cookies.get({ url, name: 'theme' })).length, 0);
   assert.equal((await state()).tabs.length, 0);
   assert.equal((await state()).bookmarks.length, 1);
+  for (const suffix of [
+    '',
+    '/news',
+    '/read',
+    '/projects',
+    '/details',
+    '?query=' + 'long'.repeat(40),
+  ]) {
+    const address = url + suffix;
+    await action({ type: 'open', address });
+    await wait(async () => (await state()).recent[0]?.url === address, 'record history entry');
+  }
+  await action({ type: 'closeAll' });
   await js('document.querySelector("button[aria-label=设置]").click()');
   await wait(
     () => js('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="浏览器")'),
@@ -362,7 +410,125 @@ async function run(window: BrowserWindow) {
     () => js('!!document.querySelector("[data-setting-id=browser-links]")'),
     'browser preferences',
   );
+  assert.equal(
+    await js(`(() => {
+    const labels = [...document.querySelectorAll('button')].map(item => item.textContent.trim());
+    return labels[labels.indexOf('个性化') + 1] === '浏览器';
+  })()`),
+    true,
+  );
+  assert.equal((await call('preferences')).retentionDays, 90);
+  assert.equal(
+    await js(
+      'document.querySelector("[data-setting-id=browser-retention]").textContent.includes("90")',
+    ),
+    true,
+  );
+  await js('document.querySelector("[data-setting-id=browser-history] button").click()');
+  await wait(
+    () => js('!!document.querySelector("[data-browser-history] input")'),
+    'history search',
+  );
+  assert.equal(
+    await js(
+      'document.querySelector("[data-browser-history]").closest("[data-slot=dialog-content]").offsetWidth',
+    ),
+    480,
+  );
+  await wait(() => js('document.querySelectorAll("[data-visit]").length === 6'), 'grouped history');
+  assert.equal(await js('document.querySelectorAll("[data-browser-history] h3").length'), 1);
+  assert.match(
+    await js('document.querySelector("[data-browser-history] h3").textContent'),
+    /^今天 · \d{4}-\d{2}-\d{2}$/,
+  );
+  assert.equal(
+    await js(
+      'document.querySelector("[data-browser-history] li").scrollWidth <= document.querySelector("[data-browser-history] li").clientWidth',
+    ),
+    true,
+  );
+  await capture('browser-history');
+  const selectTwo = async () => {
+    await js('document.querySelectorAll("[data-browser-history] input[type=checkbox]")[0].click()');
+    await js('document.querySelectorAll("[data-browser-history] input[type=checkbox]")[1].click()');
+    await wait(
+      () =>
+        js(
+          'document.querySelector("[data-history-selection]")?.textContent.includes("已选择 2 项")',
+        ),
+      'select history',
+    );
+  };
+  await selectTwo();
+  const checkHistoryEdges = async (scrollable: boolean) => {
+    const edges = await js(`(() => {
+      const root = document.querySelector('[data-browser-history]');
+      const box = selector => root.querySelector(selector).getBoundingClientRect();
+      const list = root.querySelector('section').parentElement;
+      const search = box('input[type=search]');
+      const card = box('ul');
+      const remove = box('[data-history-selection] button:last-child');
+      const open = box('li button:last-child');
+      const result = [list.scrollHeight > list.clientHeight, card.left - search.left, card.right - search.right, remove.right - open.right, box('h3').left - box('li input').left];
+      return result;
+    })()`);
+    console.log('History edges', edges);
+    assert.deepEqual(edges, [scrollable, 0, 0, 0, 0]);
+  };
+  await checkHistoryEdges(true);
+  await capture('browser-history-selected');
+  await js('document.querySelector("[data-history-selection] button").click()');
+  await wait(
+    () =>
+      js(
+        '!document.querySelector("[data-browser-history] input:checked, [data-history-selection]")',
+      ),
+    'cancel selection',
+  );
+  await selectTwo();
+  for (const index of [2, 3, 4]) {
+    await js(
+      'document.querySelectorAll("[data-browser-history] input[type=checkbox]")[' +
+        index +
+        '].click()',
+    );
+  }
+  await js('document.querySelector("[data-history-selection] button:last-child").click()');
+  await wait(
+    () => js('document.querySelectorAll("[data-visit]").length === 1'),
+    'delete selected visits',
+  );
+  assert.equal((await state()).recent[0].url, url);
+  await wait(
+    () => js('!!document.querySelector("[data-browser-history] li input:enabled")'),
+    'finish deletion',
+  );
+  await js('document.querySelector("[data-browser-history] li input").click()');
+  await wait(() => js('!!document.querySelector("[data-history-selection]")'), 'select last visit');
+  await checkHistoryEdges(false);
+  await capture('browser-history-single');
+  await js('document.querySelector("[data-browser-history] li [data-slot=icon-button]").click()');
+  await wait(() => js('!document.querySelector("[data-visit]")'), 'delete one visit');
+  assert.equal((await state()).recent.length, 0);
+  await js('document.querySelector("[data-slot=dialog-close]").click()');
+  await wait(() => js('!document.querySelector("[data-browser-history]")'), 'close history');
   await capture('browser-preferences');
+  await js(
+    'document.querySelector("[data-setting-id=browser-clear]").scrollIntoView({block:"center"})',
+  );
+  await capture('browser-preferences-data');
+  await js('document.querySelector("[data-setting-id=browser-clear] button").click()');
+  await wait(() => js('!!document.getElementById("delete-history")'), 'clear browser data dialog');
+  assert.equal(await js('document.getElementById("delete-history").checked'), true);
+  assert.equal(await js('document.getElementById("delete-cookies").checked'), false);
+  await capture('browser-clear-dialog');
+  await js('document.getElementById("delete-history").click()');
+  assert.equal(
+    await js('document.querySelector("[data-slot=dialog-footer] button:last-child").disabled'),
+    true,
+  );
+  await js('document.querySelector("[data-slot=dialog-footer] button").click()');
+  await wait(() => js('!document.getElementById("delete-history")'), 'dismiss clear dialog');
   await js('document.querySelector("[data-setting-id=browser-links] button").click()');
   await wait(
     async () => (await call('preferences')).internal === false,

@@ -6,6 +6,9 @@ import {
   browser,
   listBrowsers,
   clearBrowsers,
+  clearBrowserData,
+  removeVisits,
+  expireHistory,
   closeDocuments,
   mountDocument,
   openLink,
@@ -13,6 +16,8 @@ import {
   updatePreferences,
 } from './main/browser';
 import { place, detachSurfaces } from './main/surfaces';
+import { browserSchema } from './data/schema';
+import { initializeHistory, visits } from './main/history';
 import { preferences } from './main/preferences';
 import { browserDomain } from './main/commands';
 
@@ -25,6 +30,7 @@ export function disconnectBrowser() {
 
 export const browserModule = defineModule({
   id: 'browser',
+  schema: browserSchema,
   ipc: implement(browserContract, {
     list: listBrowsers,
     state: (scope) => browser(scope).state(),
@@ -35,13 +41,20 @@ export const browserModule = defineModule({
     preferences,
     update: updatePreferences,
     clear: clearBrowsers,
+    clearData: clearBrowserData,
+    visits,
+    deleteVisits: removeVisits,
   }),
   register() {
     registerCommandDomain(browserDomain);
   },
   openLink,
   start() {
+    initializeHistory();
+    const timer = setInterval(() => expireHistory(), 60 * 60 * 1000);
+    timer.unref();
     return () => {
+      clearInterval(timer);
       disconnectBrowser();
       void clearBrowsers();
     };

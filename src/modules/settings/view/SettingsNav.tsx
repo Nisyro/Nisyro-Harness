@@ -36,10 +36,10 @@ export type { SettingsSectionId };
 const sections: Array<{ id: SettingsSectionId; group: string; icon: OutlineIcon }> = [
   { id: 'general', group: 'settings.preference', icon: ComputerDesktopIcon },
   { id: 'features', group: 'settings.preference', icon: BeakerIcon },
-  { id: 'browser', group: 'settings.preference', icon: WindowIcon },
   { id: 'appearance', group: 'settings.preference', icon: Palette },
   { id: 'shortcuts', group: 'settings.preference', icon: Keyboard },
   { id: 'commands', group: 'settings.preference', icon: BookOpenIcon },
+  { id: 'browser', group: 'settings.preference', icon: WindowIcon },
   { id: 'capabilities', group: 'settings.plug_in', icon: Blocks },
   { id: 'skills', group: 'settings.plug_in', icon: Puzzle },
   { id: 'mcp', group: 'settings.plug_in', icon: LinkIcon },

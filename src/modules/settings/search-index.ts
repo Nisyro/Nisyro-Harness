@@ -89,8 +89,16 @@ const settingsSearchItems: Partial<Record<SettingsSectionId, SearchItem[]>> = {
     ['browser-scripts', 'browser.scripts', 'HTML', 'JavaScript'],
     ['browser-agent', 'browser.agent', 'Agent'],
     ['browser-downloads', 'browser.downloads'],
-    ['browser-history', 'browser.history'],
-    ['browser-clear', 'browser.clear', 'Cookies'],
+    ['browser-history', 'browser.history', 'browser.history_group', 'browser.history_hint'],
+    ['browser-retention', 'browser.retention', 'browser.retention_hint'],
+    [
+      'browser-clear',
+      'browser.data',
+      'Cookie',
+      'Cookies',
+      'browser.cache',
+      'browser.history_group',
+    ],
   ],
   features: [
     ['execution', 'settings.agent_execution_settings'],

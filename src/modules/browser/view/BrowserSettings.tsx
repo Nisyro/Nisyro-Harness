@@ -1,10 +1,9 @@
-import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SettingsGroup } from '../../../ui/SettingsGroup';
 import { SettingRow } from '../../../ui/SettingRow';
 import { Switch } from '../../../ui/Switch';
-import { Button } from '../../../ui/Button';
-import { ConfirmDialog } from '../../../ui/Dialog';
+import { HistorySettings } from './HistorySettings';
+import { ClearBrowserData } from './ClearBrowserData';
 import { ErrorText } from '../../../ui/Alert';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../ui/Select';
 import { t } from '../../../core/protocol/i18n';
@@ -22,24 +21,19 @@ export function BrowserSettings() {
     enabled: Boolean(window.nisyro),
   });
   const value = query.data ?? browserPreferences.parse({});
-  const [confirm, setConfirm] = useState(false);
   const update = useMutation({
     mutationFn: (patch: Partial<BrowserPreferences>) => client.update({ ...value, ...patch }),
     onSuccess: (next) => cache.setQueryData(queryKey, next),
   });
-  const clear = useMutation({
-    mutationFn: () => client.clear(),
-    onSuccess: () => setConfirm(false),
-  });
-  const disabled = !query.data || update.isPending || clear.isPending;
+  const disabled = !query.data || update.isPending;
   const error = query.error ?? update.error;
-  function toggle(name: 'internal' | 'agent' | 'scripts' | 'history' | 'downloads', id: string) {
+  function toggle(name: 'internal' | 'agent' | 'scripts' | 'downloads', id: string) {
     const label = t('browser.' + id);
     return (
       <SettingRow
         settingId={'browser-' + id}
         title={label}
-        description={t('browser.' + id + '_hint')}
+        description={name === 'agent' ? undefined : t('browser.' + id + '_hint')}
       >
         <Switch
           checked={value[name]}
@@ -52,9 +46,18 @@ export function BrowserSettings() {
   }
   return (
     <div className="grid gap-10">
-      <SettingsGroup title={t('browser.title')}>
+      <SettingsGroup title={t('browser.privacy')}>
+        {toggle('agent', 'agent')}
+        {toggle('scripts', 'scripts')}
+        {toggle('downloads', 'downloads')}
+      </SettingsGroup>
+      <SettingsGroup title={t('browser.navigation')}>
         {toggle('internal', 'links')}
-        <SettingRow settingId="browser-engine" title={t('browser.engine')}>
+        <SettingRow
+          settingId="browser-engine"
+          title={t('browser.engine')}
+          description={t('browser.engine_hint')}
+        >
           <Select
             value={value.engine}
             disabled={disabled}
@@ -74,7 +77,11 @@ export function BrowserSettings() {
             </SelectContent>
           </Select>
         </SettingRow>
-        <SettingRow settingId="browser-zoom" title={t('browser.zoom')}>
+        <SettingRow
+          settingId="browser-zoom"
+          title={t('browser.zoom')}
+          description={t('browser.zoom_hint')}
+        >
           <Select
             value={String(value.zoom)}
             disabled={disabled}
@@ -93,43 +100,15 @@ export function BrowserSettings() {
           </Select>
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title={t('browser.privacy')}>
-        {toggle('agent', 'agent')}
-        {toggle('scripts', 'scripts')}
-        {toggle('downloads', 'downloads')}
-        {toggle('history', 'history')}
-        <SettingRow
-          settingId="browser-clear"
-          title={t('browser.data')}
-          description={t('browser.data_hint')}
-        >
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={disabled}
-            onClick={() => setConfirm(true)}
-          >
-            {t('browser.clear')}
-          </Button>
-        </SettingRow>
-        {error && <ErrorText>{errorMessage(error)}</ErrorText>}
-        {clear.isSuccess && (
-          <p role="status" className="text-ui-callout text-ink-2">
-            {t('browser.cleared')}
-          </p>
-        )}
+      <SettingsGroup title={t('browser.history_group')}>
+        <HistorySettings value={value} disabled={disabled} update={update.mutate} />
       </SettingsGroup>
-      <ConfirmDialog
-        open={confirm}
-        onOpenChange={setConfirm}
-        destructive
-        title={t('browser.confirm')}
-        description={t('browser.confirm_hint')}
-        confirmLabel={t('browser.clear')}
-        busy={clear.isPending}
-        error={clear.error ? errorMessage(clear.error) : null}
-        onConfirm={() => clear.mutate()}
-      />
+      <SettingsGroup title={t('browser.data_group')}>
+        <SettingRow settingId="browser-clear" title={t('browser.data')}>
+          <ClearBrowserData disabled={disabled} />
+        </SettingRow>
+      </SettingsGroup>
+      {error && <ErrorText>{errorMessage(error)}</ErrorText>}
     </div>
   );
 }

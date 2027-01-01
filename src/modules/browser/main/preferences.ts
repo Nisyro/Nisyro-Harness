@@ -44,3 +44,22 @@ export function toggleBookmark(url: string, title?: string) {
     next.unshift({ title: title.slice(0, 512), url });
   write('browser.bookmarks', next.slice(0, 200));
 }
+
+export function takeRecentPages() {
+  const pages = z
+    .array(
+      z.object({
+        url: z.string().refine((value) => !!webUrl(value)),
+        title: z.string().max(512),
+        time: z.number().int().nonnegative(),
+      }),
+    )
+    .max(60)
+    .catch([])
+    .parse(read('browser.recent'));
+  hostPorts()
+    .database()
+    .prepare('DELETE FROM workspace_settings WHERE key=?')
+    .run('browser.recent');
+  return pages;
+}

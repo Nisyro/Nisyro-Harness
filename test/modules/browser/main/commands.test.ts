@@ -16,6 +16,7 @@ import { assertSessionPathAccess } from '../../../../src/core/agent/sandbox/scop
 import { emit } from '../../../../src/core/ports';
 
 vi.mock('../../../../src/core/ports', () => ({ emit: vi.fn() }));
+vi.mock('../../../../src/modules/browser/main/history', () => ({ recentPages: () => [] }));
 vi.mock('../../../../src/modules/browser/main/preferences', () => ({
   preferences: vi.fn(() => ({ agent: true, internal: true })),
   bookmarks: () => [],
