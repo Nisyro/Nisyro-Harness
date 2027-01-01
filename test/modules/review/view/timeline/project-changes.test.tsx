@@ -836,6 +836,10 @@ it('变更页按需加载，切换布局和折叠不会打开标签，跳转保�
     path: 'new.py',
   });
   await act(async () => byLabel('切换为左右两栏差异').click());
+  expect(byLabel('展开文件')).toBeNull();
+  expect(byLabel('折叠文件').title).toBe('折叠文件');
+  await act(async () => byLabel('折叠文件').click());
+  expect(host.querySelector('[data-diff-layout]')).toBeNull();
   await act(async () => byLabel('展开文件').click());
   expect(host.querySelectorAll('[data-diff-layout="split"]')).toHaveLength(2);
   await act(async () => byLabel('折叠文件').click());
@@ -893,8 +897,9 @@ it('提交详情可折叠消息和展开文件，文件名直接跳到重命名�
     },
     files: [
       { path: 'after.ts', oldPath: 'before.ts', status: 'renamed', stat: { added: 5, deleted: 3 } },
+      { path: 'other.ts', status: 'modified', stat: { added: 1, deleted: 0 } },
     ],
-    stats: { files: 1, insertions: 5, deletions: 3 },
+    stats: { files: 2, insertions: 6, deletions: 3 },
   });
   api.readProjectCommitFile.mockResolvedValue({
     ...detailOf('after.ts'),
@@ -902,7 +907,7 @@ it('提交详情可折叠消息和展开文件，文件名直接跳到重命名�
     note: 'binary',
   });
   await showReview(hash);
-  expect(host.textContent).toContain('1 个文件');
+  expect(host.textContent).toContain('2 个文件');
   expect(host.querySelector('[title="选择变更来源"]')).toBeNull();
   expect(byLabel('提交')).toBeNull();
   expect(byLabel('刷新改动')).toBeNull();
@@ -915,6 +920,11 @@ it('提交详情可折叠消息和展开文件，文件名直接跳到重命名�
   await act(async () => byLabel('展开提交消息').click());
   expect(host.textContent).toContain('Long body');
   expect(host.textContent).toContain('binary');
+  expect(byLabel('展开文件')).toBeNull();
+  expect(byLabel('折叠文件').title).toBe('折叠文件');
+  await act(async () => byLabel('折叠文件').click());
+  expect(host.querySelector('[data-diff-layout]')).toBeNull();
+  expect(byLabel('展开文件').title).toBe('展开文件');
   expect(onOpen).not.toHaveBeenCalled();
   await act(async () =>
     host.querySelector<HTMLButtonElement>('button[title="before.ts → after.ts"]')!.click(),

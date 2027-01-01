@@ -125,9 +125,9 @@ export function ChangeList({
   const { open } = useReviewHost();
   const [expanded, setExpanded] = useState(new Set<string>());
   const [split, setSplit] = useState(false);
-  const all = files.length > 0 && files.every((f) => expanded.has(f.path));
+  const hasExpanded = files.some((file) => expanded.has(file.path));
   const total = changeStats(files);
-  const toggleLabel = t(all ? 'review.collapse_files' : 'review.expand_files');
+  const toggleLabel = t(hasExpanded ? 'review.collapse_files' : 'review.expand_files');
   const layoutLabel = t(split ? 'review.layout_inline' : 'review.layout_split');
 
   return (
@@ -156,9 +156,9 @@ export function ChangeList({
             aria-label={toggleLabel}
             title={toggleLabel}
             disabled={!files.length}
-            onClick={() => setExpanded(new Set(all ? [] : files.map((f) => f.path)))}
+            onClick={() => setExpanded(new Set(hasExpanded ? [] : files.map((f) => f.path)))}
           >
-            {all ? <ArrowsPointingInIcon /> : <ArrowsPointingOutIcon />}
+            {hasExpanded ? <ArrowsPointingInIcon /> : <ArrowsPointingOutIcon />}
           </IconButton>
           <IconButton aria-label={layoutLabel} title={layoutLabel} onClick={() => setSplit(!split)}>
             {split ? <Bars3Icon /> : <ViewColumnsIcon />}
