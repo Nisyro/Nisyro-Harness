@@ -180,7 +180,7 @@ export function createProgramOutput(
           kind: child ? 'display' : 'return',
           ...(child && { tool: child, callId }),
         });
-        note = `[Preview only. Use read or grep with full_output_path: ${path}]`;
+        note = `[Search first with grep, then read targeted ranges with read(path, offset, limit); do not read the entire artifact in one call.]\n[Preview only. Use read or grep with full_output_path: ${path}]`;
       } catch {
         signal.throwIfAborted();
         note = '[Preview only. Could not save the full output.]';
@@ -351,7 +351,9 @@ export async function deliverProgramResult(
     (call.isError ? 'failed' : 'completed') +
     '. The result exceeds 2 MiB. Check completed effects before retrying.';
   const note = path
-    ? '[Use read or grep with full_output_path: ' + path + ']'
+    ? '[Search first with grep, then read targeted ranges with read(path, offset, limit); do not read the entire artifact in one call.]\n[Use read or grep with full_output_path: ' +
+      path +
+      ']'
     : '[Could not save the full result.]';
   const preview = returnPreview(text, displayBytes - Buffer.byteLength(note) - 2) + '\n\n' + note;
   return {

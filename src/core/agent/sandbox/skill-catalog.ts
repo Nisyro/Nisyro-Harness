@@ -1,6 +1,7 @@
 import { projectionCost } from '../context/text-cost';
 import { branchOperations } from '../context/journal/operations';
 import { shortLabel, encodedSize } from '../context/text-navigation';
+import { quotePromptData, skillCatalogDescription } from '../turn/assembly/skills/catalog-window';
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 import type { Skill, formatSkillsForPrompt } from '@earendil-works/pi-coding-agent';
 
@@ -74,7 +75,13 @@ export function listSkillCatalog(
 
 const skillUsageHalfLifeMs = 30 * 24 * 60 * 60 * 1000;
 
-function skillUsageRanking(branch: readonly SessionEntry[]) {
+export function skillCatalogBudget(window = Infinity): number {
+  return Number.isFinite(window) && window > 0
+    ? Math.min(5000, Math.max(128, Math.floor(window * 0.02)))
+    : 5000;
+}
+
+function skillUsageRanking(branch: readonly SessionEntry[], nowMs?: number) {
   const start = branch.findLastIndex(
     (entry) => entry.type === 'context_edit' || entry.type === 'branch_summary',
   );
@@ -87,7 +94,10 @@ function skillUsageRanking(branch: readonly SessionEntry[]) {
     if (typeof name !== 'string') continue;
     uses.push({ name, timestamp: item.timestamp, order });
   }
-  const latest = uses.reduce((max, use) => Math.max(max, use.timestamp), 0);
+  const latest =
+    nowMs !== undefined && Number.isFinite(nowMs)
+      ? nowMs
+      : uses.reduce((max, use) => Math.max(max, use.timestamp), 0);
   const ranking = new Map<string, { score: number; order: number }>();
   for (const use of uses) {
     const previous = ranking.get(use.name);
@@ -100,27 +110,41 @@ function skillUsageRanking(branch: readonly SessionEntry[]) {
   return ranking;
 }
 
+export interface SkillCatalogOptions {
+  readonly nowMs?: number;
+  readonly builtinNames?: ReadonlySet<string>;
+}
+
 export function skillCatalogPrompt(
   skills: Skill[],
   format: typeof formatSkillsForPrompt,
   window = Infinity,
   branch: readonly SessionEntry[] = [],
   modelId?: string,
+  options?: SkillCatalogOptions,
 ) {
-  const visible = skills.filter((skill) => !skill.disableModelInvocation);
+  const visible = skills
+    .filter((skill) => !skill.disableModelInvocation)
+    .map((skill) => ({ ...skill, description: skillCatalogDescription(skill.description) }));
   if (!visible.length) return '';
-  const budget = Math.min(4096, Math.max(128, Math.floor(window * 0.02)));
+  const budget = Math.min(4096, skillCatalogBudget(window));
   const cost = (value: string) => projectionCost(value, modelId);
   if (visible.length <= 128) {
     const complete = format(visible, 'indirect').trim();
     if (cost(complete) <= budget) return complete;
   }
-  const ranking = skillUsageRanking(branch);
-  if (ranking.size)
+  const ranking = skillUsageRanking(branch, options?.nowMs);
+  const builtin = options?.builtinNames;
+  if (ranking.size || builtin?.size)
     visible.sort((left, right) => {
       const a = ranking.get(left.name);
       const b = ranking.get(right.name);
-      return (b?.score ?? 0) - (a?.score ?? 0) || (b?.order ?? 0) - (a?.order ?? 0);
+      return (
+        (b?.score ?? 0) - (a?.score ?? 0) ||
+        (b?.order ?? 0) - (a?.order ?? 0) ||
+        Number(Boolean(builtin?.has(right.name))) - Number(Boolean(builtin?.has(left.name))) ||
+        left.name.localeCompare(right.name)
+      );
     });
   const heading =
     'Enabled skill names. Search descriptions with read_skill query. Read by exact name.';
@@ -132,7 +156,7 @@ export function skillCatalogPrompt(
   const included: Skill[] = [];
   let remaining = budget - cost(heading) - Math.max(cost(undescribed), cost(unlisted)) - 2;
   for (const skill of visible) {
-    const name = JSON.stringify(skill.name);
+    const name = quotePromptData(skill.name);
     const size = cost(name) + 1;
     if (size > remaining) continue;
     rows.push(name);
@@ -145,7 +169,7 @@ export function skillCatalogPrompt(
     const slots = included.length - index;
     const allowance = Math.min(remaining - 2, Math.max(16, Math.floor(remaining / slots) - 2));
     if (allowance < 6) break;
-    const description = JSON.stringify(shortLabel(skill.description, allowance * 4));
+    const description = quotePromptData(shortLabel(skill.description, allowance * 4));
     const size = cost(': ' + description);
     if (size > remaining) continue;
     rows[index] += ': ' + description;

@@ -101,3 +101,15 @@ it('requires actual progress and ignores invalid measurements', async () => {
   expect(f.run).not.toHaveBeenCalled();
   expect(f.progress).toHaveBeenCalledOnce();
 });
+
+it('starts soft-line background precomputation at 65% on large context windows', async () => {
+  const f = fixture();
+  f.pressure.contextWindow = 256_000;
+  f.life.threshold = 200_000;
+  f.pressure.tokens = 129_000;
+  await f.scheduler.evaluate('settlement');
+  expect(f.warm).not.toHaveBeenCalled();
+  f.pressure.tokens = 130_000;
+  await f.scheduler.evaluate('settlement');
+  expect(f.warm).toHaveBeenCalledOnce();
+});

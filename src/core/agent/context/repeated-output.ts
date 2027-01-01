@@ -84,7 +84,7 @@ function changedPassage(previous: Sample, current: Sample) {
   if (Buffer.byteLength(delta) < Buffer.byteLength(after) * 0.7) return delta;
 }
 
-export function reduceRepeatedOutput(messages: AgentMessage[]) {
+export function reduceRepeatedOutput(messages: AgentMessage[], readonlyPrefixEnd = 0) {
   const reads = new ReadWindow();
   const seen = new Map<string, Sample>();
   const sources = new Map<string, Sample>();
@@ -116,7 +116,7 @@ export function reduceRepeatedOutput(messages: AgentMessage[]) {
       const page = readPage(message, call.arguments);
       if (page) {
         const text = reads.project(page);
-        if (text) {
+        if (text && index >= readonlyPrefixEnd) {
           result ??= messages.slice();
           result[index] = { ...message, content: [{ type: 'text', text }] };
         }
@@ -128,32 +128,34 @@ export function reduceRepeatedOutput(messages: AgentMessage[]) {
     const earlier = seen.get(key);
     const previous = sources.get(source);
     let content: string | undefined;
-    if (earlier && earlier.text === current.text && earlier.ref !== current.ref) {
-      content =
-        '[Returned text identical to recall_output ref=' +
-        earlier.ref +
-        '. This result: recall_output ref=' +
-        current.ref +
-        '.]';
-    } else if (
-      previous &&
-      previous.text !== current.text &&
-      previous.ref !== current.ref &&
-      (message.toolName === 'command' || message.toolName === 'task_output')
-    ) {
-      content = changedPassage(previous, current);
-      if (!content) {
-        const label =
-          '[Changed line ranges only. UTF-16 offsets exclude the end. For details use recall_output ref=' +
+    if (index >= readonlyPrefixEnd) {
+      if (earlier && earlier.text === current.text && earlier.ref !== current.ref) {
+        content =
+          '[Returned text identical to recall_output ref=' +
+          earlier.ref +
+          '. This result: recall_output ref=' +
           current.ref +
-          ' compareTo=' +
-          previous.ref +
-          '.]\n';
-        const limit =
-          Math.min(8192, Math.floor(Buffer.byteLength(current.text) / 2)) -
-          Buffer.byteLength(label);
-        const changes = sparsePreview(previous.text, current.text, limit);
-        if (changes) content = label + changes;
+          '.]';
+      } else if (
+        previous &&
+        previous.text !== current.text &&
+        previous.ref !== current.ref &&
+        (message.toolName === 'command' || message.toolName === 'task_output')
+      ) {
+        content = changedPassage(previous, current);
+        if (!content) {
+          const label =
+            '[Changed line ranges only. UTF-16 offsets exclude the end. For details use recall_output ref=' +
+            current.ref +
+            ' compareTo=' +
+            previous.ref +
+            '.]\n';
+          const limit =
+            Math.min(8192, Math.floor(Buffer.byteLength(current.text) / 2)) -
+            Buffer.byteLength(label);
+          const changes = sparsePreview(previous.text, current.text, limit);
+          if (changes) content = label + changes;
+        }
       }
     }
     if (!content) {

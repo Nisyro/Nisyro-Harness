@@ -8,6 +8,9 @@ const fallback: Partial<Record<LLMErrorReason, Failure>> = {
   credits_exhausted: 'quota',
   bad_request: 'rejected',
   content_filter: 'rejected',
+  refusal: 'rejected',
+  context_overflow: 'context_limit',
+  incomplete_stream: 'network',
   server_error: 'provider_unavailable',
   overloaded: 'provider_unavailable',
   network: 'network',
@@ -37,6 +40,10 @@ export type Failure =
   | 'unknown';
 
 function failureKind(message: string, status?: number): Failure {
+  const classified = classifyLLMError(message);
+  if (classified === 'incomplete_stream') return 'network';
+  if (classified === 'refusal') return 'rejected';
+  if (classified === 'reply_loop') return 'reply_loop';
   if (status === 401) return 'authentication';
   if (status === 403) return 'permission';
   if (/\b401\b|invalid (?:api[ _-]?key|token)|authentication failed|unauthorized/i.test(message))
@@ -118,12 +125,17 @@ export function streamFailure(
       reason = 'Please retry your request';
   }
   const delay = reason ? messageRetryDelayMs(raw, Infinity) : undefined;
+  const rawError = raw.trim() ? raw.slice(0, 1024) : undefined;
+  const details = {
+    ...(delay !== undefined && { retryAfterMs: delay }),
+    ...(rawError !== undefined && { rawError }),
+  };
   const status = response && response.status >= 400 ? ' (HTTP ' + response.status + ')' : '';
   const diagnostic = {
     type: 'nisyro.model.failure',
     timestamp: Date.now(),
     error: { code: failure, message: i18nT(advice[failure]) + status },
-    ...(delay !== undefined && { details: { retryAfterMs: delay } }),
+    ...(Object.keys(details).length > 0 && { details }),
   };
   const errorMessage =
     overflow || failure === 'reply_loop' ? raw : (reason ?? i18nT(advice[failure]));

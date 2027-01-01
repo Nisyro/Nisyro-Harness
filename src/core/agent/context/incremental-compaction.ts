@@ -22,6 +22,11 @@ import { userTurn } from './journal/operations';
 
 type Plan = Extract<Awaited<ReturnType<typeof planCompaction>>, { kind: 'summary' }>;
 
+export function compactionThinkingLevel<T extends string | undefined>(level: T): T | 'low' {
+  if (level === 'medium' || level === 'high' || level === 'xhigh') return 'low';
+  return level;
+}
+
 export function incrementalCompaction(
   session: AgentSession,
   stream: AgentSession['agent']['streamFunction'],
@@ -36,7 +41,7 @@ export function incrementalCompaction(
   function writer(target: Plan['target'], focus?: string) {
     const source = session.model!;
     const model = target?.model ?? source;
-    const thinking = target?.thinking ?? session.thinkingLevel;
+    const thinking = target?.thinking ?? compactionThinkingLevel(session.thinkingLevel);
     const window = compactionWindow(model);
     const route = JSON.stringify([
       modelStamp(source),

@@ -41,6 +41,11 @@ function unsupportedImage(width: number, height: number): TextContent {
   };
 }
 
+function isDocumentMediaMime(mimeType: string): boolean {
+  const lower = mimeType.toLowerCase();
+  return lower === 'application/pdf' || lower.startsWith('audio/');
+}
+
 export function planRequestMedia(
   messages: Message[],
   model: Model<Api>,
@@ -67,6 +72,23 @@ export function planRequestMedia(
       const image = content[blockIndex]!;
       if (image.type !== 'image') continue;
       total++;
+      if (model.api === 'anthropic-messages' && message.role === 'toolResult' && message.isError) {
+        content[blockIndex] = {
+          type: 'text',
+          text: '[Image omitted: the model provider accepts only text in a failed tool result]',
+        };
+        invalid++;
+        continue;
+      }
+      if (model.api !== 'google-generative-ai' && isDocumentMediaMime(image.mimeType)) {
+        const kind = image.mimeType.toLowerCase() === 'application/pdf' ? 'PDF' : 'audio';
+        content[blockIndex] = {
+          type: 'text',
+          text: `[${kind} omitted: the current model cannot read ${image.mimeType} inline]`,
+        };
+        invalid++;
+        continue;
+      }
       const dimensions = imageDimensions(image.data);
       if (dimensions) {
         const short = Math.min(dimensions.width, dimensions.height);

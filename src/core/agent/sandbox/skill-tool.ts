@@ -1,5 +1,9 @@
 import { readManagedSkill } from '../turn/assembly/skills/reader';
 import { validateSkillRequest } from '../turn/assembly/skills/authority';
+import {
+  renderSkillUnavailableMessage,
+  type SkillCatalogWindow,
+} from '../turn/assembly/skills/catalog-window';
 import { ManagedSkills } from '../turn/assembly/managed-skills';
 import { readSkillFile, skillSizeLimit as maxSkillBytes } from '../turn/assembly/skill-read';
 import { skillPage, type SkillRequest } from './skill-pages';
@@ -8,6 +12,8 @@ import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, posix, relative, resolve, sep } from 'node:path';
 import type { Skill, SkillFrontmatter, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { discoverProjectSkills } from '../../capabilities/discovery';
+import { type Command } from '../../capabilities/commands';
+import { unlockedSkillCommands } from '../../capabilities/catalog/skill-commands';
 import { listGlobalSkills, readDisabledSkillPaths } from '../../capabilities/skills';
 import type { SkillOrigin } from '../../protocol/capabilities';
 import { loadPi } from '../pi';
@@ -111,6 +117,8 @@ export function scopedSkillTool(
   projectSkills?: Awaited<ReturnType<typeof scopedProjectSkills>>,
   mirroredSkills: ReadonlyMap<string, Skill> = new Map(),
   selectedSkills: ReadonlyMap<string, SkillOrigin> = new Map(),
+  skillWindow?: Pick<SkillCatalogWindow, 'isUnavailableInWindow'>,
+  domainAllowed?: (command: Command) => boolean,
 ): ToolDefinition {
   return {
     name: 'read_skill',
@@ -139,13 +147,37 @@ export function scopedSkillTool(
       const { name, query = '', offset = 0, limit = 50 } = request;
       const instructions = (body: string, authority: string) => {
         try {
-          const { text, details } = skillPage(
+          const { text: pageText, details } = skillPage(
             body,
             request,
             context.model?.contextWindow ?? 65536,
             authority,
           );
-          return { content: [{ type: 'text' as const, text }], details };
+          const plainFullRead =
+            !request.view &&
+            !request.outline &&
+            request.section === undefined &&
+            !request.query &&
+            !request.offset &&
+            !request.revision &&
+            !details?.truncated &&
+            Boolean(name);
+          const unlocked = plainFullRead
+            ? unlockedSkillCommands(
+                name!,
+                domainAllowed,
+                Math.max(
+                  512,
+                  Math.min(3072, Math.floor((context.model?.contextWindow ?? 65536) / 16)),
+                ),
+              )
+            : undefined;
+          return {
+            content: [
+              { type: 'text' as const, text: unlocked ? `${pageText}\n\n${unlocked}` : pageText },
+            ],
+            details,
+          };
         } catch (error) {
           return text(error instanceof Error ? error.message : 'Invalid skill page.', true);
         }
@@ -207,7 +239,14 @@ export function scopedSkillTool(
               return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
           },
         });
-        if ('error' in result) return text(result.error, true);
+        if ('error' in result) {
+          if (
+            result.error === 'The skill does not exist or is disabled.' &&
+            skillWindow?.isUnavailableInWindow(name)
+          )
+            return text(renderSkillUnavailableMessage(name), true);
+          return text(result.error, true);
+        }
         return instructions(result.body, result.revision);
       } catch {
         signal?.throwIfAborted();

@@ -19,7 +19,7 @@ export class CatalogPrefix {
   private snapshot?: Snapshot;
   constructor(
     private now: () => number = Date.now,
-    private lifetime = 300000,
+    private lifetime = Number.POSITIVE_INFINITY,
   ) {}
   clear() {
     this.snapshot = undefined;

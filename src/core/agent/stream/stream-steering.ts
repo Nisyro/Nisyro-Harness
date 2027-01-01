@@ -19,11 +19,18 @@ export function interruptedDraft(partial: AssistantMessage | undefined) {
     let body: string;
     if (block.type === 'toolCall') {
       label = '[tool call, did not run] ' + block.name + ' ';
-      body = JSON.stringify(block.arguments, (key, value: unknown) =>
-        /^(?:password|secret|token|api[_-]?key|authorization|access[_-]?token)$/i.test(key)
-          ? '[redacted]'
-          : value,
-      );
+      try {
+        body =
+          JSON.stringify(block.arguments ?? {}, (key, value: unknown) =>
+            /^(?:password|secret|token|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|cookie|bearer)$/i.test(
+              key,
+            )
+              ? '[redacted]'
+              : value,
+          ) ?? '{}';
+      } catch {
+        body = '{}';
+      }
     } else {
       if (block.type === 'thinking' && block.redacted) continue;
       label = block.type === 'text' ? '[text] ' : '[thinking] ';
@@ -42,7 +49,7 @@ export function interruptedDraft(partial: AssistantMessage | undefined) {
     remaining -= label.length + excerpt.length + 1;
     if (remaining <= 0) break;
   }
-  return lines.reverse().join('\n');
+  return lines.reverse().join('\n').replaceAll('</discarded_response>', '<\\/discarded_response>');
 }
 
 export function isSteeringBoundary(message: AgentMessage) {
@@ -82,7 +89,10 @@ export function interruptibleTool(
   tool: ToolDefinition,
   getSession: () => AgentSession,
 ): ToolDefinition {
-  if (!['command', 'run_code', 'task_output', 'task'].includes(tool.name)) return tool;
+  if (
+    !['command', 'run_code', 'task_output', 'task', 'web_search', 'web_fetch'].includes(tool.name)
+  )
+    return tool;
   return {
     ...tool,
     async execute(id, args, signal, onUpdate, context) {
