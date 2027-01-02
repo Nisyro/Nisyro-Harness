@@ -67,10 +67,10 @@
     "prepare:runtime": "node scripts/build/prepare-runtime.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.11.0",
-    "@earendil-works/pi-ai": "1.11.0",
-    "@earendil-works/pi-coding-agent": "1.11.0",
-    "@earendil-works/pi-mcp": "1.11.0",
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@earendil-works/pi-mcp": "1.12.0",
     "@p10node/office-engine": "0.24.0",
     "@replit/codemirror-indentation-markers": "6.5.3",
     "better-sqlite3": "13.2.0",
