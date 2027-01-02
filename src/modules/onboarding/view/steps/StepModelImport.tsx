@@ -23,7 +23,7 @@ export function StepModelImportDialog({
 }) {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent compact>
+      <DialogContent width="compact">
         <DialogTitle>{i18nT('onboarding.import_model')}</DialogTitle>
         <DialogDescription>
           {i18nT('onboarding.check_the_model_to')} {LLM_MODEL_LIMIT} {i18nT('onboarding.text')}

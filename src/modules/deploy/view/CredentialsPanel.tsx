@@ -279,7 +279,7 @@ function CredentialDialog({ provider, onClose }: { provider: SiteProvider; onClo
   const reset = () => (save.isError || save.isSuccess) && save.reset();
   return (
     <Dialog onOpenChange={(open) => !open && !save.isPending && onClose()} open>
-      <DialogContent compact className="flex flex-col overflow-hidden">
+      <DialogContent width="compact" className="flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{i18nT('deploy.configure_publishing_credentials')}</DialogTitle>
           <DialogClose
@@ -559,7 +559,7 @@ function CertificateKeyDialog({
   return (
     <Dialog onOpenChange={(next) => !next && !busy && onClose()} open>
       <DialogContent
-        compact
+        width="compact"
         className="flex flex-col overflow-hidden"
         onEscapeKeyDown={keepOpen}
         onInteractOutside={keepOpen}

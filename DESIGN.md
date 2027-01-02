@@ -319,6 +319,8 @@ Import everything from `@/components/lg`. Exact sizes and behavior: `docs/COMPON
 
 **Controls and overlays:** `Button` (variants primary, accent, secondary, ghost, glass, destructive, link; sizes sm, md, lg, icon for marketing; xs, ui, icon-ui for product), `SegmentedControl` / `Tabs`, `Switch`, `Checkbox` (box or radio), `UIInput`, `SearchField`, `Select`, `Menu`, `Tooltip`, `Dialog`, `Sheet`, `ToastProvider` + `useToast`, `Glass`.
 
+**Dialog widths:** `DialogContent` requires an explicit `width`: `narrow` (360 px) for confirmations and single-field prompts, `compact` (480 px) for short forms and lists, `wide` (600 px) for complex settings and pickers. `ConfirmDialog` is always `narrow`.
+
 **Scroll showpieces:** `ScrollStory`, `ScrollScale`, `MediaExpand`, `ZoomThrough`, `StackCards`, `PinnedGallery`, `TextReveal`, `ParallaxColumns`, `ScrollProgress`, `Reveal`, `RevealText`.
 
 **Button rules:** one prominent button (`primary` on marketing, `accent` in products) per view, two at most. Style, not size, marks the preferred option; buttons in one row share a size. The prominent action sits on the trailing side. Destructive actions never get the prominent or default role. Labels start with a verb.

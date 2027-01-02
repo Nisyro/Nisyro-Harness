@@ -132,6 +132,7 @@ export function FileTimelineRestorePicker({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        width="wide"
         aria-describedby={undefined}
         className="flex flex-col gap-4 overflow-hidden"
         onOpenAutoFocus={(event) => {

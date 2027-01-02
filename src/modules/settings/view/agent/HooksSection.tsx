@@ -210,7 +210,7 @@ function HookEditor({
       }}
     >
       <DialogContent
-        compact
+        width="compact"
         ref={setDialogBoundary}
         aria-describedby={undefined}
         className="flex min-h-0 flex-col"
@@ -976,7 +976,7 @@ export function HooksSection() {
             if (!open && !busy) setRemoving(null);
           }}
         >
-          <DialogContent narrow>
+          <DialogContent width="narrow">
             <DialogHeader>
               <DialogTitle>
                 {removing === 'history'

@@ -90,7 +90,10 @@ export function GlobalSearchDialog({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="flex aspect-4/3 max-h-global-search-dialog flex-col overflow-hidden">
+      <DialogContent
+        width="wide"
+        className="flex aspect-4/3 max-h-global-search-dialog flex-col overflow-hidden"
+      >
         <div className="flex shrink-0 items-center gap-2.5 border-b pb-3">
           <Search aria-hidden="true" className="size-4 shrink-0 text-ink-2" />
           <DialogTitle className="sr-only">{i18nT('search.global_search')}</DialogTitle>

@@ -49,7 +49,7 @@ export function ClearBrowserData({ disabled }: { disabled: boolean }) {
           if (!clear.isPending) setOpen(value);
         }}
       >
-        <DialogContent compact>
+        <DialogContent width="compact">
           <DialogHeader>
             <DialogTitle>{t('browser.data')}</DialogTitle>
             <DialogClose disabled={clear.isPending} />

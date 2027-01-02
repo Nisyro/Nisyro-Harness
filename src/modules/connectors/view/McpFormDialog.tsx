@@ -123,7 +123,7 @@ export function McpFormDialog({
   return (
     <Dialog onOpenChange={(open) => !open && !busy && onClose()} open>
       <DialogContent
-        compact
+        width="compact"
         className="flex flex-col overflow-hidden"
         onOpenAutoFocus={(event) => {
           event.preventDefault();

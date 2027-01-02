@@ -64,7 +64,7 @@ export function ImportChromeCookies({ disabled }: { disabled: boolean }) {
           if (!importer.isPending) setOpen(value);
         }}
       >
-        <DialogContent compact>
+        <DialogContent width="compact">
           <DialogHeader>
             <DialogTitle>{t('browser.chrome_import_title')}</DialogTitle>
             <DialogClose disabled={importer.isPending} />

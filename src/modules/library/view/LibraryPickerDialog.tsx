@@ -88,7 +88,7 @@ export function LibraryPickerDialog({ open, onOpenChange, onPick }: LibraryPicke
 
   return (
     <Dialog onOpenChange={changeOpen} open={open}>
-      <DialogContent className="flex max-h-search-dialog flex-col overflow-hidden">
+      <DialogContent width="wide" className="flex max-h-search-dialog flex-col overflow-hidden">
         <div className="flex items-center gap-2.5 border-b pb-3">
           <MagnifyingGlassIcon aria-hidden="true" className="size-4 shrink-0 text-ink-2" />
           <DialogTitle className="sr-only">{i18nT('library.add_from_database')}</DialogTitle>

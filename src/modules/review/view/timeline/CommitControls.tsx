@@ -352,6 +352,7 @@ function CommitDialog({
       }}
     >
       <DialogContent
+        width="wide"
         onOpenAutoFocus={(event) => {
           const field =
             event.currentTarget instanceof HTMLElement

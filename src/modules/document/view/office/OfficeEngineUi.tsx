@@ -331,7 +331,7 @@ function OfficeDialog({
       }}
     >
       <DialogContent
-        compact
+        width="compact"
         role={kind === 'alert' ? 'alertdialog' : 'dialog'}
         className="de-office-dialog"
       >

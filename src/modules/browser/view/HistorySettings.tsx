@@ -96,7 +96,7 @@ export function HistorySettings({
         }}
       />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent compact>
+        <DialogContent width="compact">
           <DialogHeader>
             <DialogTitle>{t('browser.history')}</DialogTitle>
             <DialogClose />

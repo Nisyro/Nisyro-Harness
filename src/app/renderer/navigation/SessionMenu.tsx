@@ -154,7 +154,7 @@ export function SessionMenu({
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={renaming} onOpenChange={setRenaming}>
-        <DialogContent narrow>
+        <DialogContent width="narrow">
           <DialogTitle>{t('shell.rename_chat')}</DialogTitle>
           <form
             onSubmit={(event) => {

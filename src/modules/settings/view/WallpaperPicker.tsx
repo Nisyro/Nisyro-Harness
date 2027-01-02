@@ -132,7 +132,7 @@ export function WallpaperPicker() {
         }}
       >
         {draft && (
-          <DialogContent>
+          <DialogContent width="wide">
             <DialogHeader>
               <DialogTitle>{i18nT('settings.adjust_wallpaper_composition')}</DialogTitle>
               <DialogClose />

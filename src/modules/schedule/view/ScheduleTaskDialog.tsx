@@ -80,6 +80,7 @@ export function ScheduleTaskDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        width="wide"
         ref={setDialogBoundary}
         aria-describedby={undefined}
         className="flex max-h-task-dialog min-h-0 flex-col overflow-hidden"

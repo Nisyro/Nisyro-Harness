@@ -91,7 +91,10 @@ export function RemotePortsDialog({
         if (!value && !pending) onClose();
       }}
     >
-      <DialogContent compact className="grid max-h-dialog grid-cols-1 gap-4 overflow-hidden">
+      <DialogContent
+        width="compact"
+        className="grid max-h-dialog grid-cols-1 gap-4 overflow-hidden"
+      >
         <div>
           <DialogHeader>
             <DialogTitle>{i18nT('remotes.remote_port')}</DialogTitle>

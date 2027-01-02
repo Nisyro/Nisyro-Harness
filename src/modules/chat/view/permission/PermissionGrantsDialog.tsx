@@ -51,7 +51,7 @@ export function PermissionGrantsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        compact
+        width="compact"
         aria-describedby={undefined}
         className="flex max-h-permission-grants flex-col overflow-hidden"
       >

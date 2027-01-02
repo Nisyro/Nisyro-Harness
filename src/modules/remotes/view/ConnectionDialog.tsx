@@ -82,7 +82,7 @@ export function ConnectionDialog({
     >
       {panel === 'picker' ? (
         <DialogContent
-          compact
+          width="compact"
           className="grid max-h-dialog grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-4 overflow-hidden"
         >
           <div>
@@ -166,7 +166,7 @@ export function ConnectionDialog({
         </DialogContent>
       ) : (
         <DialogContent
-          compact
+          width="compact"
           aria-describedby={undefined}
           className="grid max-h-dialog grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden"
         >

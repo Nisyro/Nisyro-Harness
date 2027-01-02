@@ -95,6 +95,7 @@ export function NewRemoteProjectDialog({
       }}
     >
       <DialogContent
+        width="wide"
         aria-describedby={undefined}
         onInteractOutside={(event) => {
           if ((event.target as Element | null)?.closest('[data-toast-host]'))

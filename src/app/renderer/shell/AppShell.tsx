@@ -441,7 +441,7 @@ export function AppShell({
           </div>
         </header>
         <Dialog onOpenChange={setHelpOpen} open={helpOpen}>
-          <DialogContent>
+          <DialogContent width="wide">
             <DialogHeader>
               <DialogTitle>{t('shell.shortcuts')}</DialogTitle>
               <DialogClose />

@@ -38,7 +38,7 @@ export function NameDialog({
   };
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent narrow>
+      <DialogContent width="narrow">
         <DialogTitle>{i18nT(request?.title ?? '')}</DialogTitle>
         <DialogDescription>{i18nT(request?.description ?? '')}</DialogDescription>
         <form className="mt-4 grid gap-4" onSubmit={submit}>
