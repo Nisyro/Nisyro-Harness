@@ -47,6 +47,18 @@ export function isFileTab(tabId: TabId): boolean {
   return tabId.startsWith('document:');
 }
 
+function withoutMovedTab(group: GroupNode, tabId: TabId): GroupNode {
+  const tabs = group.tabs.filter((tab) => tab !== tabId);
+  const pinned = group.pinned?.filter((tab) => tab !== tabId);
+  return {
+    ...group,
+    tabs,
+    active: group.active === tabId ? (tabs.at(-1) ?? null) : group.active,
+    pinned: pinned?.length ? pinned : undefined,
+    preview: group.preview === tabId ? undefined : group.preview,
+  };
+}
+
 type Store = {
   owner: WorkbenchOwner | null;
   root: LayoutNode;
@@ -389,7 +401,6 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
     const destination = findGroup(root, toGroupId);
     if (!source || !destination || !source.tabs.includes(tabId)) return;
     const sameGroup = fromGroupId === toGroupId;
-    const sourceTabs = source.tabs.filter((tab) => tab !== tabId);
     const destinationTabs = destination.tabs.filter((tab) => tab !== tabId);
     const pinnedCount = (destination.pinned ?? []).filter((tab) => tab !== tabId).length;
     const staysPinned = source.pinned?.includes(tabId) ?? false;
@@ -401,22 +412,12 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
     else pinnedSet.delete(tabId);
     const nextPinned = destinationTabs.filter((tab) => pinnedSet.has(tab));
     let nextRoot = updateGroup(root, fromGroupId, (group) => {
-      const preview = group.preview === tabId ? undefined : group.preview;
-      if (sameGroup)
-        return {
-          ...group,
-          tabs: destinationTabs,
-          active: group.active,
-          pinned: nextPinned.length ? nextPinned : undefined,
-          preview,
-        };
-      const pinned = group.pinned?.filter((tab) => tab !== tabId);
+      if (!sameGroup) return withoutMovedTab(group, tabId);
       return {
         ...group,
-        tabs: sourceTabs,
-        active: source.active === tabId ? (sourceTabs.at(-1) ?? null) : source.active,
-        pinned: pinned?.length ? pinned : undefined,
-        preview,
+        tabs: destinationTabs,
+        pinned: nextPinned.length ? nextPinned : undefined,
+        preview: group.preview === tabId ? undefined : group.preview,
       };
     });
     if (!sameGroup)
@@ -433,25 +434,31 @@ export const useWorkbenchLayout = create<Store>((set, get) => ({
 
   moveTabToEdge: (tabId, fromGroupId, targetGroupId, zone) => {
     const { root } = get();
-    const target = findGroup(root, targetGroupId);
-    if (!target || !findGroup(root, fromGroupId)?.tabs.includes(tabId)) return;
-    if (fromGroupId === targetGroupId && target.tabs.length === 1) return;
-    const orientation: SplitOrientation =
-      zone === 'left' || zone === 'right' ? 'vertical' : 'horizontal';
-    const newGroup: GroupNode = { type: 'group', id: nextGroupId(root), tabs: [], active: null };
-    const children = zone === 'left' || zone === 'top' ? [newGroup, target] : [target, newGroup];
-    const nextRoot = replaceGroupNode(root, targetGroupId, () => ({
+    const source = findGroup(root, fromGroupId);
+    if (!source?.tabs.includes(tabId) || !findGroup(root, targetGroupId)) return;
+    const remaining =
+      fromGroupId !== targetGroupId && source.tabs.length === 1
+        ? removeGroup(root, fromGroupId)
+        : updateGroup(root, fromGroupId, (group) => withoutMovedTab(group, tabId));
+    const newGroup: GroupNode = {
+      type: 'group',
+      id: nextGroupId(root),
+      tabs: [tabId],
+      active: tabId,
+      pinned: source.pinned?.includes(tabId) ? [tabId] : undefined,
+    };
+    const nextRoot = replaceGroupNode(remaining, targetGroupId, (target) => ({
       type: 'split',
-      orientation,
+      orientation: zone === 'left' || zone === 'right' ? 'vertical' : 'horizontal',
       ratio: 0.5,
-      children,
+      children: zone === 'left' || zone === 'top' ? [newGroup, target] : [target, newGroup],
     }));
     if (countNodes(nextRoot) > maxLayoutNodes) {
       notifyCapacityLimit();
       return;
     }
-    set({ root: nextRoot, maximized: null });
-    get().moveTab(tabId, fromGroupId, newGroup.id);
+    set({ root: nextRoot, focus: newGroup.id, maximized: null });
+    schedulePersist();
   },
 
   splitGroup: (groupId, orientation, emptyNew = false) => {

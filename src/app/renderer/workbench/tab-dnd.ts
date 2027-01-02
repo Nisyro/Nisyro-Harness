@@ -33,10 +33,10 @@ export type EdgeZone = (typeof edgeZones)[number];
 const EDGE_DROP_BAND = 0.1;
 
 export function tabDropZone(x: number, y: number): EdgeZone | null {
-  if (x > EDGE_DROP_BAND && x < 1 - EDGE_DROP_BAND && y > EDGE_DROP_BAND && y < 1 - EDGE_DROP_BAND)
-    return null;
-  if (x < 1 / 3) return 'left';
-  if (x > 2 / 3) return 'right';
+  const horizontal = Math.min(x, 1 - x);
+  const vertical = Math.min(y, 1 - y);
+  if (Math.min(horizontal, vertical) > EDGE_DROP_BAND) return null;
+  if (horizontal <= vertical) return x < 0.5 ? 'left' : 'right';
   return y < 0.5 ? 'top' : 'bottom';
 }
 

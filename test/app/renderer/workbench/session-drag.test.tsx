@@ -10,6 +10,7 @@ import { TabGroup } from '../../../../src/app/renderer/workbench/TabGroup';
 import {
   createDefaultLayout,
   findGroup,
+  walkGroups,
 } from '../../../../src/app/renderer/workbench/layout-schema';
 import {
   saveWorkbenchLayout,
@@ -34,7 +35,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 function Fixture({ archived }: { archived: boolean }) {
-  const group = useWorkbenchLayout((state) => findGroup(state.root, 'primary'))!;
+  const layout = useWorkbenchLayout((state) => state.root);
   return (
     <>
       <SessionRow
@@ -43,7 +44,9 @@ function Fixture({ archived }: { archived: boolean }) {
         projectId="current-project"
         session={{ id: 'sidebar', title: '侧栏会话', updatedAt: '', createdAt: '', archived }}
       />
-      <TabGroup group={group} />
+      {walkGroups(layout).map((group) => (
+        <TabGroup key={group.id} group={group} />
+      ))}
     </>
   );
 }
@@ -90,8 +93,8 @@ function dragEvents() {
     getData: (type: string) => payload.get(type) ?? '',
     setData: (type: string, value: string) => payload.set(type, value),
   };
-  return (element: Element, name: string, clientX = 0) => {
-    const event = new MouseEvent(name, { clientX, bubbles: true, cancelable: true });
+  return (element: Element, name: string, clientX = 0, clientY = 0) => {
+    const event = new MouseEvent(name, { clientX, clientY, bubbles: true, cancelable: true });
     Object.defineProperty(event, 'dataTransfer', { value: transfer });
     element.dispatchEvent(event);
     return event;
@@ -165,9 +168,9 @@ async function tabDrag() {
     tab.getBoundingClientRect = () => new DOMRect(left, 0, width, 32);
   }
   const dispatch = dragEvents();
-  const drag = (element: Element, name: string, x: number) =>
+  const drag = (element: Element, name: string, x: number, y = 0) =>
     act(async () => {
-      dispatch(element, name, x);
+      dispatch(element, name, x, y);
     });
   return { a: a!, b: b!, c: c!, drag };
 }
@@ -204,4 +207,88 @@ it('拖动经过固定标签时预览和落点都停在固定区外', async () =
   await drag(a, 'drop', 20);
   expect(group().tabs).toEqual(['chat:a', 'chat:c', 'chat:b']);
   expect(group().pinned).toEqual(['chat:a']);
+});
+
+function pane(index: number, left: number) {
+  const content = host.querySelectorAll<HTMLElement>('section [data-prompt-menu-boundary]')[index]!;
+  content.getBoundingClientRect = () => new DOMRect(left, 100, 500, 400);
+  const mask = content.querySelector(':scope > [aria-hidden="true"]')!;
+  return { content, mask };
+}
+
+it('同区中央预览整页，放下后激活标签但不改变顺序', async () => {
+  const { a, drag } = await tabDrag();
+  const { content, mask } = pane(0, 200);
+  await drag(a, 'dragstart', 50);
+  await drag(content, 'dragover', 450, 300);
+  expect(mask.classList).toContain('opacity-100');
+  expect(mask.classList).toContain('w-full');
+  expect(mask.classList).toContain('h-full');
+  await drag(content, 'drop', 450, 300);
+  expect(mask.classList).toContain('opacity-0');
+  expect(group().tabs).toEqual(['chat:a', 'chat:b', 'chat:c']);
+  expect(group().active).toBe('chat:a');
+});
+
+it('同区仅有一个标签也能在上沿拆分，另一半留空', async () => {
+  useWorkbenchLayout.getState().openTab('chat:only');
+  await render();
+  const { content, mask } = pane(0, 200);
+  const dispatch = dragEvents();
+  await act(async () => {
+    dispatch(host.querySelector('[data-tab]')!, 'dragstart');
+    dispatch(content, 'dragover', 300, 140);
+  });
+  expect(mask.classList).toContain('opacity-100');
+  expect(mask.classList).toContain('h-1/2');
+  await act(async () => {
+    dispatch(content, 'drop', 300, 140);
+  });
+  expect(useWorkbenchLayout.getState().root).toMatchObject({
+    orientation: 'horizontal',
+    ratio: 0.5,
+    children: [{ active: 'chat:only' }, { tabs: [], active: null }],
+  });
+});
+
+it('跨区按目标内容区定位，离开时清除旧预览，靠右拆入目标右半区', async () => {
+  const { a, drag } = await tabDrag();
+  await act(async () => useWorkbenchLayout.getState().splitGroup('primary', 'vertical'));
+  const source = pane(0, 200);
+  const target = pane(1, 700);
+  await drag(a, 'dragstart', 50);
+  await drag(source.content, 'dragover', 220, 300);
+  expect(source.mask.classList).toContain('opacity-100');
+  await drag(source.content, 'dragleave', 700, 300);
+  expect(source.mask.classList).toContain('opacity-0');
+  await drag(target.content, 'dragenter', 1150, 300);
+  expect(target.mask.classList).toContain('left-1/2');
+  expect(target.mask.classList).toContain('w-1/2');
+  await drag(target.content, 'drop', 1150, 300);
+  expect(useWorkbenchLayout.getState().root).toMatchObject({
+    children: [
+      { tabs: ['chat:b', 'chat:c'] },
+      {
+        orientation: 'vertical',
+        children: [{ active: 'chat:c' }, { active: 'chat:a' }],
+      },
+    ],
+  });
+});
+
+it('跨区从边缘移回中央时预览和落点同步切换为整区', async () => {
+  const { b, drag } = await tabDrag();
+  await act(async () => useWorkbenchLayout.getState().splitGroup('primary', 'vertical'));
+  const { content, mask } = pane(1, 700);
+  await drag(b, 'dragstart', 150);
+  await drag(content, 'dragover', 950, 470);
+  expect(mask.classList).toContain('top-1/2');
+  await drag(content, 'dragover', 950, 450);
+  expect(mask.classList).toContain('h-full');
+  expect(mask.classList).toContain('opacity-100');
+  await drag(content, 'drop', 950, 450);
+  expect(walkGroups(useWorkbenchLayout.getState().root)).toMatchObject([
+    { tabs: ['chat:a', 'chat:c'] },
+    { tabs: ['chat:c', 'chat:b'], active: 'chat:b' },
+  ]);
 });

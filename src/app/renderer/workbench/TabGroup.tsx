@@ -11,7 +11,6 @@ import { kindOf, registry, titleOf } from './registry';
 import { TabBar } from './TabBar';
 import { acceptsSessionDrop, openDroppedSession } from '../navigation/session-dnd';
 import {
-  getCurrentTabDrag,
   hasTabDrag,
   parseTabDrag,
   setCurrentTabDrag,
@@ -57,11 +56,11 @@ function GroupTabContent({
 }
 
 const dropPreviewClass: Record<EdgeZone | 'center', string> = {
-  left: 'top-0 left-0 h-full w-1/2',
-  right: 'top-0 left-1/2 h-full w-1/2',
-  top: 'top-0 left-0 h-1/2 w-full',
-  bottom: 'top-1/2 left-0 h-1/2 w-full',
-  center: 'top-0 left-0 h-full w-full',
+  left: 'top-0 left-0 h-full w-1/2 rounded-l-card',
+  right: 'top-0 left-1/2 h-full w-1/2 rounded-r-card',
+  top: 'top-0 left-0 h-1/2 w-full rounded-t-card',
+  bottom: 'top-1/2 left-0 h-1/2 w-full rounded-b-card',
+  center: 'top-0 left-0 h-full w-full rounded-card',
 };
 
 export function TabGroup({ group }: { group: GroupNode }) {
@@ -71,6 +70,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
     (s) => (s.maximized ?? walkGroups(s.root)[0]?.id ?? null) === group.id,
   );
   const focusGroup = useWorkbenchLayout((s) => s.focusGroup);
+  const openTab = useWorkbenchLayout((s) => s.openTab);
   const moveTab = useWorkbenchLayout((s) => s.moveTab);
   const moveTabToEdge = useWorkbenchLayout((s) => s.moveTabToEdge);
   const [dropPreview, setDropPreview] = useState<{ zone: EdgeZone | 'center'; visible: boolean }>({
@@ -111,13 +111,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
     if (fromSidebar) return;
-    const zone = zoneAt(event);
-    const sameGroup = getCurrentTabDrag()?.fromGroup === group.id;
-    if (sameGroup && (!zone || group.tabs.length === 1)) {
-      clearDropPreview();
-      return;
-    }
-    const previewZone = zone ?? 'center';
+    const previewZone = zoneAt(event) ?? 'center';
     setDropPreview((previous) =>
       previous.visible && previous.zone === previewZone
         ? previous
@@ -144,9 +138,10 @@ export function TabGroup({ group }: { group: GroupNode }) {
     const payload = parseTabDrag(event.dataTransfer.getData(tabDragType));
     setCurrentTabDrag(null);
     if (!payload) return;
-    if (!zone && payload.fromGroup === group.id) return;
+
     if (zone) moveTabToEdge(payload.tabId, payload.fromGroup, group.id, zone);
-    else moveTab(payload.tabId, payload.fromGroup, group.id);
+    else if (payload.fromGroup !== group.id) moveTab(payload.tabId, payload.fromGroup, group.id);
+    else if (group.tabs.includes(payload.tabId)) openTab(payload.tabId, group.id);
   };
 
   const queryClient = useQueryClient();
@@ -175,6 +170,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
       }
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden @container"
       onPointerDown={() => focusGroup(group.id)}
+      onDragEnterCapture={onDragOver}
       onDragOverCapture={onDragOver}
       onDragLeave={onDragLeave}
       onDropCapture={onDrop}
@@ -222,7 +218,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute z-10 rounded-card ring-1 ring-inset ring-line-strong transition-opacity duration-base ease-out motion-reduce:transition-none',
+            'pointer-events-none absolute z-scrim border border-accent/20 bg-accent-tint transition-opacity duration-base ease-out motion-reduce:transition-none',
             dropPreviewClass[dropPreview.zone],
             dropPreview.visible ? 'opacity-100' : 'opacity-0',
           )}
