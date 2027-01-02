@@ -11,6 +11,10 @@ on:
         description: Build installers instead of directory packages
         required: true
         type: boolean
+      release_sha:
+        description: Exact tag commit for an unsigned Apple Silicon preview
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -30,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.release_sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         if: inputs.helper
@@ -55,7 +60,7 @@ jobs:
         run: node -e 'if (process.arch !== process.env.EXPECTED_ARCH) process.exit(1)'
       - uses: pnpm/action-setup@v6
         with:
-          cache: true
+          cache: ${{ inputs.release_sha == '' }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build
@@ -106,13 +111,21 @@ jobs:
           node scripts/smoke/ci-smoke.ts "Packaged Electron and native dependencies" "$PACKAGED_APP/Contents/MacOS/Nisyro" --smoke-test
           node scripts/smoke/ci-smoke.ts "Packaged desktop behavior" pnpm smoke:desktop "$PACKAGED_APP/Contents/Resources/app.asar"
           node scripts/smoke/ci-smoke.ts "Packaged terminal behavior" pnpm smoke:terminal "$PACKAGED_APP/Contents/Resources/app.asar"
+      - name: Record archive checksums and source
+        if: inputs.archives
+        run: |
+          cd dist
+          shasum -a 256 Nisyro-*-mac-arm64.dmg Nisyro-*-mac-arm64.zip > SHA256SUMS-mac-arm64
+          git rev-parse HEAD > source-commit-mac-arm64.txt
       - uses: actions/upload-artifact@v7
         if: inputs.archives
         with:
-          name: development-mac-arm64
+          name: ${{ inputs.release_sha && 'installer-mac-arm64' || 'development-mac-arm64' }}
           path: |
-            dist/*.dmg
-            dist/*.zip
+            dist/Nisyro-*-mac-arm64.dmg
+            dist/Nisyro-*-mac-arm64.zip
+            dist/SHA256SUMS-mac-arm64
+            dist/source-commit-mac-arm64.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
