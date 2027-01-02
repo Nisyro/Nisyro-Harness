@@ -748,3 +748,29 @@ it('upserts and removes linked browser comment cards in chat drafts by id', () =
   removeChatCommentById('first', 'c-1');
   expect(useChatDrafts.getState().drafts.first?.comments).toEqual([]);
 });
+
+it('minimizes floating chat to the unified bottom-right toggle button and restores compact mode on click', async () => {
+  await act(async () => root.render(<Session floating />));
+  const options = host.querySelector<HTMLButtonElement>('button[aria-label="悬浮对话选项"]')!;
+  await act(async () => {
+    options.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  });
+  const minimize = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+    item.textContent?.includes('最小化悬浮对话'),
+  )!;
+  await act(async () => minimize.click());
+
+  const toggle = host.querySelector<HTMLButtonElement>('button[data-floating-chat-toggle]')!;
+  expect(toggle).not.toBeNull();
+  expect(toggle.className).toContain('right-app');
+  expect(toggle.className).toContain('bottom-3');
+  expect(host.querySelector('[data-floating-chat]')?.getAttribute('data-floating-mode')).toBe(
+    'minimized',
+  );
+
+  await act(async () => toggle.click());
+  expect(host.querySelector('button[data-floating-chat-toggle]')).toBeNull();
+  expect(host.querySelector('[data-floating-chat]')?.getAttribute('data-floating-mode')).toBe(
+    'compact',
+  );
+});

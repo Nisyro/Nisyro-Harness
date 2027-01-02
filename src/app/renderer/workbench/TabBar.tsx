@@ -36,12 +36,10 @@ export function TabBar({
   group,
   unfocused,
   showReveal,
-  floatingRestore,
 }: {
   group: GroupNode;
   unfocused: boolean;
   showReveal: boolean;
-  floatingRestore?: () => void;
 }) {
   const queryClient = useQueryClient();
   const directory = useWorkspaceStore((s) => s.workspace.directory);
@@ -323,7 +321,7 @@ export function TabBar({
         </div>
         <NewTabMenu group={group} />
       </div>
-      <GroupToolbar group={group} floatingRestore={floatingRestore} />
+      <GroupToolbar group={group} />
     </div>
   );
 }

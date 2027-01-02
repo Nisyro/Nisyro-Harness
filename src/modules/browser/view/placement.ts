@@ -16,8 +16,19 @@ const overlaySelector = [
   '[data-prompt-menu]',
 ].join(', ');
 
-const compactFloatingSelector =
-  '[data-floating-chat][data-floating-mode="compact"], [data-floating-chat]:not([data-floating-mode]):not(.hidden)';
+const compactFloatingSelector = [
+  '[data-floating-chat][data-floating-mode="compact"]',
+  '[data-floating-chat]:not([data-floating-mode]):not(.hidden)',
+  '[data-floating-chat-toggle]',
+].join(', ');
+
+function isBrowserOverlayNode(target: Node) {
+  return (
+    target instanceof HTMLElement &&
+    (target.hasAttribute('data-browser-snapshot') ||
+      target.hasAttribute('data-browser-bottom-strip'))
+  );
+}
 
 export function viewport(
   node: HTMLElement,
@@ -64,29 +75,33 @@ export function viewport(
   let externalFrozen = false;
   let externalSnapshot: string | null = null;
   let currentBottomCut = 0;
+  let scheduled = false;
+  let measureFrame: number | null = null;
+  let measureTimer: ReturnType<typeof setTimeout> | null = null;
 
   function hideBacking() {
-    backing.hidden = true;
-    backing.removeAttribute('src');
+    if (!backing.hidden) backing.hidden = true;
+    if (backing.hasAttribute('src')) backing.removeAttribute('src');
   }
 
   function showBacking(url: string) {
-    if (backing.src !== url) backing.src = url;
-    backing.hidden = false;
-    bottomStrip.hidden = true;
+    if (backing.getAttribute('src') !== url) backing.src = url;
+    if (backing.hidden) backing.hidden = false;
+    if (!bottomStrip.hidden) bottomStrip.hidden = true;
   }
 
   function hideBottomStrip() {
-    bottomStrip.hidden = true;
-    bottomStrip.removeAttribute('src');
-    bottomStrip.style.height = '';
+    if (!bottomStrip.hidden) bottomStrip.hidden = true;
+    if (bottomStrip.hasAttribute('src')) bottomStrip.removeAttribute('src');
+    if (bottomStrip.style.height !== '') bottomStrip.style.height = '';
   }
 
   const stopStrip = onBottomStrip((input) => {
     if (disposed || input.id !== id || currentBottomCut <= 0 || !backing.hidden) return;
-    bottomStrip.src = input.dataUrl;
-    bottomStrip.style.height = `${Math.max(1, Math.round(input.height))}px`;
-    bottomStrip.hidden = false;
+    if (bottomStrip.getAttribute('src') !== input.dataUrl) bottomStrip.src = input.dataUrl;
+    const nextHeight = `${Math.max(1, Math.round(input.height))}px`;
+    if (bottomStrip.style.height !== nextHeight) bottomStrip.style.height = nextHeight;
+    if (bottomStrip.hidden) bottomStrip.hidden = false;
   });
 
   function send(bounds: Bounds | null) {
@@ -234,6 +249,24 @@ export function viewport(
     });
   }
 
+  function scheduleMeasure() {
+    if (disposed || scheduled) return;
+    scheduled = true;
+    const run = () => {
+      scheduled = false;
+      measureFrame = null;
+      measureTimer = null;
+      measure();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      const frame = requestAnimationFrame(run);
+      if (scheduled) measureFrame = frame;
+    } else {
+      const timer = setTimeout(run, 0);
+      if (scheduled) measureTimer = timer;
+    }
+  }
+
   const controller: ViewportController = {
     setExternalSnapshot: (url) => {
       externalSnapshot = url;
@@ -248,12 +281,11 @@ export function viewport(
   };
   options?.register?.(controller);
 
-  const resize = new ResizeObserver(measure);
+  const resize = new ResizeObserver(scheduleMeasure);
   resize.observe(node);
   const changes = new MutationObserver((records) => {
-    if (records.every((record) => record.target === backing || record.target === bottomStrip))
-      return;
-    measure();
+    if (records.every((record) => isBrowserOverlayNode(record.target))) return;
+    scheduleMeasure();
   });
   changes.observe(document.body, {
     subtree: true,
@@ -272,13 +304,22 @@ export function viewport(
   window.addEventListener('dragstart', onStart, true);
   window.addEventListener('dragend', onEnd, true);
   window.addEventListener('drop', onEnd, true);
-  window.addEventListener('resize', measure);
-  document.addEventListener('visibilitychange', measure);
-  document.addEventListener('transitionend', measure);
-  document.addEventListener('scroll', measure, true);
+  window.addEventListener('resize', scheduleMeasure);
+  document.addEventListener('visibilitychange', scheduleMeasure);
+  document.addEventListener('transitionend', scheduleMeasure);
+  document.addEventListener('scroll', scheduleMeasure, true);
   measure();
   return () => {
     disposed = true;
+    scheduled = false;
+    if (measureFrame !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(measureFrame);
+      measureFrame = null;
+    }
+    if (measureTimer !== null) {
+      clearTimeout(measureTimer);
+      measureTimer = null;
+    }
     generation++;
     currentBottomCut = 0;
     options?.register?.(null);
@@ -288,10 +329,10 @@ export function viewport(
     window.removeEventListener('dragstart', onStart, true);
     window.removeEventListener('dragend', onEnd, true);
     window.removeEventListener('drop', onEnd, true);
-    window.removeEventListener('resize', measure);
-    document.removeEventListener('visibilitychange', measure);
-    document.removeEventListener('transitionend', measure);
-    document.removeEventListener('scroll', measure, true);
+    window.removeEventListener('resize', scheduleMeasure);
+    document.removeEventListener('visibilitychange', scheduleMeasure);
+    document.removeEventListener('transitionend', scheduleMeasure);
+    document.removeEventListener('scroll', scheduleMeasure, true);
     bottomStrip.removeEventListener('wheel', onStripWheel);
     backing.remove();
     bottomStrip.remove();

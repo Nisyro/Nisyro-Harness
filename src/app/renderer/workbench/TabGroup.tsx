@@ -162,8 +162,6 @@ export function TabGroup({ group }: { group: GroupNode }) {
     focusedVisible?.id ?? visibleGroups.find((node) => node.active !== null)?.id ?? null;
   const showFloating =
     !hasVisibleChat && active !== null && activeKind !== 'chat' && floatingHostId === group.id;
-  const [floatingMinimized, setFloatingMinimized] = useState(false);
-  const browserFloating = activeKind === 'browser';
 
   return (
     <section
@@ -181,16 +179,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
       onDragLeave={onDragLeave}
       onDropCapture={onDrop}
     >
-      <TabBar
-        group={group}
-        unfocused={unfocused}
-        showReveal={revealAnchor}
-        floatingRestore={
-          browserFloating && showFloating && floatingMinimized
-            ? () => setFloatingMinimized(false)
-            : undefined
-        }
-      />
+      <TabBar group={group} unfocused={unfocused} showReveal={revealAnchor} />
 
       <div
         ref={contentRef}
@@ -209,13 +198,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
               {activeKind === 'chat' ? (
                 <GroupTabContent groupId={group.id} tabId={active} />
               ) : (
-                <WorkbenchTabChat
-                  tabId={active}
-                  groupId={group.id}
-                  showFloating={showFloating}
-                  minimized={browserFloating ? floatingMinimized : undefined}
-                  onMinimizedChange={browserFloating ? setFloatingMinimized : undefined}
-                >
+                <WorkbenchTabChat tabId={active} groupId={group.id} showFloating={showFloating}>
                   {(onQuote, bottomInset, onRemoveQuote) => (
                     <div
                       className="flex min-h-0 min-w-0 flex-1 flex-col"

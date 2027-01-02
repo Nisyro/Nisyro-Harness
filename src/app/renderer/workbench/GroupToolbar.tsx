@@ -1,7 +1,6 @@
 import {
   ArrowsPointingInIcon as Minimize2,
   ArrowsPointingOutIcon as Maximize2,
-  ChatBubbleLeftIcon,
   EllipsisHorizontalIcon as Ellipsis,
   TableCellsIcon as Rows2,
   ViewColumnsIcon as Columns2,
@@ -18,13 +17,7 @@ import {
 import { useWorkbenchLayout } from './layout-store';
 import { t } from '../../../core/protocol/i18n';
 
-export function GroupToolbar({
-  group,
-  floatingRestore,
-}: {
-  group: GroupNode;
-  floatingRestore?: () => void;
-}) {
+export function GroupToolbar({ group }: { group: GroupNode }) {
   const isMaximized = useWorkbenchLayout((s) => s.maximized === group.id);
   const splitGroup = useWorkbenchLayout((s) => s.splitGroup);
   const setMaximized = useWorkbenchLayout((s) => s.setMaximized);
@@ -32,19 +25,6 @@ export function GroupToolbar({
   if (!group.active) return null;
   return (
     <div className="flex shrink-0 items-center gap-0.5 self-center">
-      {floatingRestore && (
-        <Button
-          data-floating-chat-toggle=""
-          size="icon-xs"
-          variant="ghost"
-          className="hover:bg-hover-strong"
-          aria-label={t('chat.restore_floating_conversation')}
-          title={t('chat.restore_floating_conversation')}
-          onClick={floatingRestore}
-        >
-          <ChatBubbleLeftIcon />
-        </Button>
-      )}
       <Button
         size="icon-xs"
         variant="ghost"

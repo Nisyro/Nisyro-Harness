@@ -1,4 +1,4 @@
-import { disconnectBrowser } from '../../modules/browser';
+import { disconnectBrowser, flushBrowserData } from '../../modules/browser';
 import { t as i18nT } from '../../core/protocol/i18n';
 import {
   app,
@@ -635,10 +635,14 @@ app.on('window-all-closed', () => {
 let sessionsClosed = false;
 app.on('before-quit', (event) => {
   quitting = true;
-  if (!sessionsClosed && hasLiveSessions()) {
+  if (!sessionsClosed) {
     event.preventDefault();
     sessionsClosed = true;
-    void shutdownSessions(2000).finally(() => app.quit());
+    const tasks: Promise<unknown>[] = [
+      Promise.race([flushBrowserData(), new Promise((resolve) => setTimeout(resolve, 1500))]),
+    ];
+    if (hasLiveSessions()) tasks.push(shutdownSessions(2000));
+    void Promise.allSettled(tasks).finally(() => app.quit());
   }
 });
 app.on('will-quit', () => {

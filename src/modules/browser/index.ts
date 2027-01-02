@@ -19,7 +19,7 @@ import {
 import { place, detachSurfaces, forwardWheel, snapshotSurface } from './main/surfaces';
 import { collectChromeCookies, listChromeAccounts, progressReporter } from './main/chrome-cookies';
 import { emit } from '../../core/ports';
-import { webProfile } from './main/profile';
+import { flushWebProfile, webProfile } from './main/profile';
 import { browserSchema } from './data/schema';
 import { initializeHistory, visits } from './main/history';
 import { preferences } from './main/preferences';
@@ -31,6 +31,10 @@ export { interact, page, screenshot } from './main/automation';
 export function disconnectBrowser() {
   detachSurfaces();
   closeDocuments();
+  void flushWebProfile();
+}
+export function flushBrowserData() {
+  return flushWebProfile();
 }
 
 export const browserModule = defineModule({
@@ -91,6 +95,7 @@ export const browserModule = defineModule({
         report('writing', index + 1, cookies.length);
       }
       if (!imported && cookies.length) throw new Error(failure || 'browser.chrome_write_failed');
+      await store.flushStore();
       return { imported, skipped: Math.max(0, rows - imported), source };
     },
     visits,

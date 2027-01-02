@@ -224,6 +224,84 @@ describe('viewport snapshot backing', () => {
     pill.remove();
     node.remove();
   });
+
+  it('sends bottomCut without freezing when the minimized bottom-right floating chat toggle sits over the page', async () => {
+    const placements: unknown[] = [];
+    api['browser:placement'] = vi.fn(async ({ bounds }: { bounds: unknown }) => {
+      placements.push(bounds);
+    });
+    const node = document.createElement('div');
+    node.getBoundingClientRect = () => new DOMRect(0, 40, 800, 600);
+    Object.defineProperty(node, 'checkVisibility', { value: () => true });
+    document.body.appendChild(node);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => node,
+    });
+
+    const toggle = document.createElement('button');
+    toggle.setAttribute('data-floating-chat-toggle', '');
+    toggle.getBoundingClientRect = () => new DOMRect(744, 588, 40, 40);
+    document.body.appendChild(toggle);
+
+    const stop = viewport(node, tabId);
+    expect(placements.at(-1)).toMatchObject({
+      x: 0,
+      y: 40,
+      width: 800,
+      height: 600,
+      bottomCut: 52,
+    });
+    expect(api['browser:snapshot']).not.toHaveBeenCalled();
+
+    stop();
+    toggle.remove();
+    node.remove();
+  });
+
+  it('does not trigger a MutationObserver feedback loop when two browser viewports are mounted side-by-side', async () => {
+    const counts = new Map<string, number>();
+    api['browser:placement'] = vi.fn(async ({ id }: { id: string }) => {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    });
+    const left = document.createElement('div');
+    left.getBoundingClientRect = () => new DOMRect(0, 40, 400, 600);
+    Object.defineProperty(left, 'checkVisibility', { value: () => true });
+    const right = document.createElement('div');
+    right.getBoundingClientRect = () => new DOMRect(400, 40, 400, 600);
+    Object.defineProperty(right, 'checkVisibility', { value: () => true });
+    document.body.append(left, right);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: (x: number) => (x < 400 ? left : right),
+    });
+
+    const pill = document.createElement('div');
+    pill.setAttribute('data-floating-chat', '');
+    pill.setAttribute('data-floating-mode', 'compact');
+    pill.getBoundingClientRect = () => new DOMRect(440, 584, 320, 48);
+    document.body.appendChild(pill);
+
+    const stopLeft = viewport(left, 'split-left');
+    const stopRight = viewport(right, 'split-right');
+    await act(async () => {
+      emitEvent('browser:bottomStrip', {
+        id: 'split-right',
+        dataUrl: 'data:image/jpeg;base64,STRIP',
+        height: 56,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+
+    expect(counts.get('split-left')).toBe(1);
+    expect(counts.get('split-right')).toBe(1);
+
+    stopLeft();
+    stopRight();
+    pill.remove();
+    left.remove();
+    right.remove();
+  });
 });
 
 describe('BrowserTabView comment mode and menu', () => {

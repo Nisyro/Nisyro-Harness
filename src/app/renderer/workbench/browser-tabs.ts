@@ -57,8 +57,17 @@ export function connectBrowserTabs() {
     }
     const layout = useWorkbenchLayout.getState();
     const existing = walkGroups(layout.root).find((group) => group.tabs.includes(tab));
+    const emptyTarget =
+      !existing && !aside && !background
+        ? (() => {
+            const focused = findGroup(layout.root, layout.focus);
+            if (focused && focused.tabs.length === 0) return focused;
+            return walkGroups(layout.root).find((group) => group.tabs.length === 0);
+          })()
+        : undefined;
     const target =
       existing ??
+      emptyTarget ??
       walkGroups(layout.root).find(
         (group) => scopeOf(group.active) === scope && group.id === layout.focus,
       );
@@ -105,6 +114,7 @@ export function connectBrowserTabs() {
     },
     focus: (id) => {
       const layout = useWorkbenchLayout.getState();
+      if (findGroup(layout.root, layout.focus)?.tabs.length === 0) return;
       const group = walkGroups(layout.root).find((group) => group.active === 'browser:' + id);
       if (group) layout.focusGroup(group.id);
     },

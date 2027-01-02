@@ -65,15 +65,11 @@ export function WorkbenchTabChat({
   tabId,
   groupId,
   showFloating,
-  minimized,
-  onMinimizedChange,
   children,
 }: {
   tabId: TabId;
   groupId: string;
   showFloating: boolean;
-  minimized?: boolean;
-  onMinimizedChange?: (minimized: boolean) => void;
   children: (onQuote: TabQuote, bottomInset: number, onRemoveQuote: TabRemoveQuote) => ReactNode;
 }) {
   const owner = useWorkbenchLayout((state) => state.owner);
@@ -147,7 +143,6 @@ export function WorkbenchTabChat({
           : null);
       if (id) {
         upsertChatComment(id, comment, image);
-        if (minimized) onMinimizedChange?.(false);
         setReveal(comment);
       }
     } catch (cause) {
@@ -165,7 +160,7 @@ export function WorkbenchTabChat({
   };
 
   const onQuote: TabQuote = (comment, image) => void quote(comment, image);
-  const effectiveInset = activeFloating && !minimized ? bottomInset : 0;
+  const effectiveInset = activeFloating ? bottomInset : 0;
 
   return (
     <TabChatContext.Provider
@@ -180,8 +175,6 @@ export function WorkbenchTabChat({
               groupId={groupId}
               floating
               initiallyExpanded={expandedOnSwitch}
-              minimized={minimized}
-              onMinimizedChange={onMinimizedChange}
               onCompactInset={setBottomInset}
               reveal={reveal}
               sessionPicker={

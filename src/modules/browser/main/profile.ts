@@ -24,7 +24,8 @@ export function profile(local = false) {
       cancel: !(
         allowed ||
         url === 'about:blank' ||
-        (details.resourceType !== 'mainFrame' && /^(?:blob|data):/.test(url))
+        (details.resourceType !== 'mainFrame' &&
+          (url === 'about:srcdoc' || /^(?:blob|data):/.test(url)))
       ),
     });
   });
@@ -33,15 +34,38 @@ export function profile(local = false) {
 
 const webTabs = new Map<number, Tab>();
 let shared: Session | undefined;
+let cookieFlushTimer: ReturnType<typeof setTimeout> | null = null;
 export function registerWebTab(tab: Tab) {
   const id = tab.contents.id;
   webTabs.set(id, tab);
   tab.contents.once('destroyed', () => webTabs.delete(id));
 }
+export async function flushWebProfile() {
+  if (cookieFlushTimer) {
+    clearTimeout(cookieFlushTimer);
+    cookieFlushTimer = null;
+  }
+  if (!shared) return;
+  try {
+    shared.flushStorageData();
+    await shared.cookies.flushStore();
+  } catch {
+    return;
+  }
+}
 export function webProfile() {
   if (shared) return shared;
   const locate = (id: number) => webTabs.get(id);
   const partition = profile();
+  partition.cookies.on('changed', () => {
+    if (cookieFlushTimer) clearTimeout(cookieFlushTimer);
+    cookieFlushTimer = setTimeout(() => {
+      cookieFlushTimer = null;
+      partition.flushStorageData();
+      void partition.cookies.flushStore().catch(() => undefined);
+    }, 1000);
+    cookieFlushTimer.unref();
+  });
   partition.webRequest.onCompleted((details) => {
     if (details.webContentsId)
       locate(details.webContentsId)?.recordRequest(

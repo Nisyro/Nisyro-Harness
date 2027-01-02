@@ -16,6 +16,7 @@ interface TabOptions {
   id?: string;
   source?: PreviewSource;
   partition?: Session;
+  initialUrl?: string;
   dialogOpened?: () => void;
   update: () => void;
   popup: (url: string) => void;
@@ -41,6 +42,8 @@ export class Tab extends Surface {
     const partition = options.partition ?? profile(true);
     super(options.id ?? randomUUID(), partition, !options.id);
     this.source = options.source;
+    if (options.initialUrl && !this.source && webUrl(options.initialUrl))
+      this.requested = options.initialUrl;
     if (this.source) attachDocument(partition, this.source, preferences().scripts);
     const wc = this.contents;
     this.comment = new TabCommentController(this);

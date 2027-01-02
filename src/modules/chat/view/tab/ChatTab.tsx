@@ -85,8 +85,6 @@ export function ChatTab({
   reveal,
   sessionPicker,
   initiallyExpanded = false,
-  minimized,
-  onMinimizedChange,
   onCompactInset,
 }: {
   tabId: TabId;
@@ -95,8 +93,6 @@ export function ChatTab({
   reveal?: ChatDraftComment;
   sessionPicker?: SessionPicker;
   initiallyExpanded?: boolean;
-  minimized?: boolean;
-  onMinimizedChange?: (minimized: boolean) => void;
   onCompactInset?: (height: number) => void;
 }) {
   const sessionId = parseChatTabId(tabId);
@@ -121,8 +117,6 @@ export function ChatTab({
       reveal={reveal}
       sessionPicker={sessionPicker}
       initiallyExpanded={initiallyExpanded}
-      minimized={minimized}
-      onMinimizedChange={onMinimizedChange}
       onCompactInset={onCompactInset}
       onSaveNote={source.onSaveNote}
       projectId={projectId}
@@ -305,8 +299,6 @@ function ChatSessionView({
   reveal,
   sessionPicker,
   initiallyExpanded,
-  minimized,
-  onMinimizedChange,
   onCompactInset,
   projectId,
   referenceSource,
@@ -317,8 +309,6 @@ function ChatSessionView({
   reveal?: ChatDraftComment;
   sessionPicker?: SessionPicker;
   initiallyExpanded: boolean;
-  minimized?: boolean;
-  onMinimizedChange?: (minimized: boolean) => void;
   onCompactInset?: (height: number) => void;
   projectId: string | null;
   referenceSource?: ReferenceSource;
@@ -365,8 +355,7 @@ function ChatSessionView({
   const [lastInput, setLastInput] = useState({ reveal, cardCount });
   const bubbleRef = useRef<HTMLButtonElement>(null);
   const sessionTitle = useSessionTitle(floating ? active : null);
-  const effectiveFloatingMode = minimized ? 'minimized' : floatingMode;
-  const floatingExpanded = effectiveFloatingMode === 'expanded';
+  const floatingExpanded = floatingMode === 'expanded';
   const compact = floating && !floatingExpanded;
   const goal = chat?.goal?.status !== 'complete' ? chat?.goal : undefined;
   const hasQueuedMessages = useMessageQueues((state) => Boolean(state[active]?.items.length));
@@ -483,7 +472,7 @@ function ChatSessionView({
   );
 
   const measureCompactPanel = (panel: HTMLDivElement | null) => {
-    if (!panel || !onCompactInset || !floating || effectiveFloatingMode !== 'compact') return;
+    if (!panel || !onCompactInset || !floating || floatingMode !== 'compact') return;
     const measure = () => {
       const bottom = parseFloat(getComputedStyle(panel).bottom) || 0;
       onCompactInset(Math.ceil(panel.getBoundingClientRect().height + bottom));
@@ -506,7 +495,7 @@ function ChatSessionView({
         floating ? i18nT('chat.floating_dialogue', { value0: floatingTitle }) : i18nT('chat.chat')
       }
       data-floating-chat={floating ? '' : undefined}
-      data-floating-mode={floating ? effectiveFloatingMode : undefined}
+      data-floating-mode={floating ? floatingMode : undefined}
       data-prompt-menu-scope=""
       className={cn(
         'flex min-h-0 min-w-0 flex-col @container',
@@ -514,7 +503,7 @@ function ChatSessionView({
           ? 'absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto max-w-floating-chat rounded-floating-chat bg-surface shadow-raised touch:rounded-floating-chat-touch in-data-wallpaper:glass-thick'
           : 'chat-surface relative flex-1',
         floating && floatingExpanded && 'h-floating-chat-height',
-        floating && effectiveFloatingMode === 'minimized' && 'hidden',
+        floating && floatingMode === 'minimized' && 'hidden',
       )}
     >
       {floating ? (
@@ -635,12 +624,7 @@ function ChatSessionView({
                 bubble.focus();
               }}
             >
-              <DropdownMenuItem
-                onSelect={() => {
-                  if (minimized !== undefined) onMinimizedChange?.(true);
-                  else setFloatingMode('minimized');
-                }}
-              >
+              <DropdownMenuItem onSelect={() => setFloatingMode('minimized')}>
                 <MinusIcon />
                 {i18nT('chat.minimize_floating_dialogue')}
               </DropdownMenuItem>
@@ -796,7 +780,7 @@ function ChatSessionView({
   return (
     <div className="contents" ref={attachSession}>
       {panel}
-      {floating && minimized === undefined && floatingMode === 'minimized' && (
+      {floating && floatingMode === 'minimized' && (
         <IconButton
           ref={bubbleRef}
           data-floating-chat-toggle=""
