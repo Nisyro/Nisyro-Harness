@@ -9,6 +9,7 @@ import {
   type BrowserAction,
   type BrowserPreferences,
   type ChromeImportPhase,
+  type CommentSelection,
 } from '../contract';
 
 const bridge = typeof window === 'undefined' ? undefined : window.nisyro?.bridge;
@@ -50,6 +51,14 @@ export function act(action: BrowserAction, scope?: string) {
 }
 export function shortcut(listener: (input: { id: string; key: string }) => void) {
   return subscribe(browserContract, bridge, 'shortcut', listener);
+}
+export function onCommentPicked(
+  listener: (input: { id: string; selection: CommentSelection; snapshot: string | null }) => void,
+) {
+  return subscribe(browserContract, bridge, 'commentPicked', listener);
+}
+export function onCommentDismissed(listener: (input: { id: string; exitMode?: boolean }) => void) {
+  return subscribe(browserContract, bridge, 'commentDismissed', listener);
 }
 function changed(state: BrowserState) {
   const { pages, host } = useBrowser.getState();

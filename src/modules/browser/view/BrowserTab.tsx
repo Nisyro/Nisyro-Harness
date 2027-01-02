@@ -26,9 +26,16 @@ import {
   ExclamationCircleIcon,
   ClockIcon,
   TrashIcon,
+  CheckIcon,
+  ChatBubbleBottomCenterTextIcon,
+  DevicePhoneMobileIcon,
+  ComputerDesktopIcon,
+  ArrowsRightLeftIcon,
 } from '@heroicons/react/24/outline';
 import { StarIcon as FilledStarIcon } from '@heroicons/react/24/solid';
+import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
 import { Button } from '../../../ui/Button';
+import { cn } from '../../../ui/cn';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
 import type { TabId } from '../../../core/protocol/workbench';
@@ -38,6 +45,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from '../../../ui/DropdownMenu';
@@ -47,11 +59,61 @@ import {
   type BrowserTab,
   type BrowserState,
   type BrowserAction,
+  type CommentSelection,
+  type CommentStylePatch,
 } from '../contract';
 import { BrowserLibrary } from './BrowserLibrary';
 import { AgentActivity } from './AgentActivity';
-import { mountTab } from './placement';
-import { act as send, useBrowser, shortcut, failure, browserTitle } from './store';
+import { BrowserCommentPopover } from './BrowserCommentPopover';
+import { ClearBrowserDataDialog } from './ClearBrowserData';
+import { ImportChromeCookiesDialog } from './ImportChromeCookies';
+import { viewport, type ViewportController } from './placement';
+import {
+  act as send,
+  client,
+  useBrowser,
+  shortcut,
+  onCommentPicked,
+  onCommentDismissed,
+  failure,
+  browserTitle,
+} from './store';
+
+interface DevicePreset {
+  id: string;
+  labelKey: string;
+  width: number;
+  height: number;
+}
+
+const DEVICE_PRESETS: DevicePreset[] = [
+  { id: 'mobile', labelKey: 'browser.device_mobile', width: 390, height: 844 },
+  { id: 'mobile-sm', labelKey: 'browser.device_mobile_sm', width: 375, height: 667 },
+  { id: 'tablet', labelKey: 'browser.device_tablet', width: 768, height: 1024 },
+  { id: 'laptop', labelKey: 'browser.device_laptop', width: 1280, height: 800 },
+  { id: 'desktop', labelKey: 'browser.device_desktop', width: 1440, height: 900 },
+];
+
+function shortcutHint(key: string) {
+  const mac = typeof window !== 'undefined' && window.nisyro?.platform === 'darwin';
+  if (mac) return key.replace('Ctrl+Shift+', '⌘⇧').replace('Ctrl+', '⌘');
+  return key;
+}
+
+function formatCommentQuote(selection: CommentSelection) {
+  const lines = [
+    t('browser.comment_quote_header', { value0: selection.selector }),
+    selection.title ? `${selection.title} (${selection.url})` : selection.url,
+  ];
+  if (selection.text) lines.push(selection.text);
+  if (selection.diff.length > 0) {
+    lines.push(t('browser.comment_style_changes'));
+    for (const item of selection.diff) {
+      lines.push(`- ${item.property}: ${item.before} -> ${item.after}`);
+    }
+  }
+  return lines.filter(Boolean).join('\n').slice(0, 20000);
+}
 
 export function BrowserIcon({ tabId, className }: { tabId: TabId; className: string }) {
   const id = tabId.slice('browser:'.length);
@@ -103,15 +165,34 @@ export function BrowserLabel({ tabId, className }: { tabId: TabId; className: st
   );
 }
 
-export function BrowserTabView({ tabId }: { tabId: TabId }) {
+export function BrowserTabView({
+  tabId,
+  onQuote,
+  bottomInset = 0,
+}: {
+  tabId: TabId;
+  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
+  bottomInset?: number;
+}) {
   const id = tabId.slice('browser:'.length);
   const state = useBrowser((s) => s.pages[id]);
   const tab = state?.tabs.find((item) => item.id === id);
   const [confirm, setConfirm] = useState(false);
+  const [importCookiesOpen, setImportCookiesOpen] = useState(false);
+  const [clearDataOpen, setClearDataOpen] = useState(false);
   if (!state || !tab) return <div role="status">{t('browser.missing')}</div>;
   return (
     <>
-      <Page tab={tab} state={state} closeAll={() => setConfirm(true)} />
+      <Page
+        key={tab.id}
+        tab={tab}
+        state={state}
+        bottomInset={bottomInset}
+        onQuote={onQuote}
+        closeAll={() => setConfirm(true)}
+        openImportCookies={() => setImportCookiesOpen(true)}
+        openClearData={() => setClearDataOpen(true)}
+      />
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
@@ -121,6 +202,8 @@ export function BrowserTabView({ tabId }: { tabId: TabId }) {
         confirmLabel={t('browser.close_all')}
         onConfirm={() => send({ type: 'closeAll' }, state.scope)}
       />
+      <ImportChromeCookiesDialog open={importCookiesOpen} onOpenChange={setImportCookiesOpen} />
+      <ClearBrowserDataDialog open={clearDataOpen} onOpenChange={setClearDataOpen} />
     </>
   );
 }
@@ -128,11 +211,19 @@ export function BrowserTabView({ tabId }: { tabId: TabId }) {
 function Page({
   tab,
   state,
+  bottomInset,
+  onQuote,
   closeAll,
+  openImportCookies,
+  openClearData,
 }: {
   tab: BrowserTab;
   state: BrowserState;
+  bottomInset: number;
+  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
   closeAll: () => void;
+  openImportCookies: () => void;
+  openClearData: () => void;
 }) {
   const id = tab.id;
   const agent = useBrowser((s) => s.preferences?.agent);
@@ -145,6 +236,13 @@ function Page({
   const history = useBrowser((s) => s.preferences?.history);
   const items = state.actions?.filter((item) => item.tabId === id) ?? [];
   const [library, setLibrary] = useState(false);
+  const [devicePreset, setDevicePreset] = useState<DevicePreset | null>(null);
+  const [rotated, setRotated] = useState(false);
+  const [commentMode, setCommentMode] = useState(false);
+  const [picked, setPicked] = useState<CommentSelection | null>(null);
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
+  const viewportController = useRef<ViewportController | null>(null);
   const address = useRef<HTMLInputElement>(null);
   const saved = state.bookmarks.some((item) => item.url === tab.url);
   const empty = !tab.local && !tab.url;
@@ -155,6 +253,71 @@ function Page({
   const startFind = () => {
     setLibrary(false);
     setFind('');
+  };
+  const clearPicked = (revert: boolean) => {
+    setPicked(null);
+    viewportController.current?.setExternalFrozen(false);
+    void client.commentClear({ id, revert }).catch(failure);
+  };
+  const setCommentEnabled = (enabled: boolean) => {
+    if (enabled && (empty || Boolean(tab.error))) return;
+    setCommentMode(enabled);
+    if (!enabled) {
+      setPicked(null);
+      viewportController.current?.setExternalFrozen(false);
+    } else {
+      setLibrary(false);
+    }
+    void client.commentMode({ id, enabled }).catch(failure);
+  };
+  const toggleCommentMode = () => setCommentEnabled(!commentMode);
+  const selectAncestor = (index: number) => {
+    setCommentBusy(true);
+    void client
+      .commentSelectAncestor({ id, index })
+      .then((result) => {
+        if (!result) return;
+        setPicked(result.selection);
+        if (result.snapshot) viewportController.current?.setExternalSnapshot(result.snapshot);
+      })
+      .catch(failure)
+      .finally(() => setCommentBusy(false));
+  };
+  const applyCommentStyle = (patch: CommentStylePatch) => {
+    void client
+      .commentApplyStyle({ id, patch })
+      .then((result) => {
+        if (!result) return;
+        setPicked(result.selection);
+        if (result.snapshot) viewportController.current?.setExternalSnapshot(result.snapshot);
+      })
+      .catch(failure);
+  };
+  const submitComment = (text: string) => {
+    if (!picked || commentBusy) return;
+    setCommentBusy(true);
+    void client
+      .commentCommit({ id, keepStyles: true })
+      .then((result) => {
+        const finalSelection = result?.selection ?? picked;
+        const trimmed = text.trim();
+        const commentText =
+          trimmed ||
+          (finalSelection.diff.length > 0 ? t('browser.comment_default_style_prompt') : '');
+        if (commentText || finalSelection.diff.length > 0) {
+          onQuote?.(
+            {
+              quote: formatCommentQuote(finalSelection),
+              comment: commentText,
+            },
+            result?.image,
+          );
+        }
+        setPicked(null);
+        viewportController.current?.setExternalFrozen(false);
+      })
+      .catch(failure)
+      .finally(() => setCommentBusy(false));
   };
   function handle(key: string) {
     switch (key) {
@@ -169,6 +332,12 @@ function Page({
         break;
       case 'd':
         if (tab.url) act({ type: 'bookmark', id });
+        break;
+      case 'e':
+        toggleCommentMode();
+        break;
+      case 'h':
+        setLibrary((current) => !current);
         break;
       case 'l':
         address.current?.focus();
@@ -186,6 +355,9 @@ function Page({
       case 'r':
         act({ type: 'reload', id });
         break;
+      case 'hard-reload':
+        act({ type: 'hardReload', id });
+        break;
       case '+':
       case '=':
         zoom(tab.zoom + 0.1);
@@ -202,13 +374,20 @@ function Page({
     return true;
   }
   const keyDown = (event: KeyboardEvent) => {
-    const shortcut = browserShortcut(
+    if (event.key === 'Escape' && (picked || commentMode)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (picked) clearPicked(true);
+      else setCommentEnabled(false);
+      return;
+    }
+    const shortcutKey = browserShortcut(
       event.key,
       event.ctrlKey || event.metaKey,
       event.altKey,
       event.shiftKey,
     );
-    if (shortcut && handle(shortcut)) {
+    if (shortcutKey && handle(shortcutKey)) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -216,24 +395,71 @@ function Page({
   const bookmark = saved ? 'browser.unsave' : 'browser.save';
   const sound = tab.muted ? 'browser.unmute' : 'browser.mute';
   const loading = tab.loading ? 'browser.stop' : 'browser.reload';
+  const zoomPercent = Math.round(tab.zoom * 100);
   const open = (url: string) => {
     setLibrary(false);
     act({ type: 'navigate', id, address: url });
   };
+  const presetWidth = devicePreset ? (rotated ? devicePreset.height : devicePreset.width) : 0;
+  const presetHeight = devicePreset ? (rotated ? devicePreset.width : devicePreset.height) : 0;
+  const [attachCommentEvents] = useState(() => (node: HTMLDivElement | null) => {
+    if (!node) return;
+    const stopPicked = onCommentPicked((input) => {
+      if (input.id !== id) return;
+      setPicked(input.selection);
+      if (input.snapshot) viewportController.current?.setExternalSnapshot(input.snapshot);
+      viewportController.current?.setExternalFrozen(true);
+    });
+    const stopDismissed = onCommentDismissed((input) => {
+      if (input.id !== id) return;
+      setPicked(null);
+      viewportController.current?.setExternalFrozen(false);
+      if (input.exitMode) setCommentMode(false);
+    });
+    return () => {
+      stopPicked();
+      stopDismissed();
+      void client.commentMode({ id, enabled: false }).catch(() => undefined);
+    };
+  });
+  const [attachViewport] = useState(() => (node: HTMLDivElement | null) => {
+    if (!node) return;
+    const updateSize = () => {
+      const rect = node.getBoundingClientRect();
+      setViewportSize((prev) =>
+        prev.width === rect.width && prev.height === rect.height
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    };
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(node);
+    const stopViewport = viewport(node, id, {
+      register: (controller) => {
+        viewportController.current = controller;
+      },
+    });
+    return () => {
+      observer.disconnect();
+      stopViewport();
+    };
+  });
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
       onKeyDown={keyDown}
-      ref={(node) =>
-        node
-          ? shortcut((input) => {
-              if (input.id === id) handle(input.key);
-            })
-          : undefined
-      }
+      ref={attachCommentEvents}
     >
       <div
         data-browser-toolbar={empty ? 'empty' : 'page'}
+        ref={(node) =>
+          node
+            ? shortcut((input) => {
+                if (input.id === id) handle(input.key);
+              })
+            : undefined
+        }
         className="flex min-w-0 shrink-0 items-center gap-0.5 p-1 in-data-wallpaper:[&_button:not([aria-pressed=true])]:text-ink"
       >
         <IconButton
@@ -292,14 +518,24 @@ function Page({
             }}
           />
           {tab.url && (
-            <IconButton
-              size="xs"
-              aria-label={t(bookmark)}
-              title={t(bookmark)}
-              onClick={() => act({ type: 'bookmark', id })}
-            >
-              {saved ? <FilledStarIcon /> : <StarIcon />}
-            </IconButton>
+            <>
+              <IconButton
+                size="xs"
+                aria-label={t(bookmark)}
+                title={t(bookmark)}
+                onClick={() => act({ type: 'bookmark', id })}
+              >
+                {saved ? <FilledStarIcon /> : <StarIcon />}
+              </IconButton>
+              <IconButton
+                size="xs"
+                aria-label={t('browser.external')}
+                title={t('browser.external')}
+                onClick={() => act({ type: 'external', id })}
+              >
+                <ArrowTopRightOnSquareIcon />
+              </IconButton>
+            </>
           )}
         </form>
         {agent && state.activity && !state.paused && (
@@ -339,37 +575,127 @@ function Page({
             <QueueListIcon />
           </IconButton>
         )}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={empty || Boolean(tab.error)}
+          data-browser-comment-toggle=""
+          aria-pressed={commentMode}
+          aria-label={t('browser.comment')}
+          title={`${t('browser.comment')} (${shortcutHint('Ctrl+E')})`}
+          className={cn(
+            'shrink-0 gap-1 rounded-control px-2 text-ui-subhead',
+            commentMode ? 'bg-selected text-accent shadow-hairline' : 'text-ink-2 hover:text-ink',
+          )}
+          onClick={toggleCommentMode}
+        >
+          <ChatBubbleBottomCenterTextIcon className="size-4" />
+          <span>{t('browser.comment')}</span>
+        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton title={t('browser.more')} aria-label={t('browser.more')}>
               <EllipsisHorizontalIcon />
             </IconButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <div className="flex items-center justify-between gap-2 px-2 py-1">
-              <IconButton aria-label={t('browser.less')} onClick={() => zoom(tab.zoom - 0.1)}>
-                <MinusIcon />
-              </IconButton>
-              <Button variant="ghost" size="sm" onClick={() => zoom(1)}>
-                {Math.round(tab.zoom * 100)}%
-              </Button>
-              <IconButton aria-label={t('browser.more_zoom')} onClick={() => zoom(tab.zoom + 0.1)}>
-                <PlusIcon />
-              </IconButton>
-            </div>
-            <DropdownMenuSeparator />
+          <DropdownMenuContent align="end" className="w-64 overflow-y-auto">
+            <DropdownMenuLabel>{t('browser.menu_page')}</DropdownMenuLabel>
             <DropdownMenuItem disabled={empty} onSelect={startFind}>
               <MagnifyingGlassIcon />
               {t('browser.find')}
+              <DropdownMenuShortcut>{shortcutHint('Ctrl+F')}</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setActivity(!activity)}>
-              <QueueListIcon />
-              {t('browser.activity_title')}
+            <DropdownMenuItem disabled={empty || Boolean(tab.error)} onSelect={toggleCommentMode}>
+              <ChatBubbleBottomCenterTextIcon />
+              {t('browser.comment')}
+              {commentMode ? (
+                <CheckIcon className="ml-auto size-4 text-accent" />
+              ) : (
+                <DropdownMenuShortcut>{shortcutHint('Ctrl+E')}</DropdownMenuShortcut>
+              )}
             </DropdownMenuItem>
             <DropdownMenuItem data-browser-library-toggle="" onSelect={() => setLibrary(!library)}>
               <ClockIcon />
-              {t('browser.library')}
+              {t('browser.history_group')}
+              <DropdownMenuShortcut>{shortcutHint('Ctrl+H')}</DropdownMenuShortcut>
             </DropdownMenuItem>
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <span className="text-ui-body text-ink">{t('browser.zoom_label')}</span>
+              <div className="flex items-center gap-1">
+                <div className="inline-flex items-center rounded-control border border-line bg-surface">
+                  <IconButton
+                    size="xs"
+                    aria-label={t('browser.less')}
+                    onClick={() => zoom(tab.zoom - 0.1)}
+                  >
+                    <MinusIcon />
+                  </IconButton>
+                  <button
+                    type="button"
+                    className="min-w-12 border-x border-line px-1.5 text-center text-ui-subhead tabular-nums text-ink hover:bg-hover"
+                    onClick={() => zoom(1)}
+                  >
+                    {zoomPercent}%
+                  </button>
+                  <IconButton
+                    size="xs"
+                    aria-label={t('browser.more_zoom')}
+                    onClick={() => zoom(tab.zoom + 0.1)}
+                  >
+                    <PlusIcon />
+                  </IconButton>
+                </div>
+                <IconButton
+                  size="xs"
+                  disabled={zoomPercent === 100}
+                  aria-label={t('browser.zoom_reset')}
+                  title={t('browser.zoom_reset')}
+                  onClick={() => zoom(1)}
+                >
+                  <ArrowPathIcon />
+                </IconButton>
+              </div>
+            </div>
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('browser.device_preview')}</DropdownMenuLabel>
+            <DropdownMenuItem
+              onSelect={() => {
+                setDevicePreset(null);
+                setRotated(false);
+              }}
+            >
+              <ComputerDesktopIcon />
+              {t('browser.device_adaptive')}
+              {devicePreset === null && <CheckIcon className="ml-auto size-4 text-ink" />}
+            </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <DevicePhoneMobileIcon />
+                {t('browser.device_more_sizes')}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {DEVICE_PRESETS.map((preset) => (
+                  <DropdownMenuItem
+                    key={preset.id}
+                    onSelect={() => {
+                      setDevicePreset(preset);
+                      setRotated(false);
+                    }}
+                  >
+                    <span>{t(preset.labelKey)}</span>
+                    <span className="ml-auto pl-3 text-ui-caption tabular-nums text-ink-2">
+                      {preset.width}×{preset.height}
+                    </span>
+                    {devicePreset?.id === preset.id && <CheckIcon className="size-4 text-ink" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('browser.menu_actions')}</DropdownMenuLabel>
             <DropdownMenuItem
               disabled={!tab.url}
               onSelect={() => void navigator.clipboard.writeText(tab.url).catch(failure)}
@@ -397,14 +723,41 @@ function Page({
               {tab.muted ? <SpeakerWaveIcon /> : <SpeakerXMarkIcon />}
               {t(sound)}
             </DropdownMenuItem>
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('browser.menu_dev')}</DropdownMenuLabel>
+            <DropdownMenuItem disabled={empty} onSelect={() => act({ type: 'hardReload', id })}>
+              <ArrowPathIcon />
+              {t('browser.hard_reload')}
+              <DropdownMenuShortcut>{shortcutHint('Ctrl+Shift+R')}</DropdownMenuShortcut>
+            </DropdownMenuItem>
             <DropdownMenuItem disabled={empty} onSelect={() => act({ type: 'devtools', id })}>
               <CodeBracketIcon />
               {t('browser.devtools')}
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActivity(!activity)}>
+              <QueueListIcon />
+              {t('browser.activity_title')}
+            </DropdownMenuItem>
+
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('browser.menu_data')}</DropdownMenuLabel>
+            {window.nisyro?.platform === 'win32' && (
+              <DropdownMenuItem onSelect={openImportCookies}>
+                <GlobeAltIcon />
+                {t('browser.chrome_import')}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={openClearData}>
+              <TrashIcon />
+              {t('browser.data')}
+            </DropdownMenuItem>
+
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => act({ type: 'restore' })}>
               <ArrowUturnLeftIcon />
               {t('browser.restore')}
+              <DropdownMenuShortcut>{shortcutHint('Ctrl+Shift+T')}</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={closeAll}>
               <TrashIcon />
@@ -551,13 +904,21 @@ function Page({
         </div>
       )}
       {library || empty ? (
-        <BrowserLibrary
-          state={state}
-          open={open}
-          onReturn={empty ? undefined : () => setLibrary(false)}
-        />
+        <div
+          className="flex min-h-0 flex-1 flex-col"
+          style={bottomInset ? { paddingBottom: bottomInset } : undefined}
+        >
+          <BrowserLibrary
+            state={state}
+            open={open}
+            onReturn={empty ? undefined : () => setLibrary(false)}
+          />
+        </div>
       ) : tab.error ? (
-        <div className="grid flex-1 place-content-center justify-items-center gap-3 p-4">
+        <div
+          className="grid flex-1 place-content-center justify-items-center gap-3 p-4"
+          style={bottomInset ? { paddingBottom: bottomInset } : undefined}
+        >
           <ExclamationCircleIcon className="size-8 text-ink-2" />
           <h3 className="text-ui-body">{t('browser.failed')}</h3>
           <p className="break-all text-ui-callout text-ink-2">{tab.error}</p>
@@ -565,11 +926,79 @@ function Page({
         </div>
       ) : (
         <div
-          key={id}
-          ref={mountTab}
-          data-browser-tab={id}
-          className="min-h-0 flex-1 rounded-b-card bg-surface"
-        />
+          className="flex min-h-0 flex-1 flex-col"
+          style={bottomInset ? { paddingBottom: bottomInset } : undefined}
+        >
+          {devicePreset && (
+            <div
+              data-browser-device-bar=""
+              className="flex shrink-0 items-center justify-center gap-2 border-y border-line bg-inset px-3 py-1 text-ui-caption text-ink-2"
+            >
+              <span className="font-medium text-ink">{t(devicePreset.labelKey)}</span>
+              <span className="tabular-nums">
+                {presetWidth} × {presetHeight}
+              </span>
+              <IconButton
+                size="xs"
+                aria-label={t('browser.device_rotate')}
+                title={t('browser.device_rotate')}
+                onClick={() => setRotated(!rotated)}
+              >
+                <ArrowsRightLeftIcon />
+              </IconButton>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setDevicePreset(null);
+                  setRotated(false);
+                }}
+              >
+                {t('browser.device_adaptive')}
+              </Button>
+            </div>
+          )}
+          <div
+            className={cn(
+              'relative flex min-h-0 flex-1',
+              devicePreset && 'items-start justify-center bg-inset p-3',
+            )}
+          >
+            <div
+              className={cn(
+                'relative flex min-h-0 flex-col',
+                devicePreset ? 'max-h-full max-w-full shrink-0' : 'flex-1',
+              )}
+              style={
+                devicePreset
+                  ? { width: `${presetWidth}px`, height: `${presetHeight}px` }
+                  : undefined
+              }
+            >
+              <div
+                key={id}
+                ref={attachViewport}
+                data-browser-tab={id}
+                className={cn(
+                  'min-h-0 flex-1 overflow-hidden bg-surface',
+                  devicePreset ? 'rounded-card shadow-raised ring-1 ring-line' : 'rounded-b-card',
+                )}
+              />
+              {picked && (
+                <BrowserCommentPopover
+                  selection={picked}
+                  viewportWidth={viewportSize.width}
+                  viewportHeight={viewportSize.height}
+                  busy={commentBusy}
+                  onSelectAncestor={selectAncestor}
+                  onApplyStyle={applyCommentStyle}
+                  onDiscard={() => clearPicked(true)}
+                  onSubmit={submitComment}
+                />
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,0 +1,283 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BrowserState, CommentSelection } from '../../../../src/modules/browser/contract';
+
+const { api, listeners, nisyro } = vi.hoisted(() => {
+  const api: Record<string, (input: never) => unknown> = {};
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const nisyro = {
+    platform: 'win32',
+    bridge: {
+      invoke: async (channel: string, input: never) => api[channel]?.(input),
+      subscribe: (channel: string, listener: (payload: unknown) => void) => {
+        let bucket = listeners.get(channel);
+        if (!bucket) {
+          bucket = new Set();
+          listeners.set(channel, bucket);
+        }
+        bucket.add(listener);
+        return () => bucket?.delete(listener);
+      },
+    },
+  };
+  vi.stubGlobal('nisyro', nisyro);
+  return { api, listeners, nisyro };
+});
+
+import { BrowserTabView } from '../../../../src/modules/browser/view/BrowserTab';
+import { viewport } from '../../../../src/modules/browser/view/placement';
+import { useBrowser } from '../../../../src/modules/browser/view/store';
+
+function emitEvent(channel: string, payload: unknown) {
+  for (const listener of listeners.get(channel) ?? []) listener(payload);
+}
+
+let host: HTMLDivElement;
+let root: Root;
+let queryClient: QueryClient;
+
+const tabId = '11111111-1111-4111-8111-111111111111';
+
+function sampleSelection(): CommentSelection {
+  return {
+    id: 'sel-1',
+    selector: 'textarea.Input__tQsThG',
+    tag: 'textarea',
+    text: 'Ask anything',
+    url: 'https://github.com/',
+    title: 'GitHub',
+    rect: { x: 40, y: 60, width: 320, height: 80 },
+    ancestors: [
+      { index: 0, selector: 'textarea.Input__tQsThG', tag: 'textarea' },
+      { index: 1, selector: 'div.ComposerBox', tag: 'div' },
+    ],
+    selectedIndex: 0,
+    styles: {
+      color: '#1F2328',
+      fontFamily: 'Mona Sans VF',
+      fontSize: 14,
+      fontWeight: 400,
+      lineHeight: 21,
+      lineHeightUnit: 'px',
+      textAlign: 'left',
+      backgroundColor: '#000000',
+      backgroundAlpha: 0,
+      opacity: 100,
+      borderRadius: 12,
+    },
+    diff: [],
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  for (const key of Object.keys(api)) delete api[key];
+  listeners.clear();
+  api['browser:placement'] = vi.fn(async () => undefined);
+  api['browser:snapshot'] = vi.fn(async () => 'data:image/png;base64,AAAA');
+  api['browser:action'] = vi.fn(async () => undefined);
+  api['browser:commentMode'] = vi.fn(async () => undefined);
+  api['browser:commentClear'] = vi.fn(async () => undefined);
+  api['browser:commentApplyStyle'] = vi.fn(async () => ({
+    selection: {
+      ...sampleSelection(),
+      styles: { ...sampleSelection().styles, fontSize: 18 },
+      diff: [{ property: 'font-size', before: '14px', after: '18px' }],
+    },
+    snapshot: 'data:image/png;base64,BBBB',
+  }));
+  api['browser:commentCommit'] = vi.fn(async () => ({
+    selection: {
+      ...sampleSelection(),
+      diff: [{ property: 'font-size', before: '14px', after: '18px' }],
+    },
+  }));
+  vi.stubGlobal('nisyro', nisyro);
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const state: BrowserState = {
+    scope: 'session-1',
+    active: tabId,
+    paused: false,
+    recent: [],
+    bookmarks: [],
+    tabs: [
+      {
+        id: tabId,
+        title: 'GitHub',
+        url: 'https://github.com/',
+        local: false,
+        loading: false,
+        error: null,
+        back: true,
+        forward: false,
+        zoom: 1,
+        muted: false,
+        matches: '',
+      },
+    ],
+  };
+  useBrowser.setState({ pages: { [tabId]: state }, chromeImport: null });
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+describe('viewport snapshot backing', () => {
+  it('captures and displays a backing snapshot before detaching when an overlay overlaps the page', async () => {
+    const order: string[] = [];
+    api['browser:snapshot'] = vi.fn(async () => {
+      order.push('snapshot');
+      return 'data:image/png;base64,SNAP';
+    });
+    api['browser:placement'] = vi.fn(async ({ bounds }: { bounds: unknown }) => {
+      order.push(bounds ? 'attach' : 'detach');
+    });
+    const node = document.createElement('div');
+    node.getBoundingClientRect = () => new DOMRect(0, 40, 800, 600);
+    Object.defineProperty(node, 'checkVisibility', { value: () => true });
+    document.body.appendChild(node);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => node,
+    });
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    HTMLImageElement.prototype.decode = vi.fn(async () => undefined);
+
+    const stop = viewport(node, tabId);
+    expect(order).toEqual(['attach']);
+
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.getBoundingClientRect = () => new DOMRect(500, 45, 240, 300);
+    document.body.appendChild(menu);
+
+    await vi.waitFor(() => {
+      expect(order).toEqual(['attach', 'snapshot', 'detach']);
+    });
+    const img = node.querySelector<HTMLImageElement>('img[data-browser-snapshot]')!;
+    expect(img.hidden).toBe(false);
+    expect(img.src).toContain('data:image/png;base64,SNAP');
+
+    menu.remove();
+    await vi.waitFor(() => {
+      expect(order).toEqual(['attach', 'snapshot', 'detach', 'attach']);
+    });
+    expect(img.hidden).toBe(true);
+    stop();
+    node.remove();
+  });
+});
+
+describe('BrowserTabView comment mode and menu', () => {
+  it('toggles comment mode, opens comment popover on pick, and submits quote to chat', async () => {
+    const onQuote = vi.fn();
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <BrowserTabView tabId={`browser:${tabId}`} onQuote={onQuote} bottomInset={56} />
+        </QueryClientProvider>,
+      );
+    });
+
+    const toggle = host.querySelector<HTMLButtonElement>('[data-browser-comment-toggle]')!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(api['browser:commentMode']).toHaveBeenCalledWith({ id: tabId, enabled: true });
+
+    await act(async () => {
+      emitEvent('browser:commentPicked', {
+        id: tabId,
+        selection: sampleSelection(),
+        snapshot: 'data:image/png;base64,PICKED',
+      });
+    });
+
+    const popover = host.querySelector('[data-browser-comment-popover]')!;
+    expect(popover).toBeTruthy();
+
+    const styleToggle = popover.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!;
+    await act(async () => styleToggle.click());
+    expect(styleToggle.getAttribute('aria-pressed')).toBe('true');
+    expect(popover.textContent).toContain('textarea.Input__tQsThG');
+
+    const textarea = popover.querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+        textarea,
+        '把这里字号改大一点',
+      );
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const submit = popover.querySelector<HTMLButtonElement>('button[aria-label="发送到对话"]')!;
+    expect(submit.disabled).toBe(false);
+    await act(async () => submit.click());
+
+    expect(api['browser:commentCommit']).toHaveBeenCalledWith({ id: tabId, keepStyles: true });
+    expect(onQuote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        comment: '把这里字号改大一点',
+        quote: expect.stringContaining('textarea.Input__tQsThG'),
+      }),
+      undefined,
+    );
+    expect(host.querySelector('[data-browser-comment-popover]')).toBeNull();
+  });
+
+  it('renders reorganized menu groups with history, export, hard reload, and data actions', async () => {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <BrowserTabView tabId={`browser:${tabId}`} />
+        </QueryClientProvider>,
+      );
+    });
+
+    const more = host.querySelector<HTMLButtonElement>('button[aria-label="更多浏览器操作"]')!;
+    await act(async () => {
+      more.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu).toBeTruthy();
+    expect(menu.textContent).toContain('页面');
+    expect(menu.textContent).toContain('设备预览');
+    expect(menu.textContent).toContain('自适应');
+    expect(menu.textContent).toContain('开发');
+    expect(menu.textContent).toContain('强制重新加载');
+    expect(menu.textContent).toContain('数据');
+    expect(menu.textContent).toContain('从 Chrome 导入 Cookie');
+    expect(menu.textContent).toContain('清除浏览器数据');
+    expect(menu.querySelector('[data-browser-library-toggle]')).not.toBeNull();
+    expect(menu.querySelector('[data-browser-export-pdf]')).not.toBeNull();
+
+    const hardReload = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes('强制重新加载'),
+    )!;
+    await act(async () => hardReload.click());
+    expect(api['browser:action']).toHaveBeenCalledWith({
+      scope: 'session-1',
+      action: { type: 'hardReload', id: tabId },
+    });
+  });
+});

@@ -58,7 +58,7 @@ function DocumentSurface({ source, initialScroll, onScroll }: Props) {
   return (
     <div
       ref={mount}
-      className="min-h-0 flex-1 rounded-b-card text-ui-body text-danger"
+      className="min-h-0 flex-1 overflow-hidden rounded-b-card text-ui-body text-danger"
       aria-label={source.title}
     >
       {error}

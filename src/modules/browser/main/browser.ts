@@ -384,6 +384,10 @@ export class Browser {
             if (tab.state.error) void tab.load(tab.source ? localPage : tab.state.url);
             else wc.reload();
             break;
+          case 'hardReload':
+            if (tab.state.error) void tab.load(tab.source ? localPage : tab.state.url);
+            else wc.reloadIgnoringCache();
+            break;
           case 'stop':
             wc.stop();
             break;
@@ -435,6 +439,13 @@ export class Browser {
 }
 export function listBrowsers() {
   return Array.from(sessions.values(), (owner) => owner.state());
+}
+export function findTab(id: string): Tab | undefined {
+  for (const session of sessions.values()) {
+    const tab = session.tabs.get(id);
+    if (tab) return tab;
+  }
+  return undefined;
 }
 export function browser(scope: string) {
   let current = sessions.get(scope);

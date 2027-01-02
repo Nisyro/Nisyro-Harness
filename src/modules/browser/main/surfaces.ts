@@ -18,6 +18,9 @@ const surfaces = new Map<string, Surface>();
 export function place(id: string, lease: string, bounds: Bounds | null) {
   surfaces.get(id)?.place(lease, bounds);
 }
+export function snapshotSurface(id: string): Promise<string | null> {
+  return surfaces.get(id)?.snapshot() ?? Promise.resolve(null);
+}
 export function detachSurfaces() {
   for (const surface of surfaces.values()) surface.detach();
 }
@@ -107,6 +110,15 @@ export class Surface {
       this.parent = parent;
       parent.contentView.addChildView(this.frame);
       this.view.setVisible(true);
+    }
+  }
+  async snapshot(): Promise<string | null> {
+    if (this.contents.isDestroyed()) return null;
+    try {
+      const image = await this.contents.capturePage();
+      return image.isEmpty() ? null : image.toDataURL();
+    } catch {
+      return null;
     }
   }
   detach() {

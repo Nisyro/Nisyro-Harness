@@ -4,6 +4,7 @@ import { registerCommandDomain } from '../../core/capabilities/commands';
 import { browserContract } from './contract';
 import {
   browser,
+  findTab,
   listBrowsers,
   clearBrowsers,
   clearBrowserData,
@@ -15,7 +16,7 @@ import {
   unmountDocument,
   updatePreferences,
 } from './main/browser';
-import { place, detachSurfaces } from './main/surfaces';
+import { place, detachSurfaces, snapshotSurface } from './main/surfaces';
 import { collectChromeCookies, listChromeAccounts, progressReporter } from './main/chrome-cookies';
 import { emit } from '../../core/ports';
 import { webProfile } from './main/profile';
@@ -40,6 +41,19 @@ export const browserModule = defineModule({
     state: (scope) => browser(scope).state(),
     action: ({ scope, action }) => browser(scope).act(action),
     placement: ({ id, lease, bounds }) => place(id, lease, bounds),
+    snapshot: snapshotSurface,
+    commentMode: async ({ id, enabled }) => {
+      await findTab(id)?.comment.setEnabled(enabled);
+    },
+    commentSelectAncestor: ({ id, index }) =>
+      findTab(id)?.comment.selectAncestor(index) ?? Promise.resolve(null),
+    commentApplyStyle: ({ id, patch }) =>
+      findTab(id)?.comment.applyStyle(patch) ?? Promise.resolve(null),
+    commentClear: async ({ id, revert }) => {
+      await findTab(id)?.comment.clear(revert);
+    },
+    commentCommit: ({ id, keepStyles }) =>
+      findTab(id)?.comment.commit(keepStyles) ?? Promise.resolve(null),
     mount: ({ id, source, top }) => mountDocument(id, source, top),
     unmount: unmountDocument,
     preferences,
