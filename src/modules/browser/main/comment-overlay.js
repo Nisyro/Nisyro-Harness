@@ -91,7 +91,7 @@ export default function commentOverlay(request) {
     for (let node = el; node && parts.length < 12; node = node.parentElement) {
       const tag = node.localName;
       if (node.id && globalThis.CSS?.escape && document.getElementById(node.id) === node) {
-        parts.unshift(tag + '#' + CSS.escape(node.id));
+        parts.unshift(tag + '#' + window.CSS.escape(node.id));
         break;
       }
       let index = 1;
