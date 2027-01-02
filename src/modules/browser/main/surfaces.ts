@@ -18,6 +18,9 @@ const surfaces = new Map<string, Surface>();
 export function place(id: string, lease: string, bounds: Bounds | null) {
   surfaces.get(id)?.place(lease, bounds);
 }
+export function snapshotSurface(id: string): Promise<string | null> {
+  return surfaces.get(id)?.snapshot() ?? Promise.resolve(null);
+}
 export function detachSurfaces() {
   for (const surface of surfaces.values()) surface.detach();
 }
@@ -28,6 +31,8 @@ export class Surface {
   readonly contents: WebContents;
   private parent: BrowserWindow | null = null;
   private lease = '';
+  private emulation = '';
+  previewScale = 1;
   constructor(
     readonly id: string,
     partition: Session,
@@ -93,21 +98,60 @@ export class Surface {
       return;
     }
     this.lease = lease;
+    const reattach = parent !== this.parent;
+    if (reattach) this.detach();
     const { width, height } = rect;
     const radius = Math.min(
       Math.round((bounds.radius ?? 0) * zoom),
       Math.floor(Math.min(width, height) / 2),
     );
     this.frame.setBounds(rect);
-    this.clip.setBounds({ x: 0, y: -radius, width, height: height + radius });
+    const offset = bounds.device ? 0 : radius;
+    this.clip.setBounds({ x: 0, y: -offset, width, height: height + offset });
     this.clip.setBorderRadius(radius);
-    this.view.setBounds({ x: 0, y: radius, width, height });
-    if (parent !== this.parent) {
-      this.detach();
+    this.view.setBounds({ x: 0, y: offset, width, height });
+    const device = bounds.device;
+    const scale = device ? Math.min(width / device.width, height / device.height) : 1;
+    const key = device ? JSON.stringify([device, scale]) : '';
+    if (this.emulation !== key) {
+      if (device)
+        this.contents.enableDeviceEmulation({
+          screenPosition: 'desktop',
+          screenSize: device,
+          viewPosition: { x: 0, y: 0 },
+          deviceScaleFactor: 0,
+          viewSize: device,
+          scale,
+        });
+      else this.contents.disableDeviceEmulation();
+      this.emulation = key;
+      this.previewScale = scale;
+    }
+    if (reattach) {
       this.parent = parent;
-      parent.contentView.addChildView(this.frame);
+      parent.contentView.addChildView(this.frame, 0);
       this.view.setVisible(true);
     }
+  }
+  private async captureWithTimeout(timeoutMs = 500): Promise<Electron.NativeImage | null> {
+    if (this.contents.isDestroyed()) return null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const capture = this.contents.capturePage().catch(() => null);
+      const timeout = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+        timer.unref();
+      });
+      return await Promise.race([capture, timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  async snapshot(): Promise<string | null> {
+    if (this.contents.isDestroyed()) return null;
+    const image = await this.captureWithTimeout(900);
+    if (!image || image.isEmpty()) return null;
+    return 'data:image/jpeg;base64,' + image.toJPEG(90).toString('base64');
   }
   detach() {
     if (this.parent && !this.parent.isDestroyed())

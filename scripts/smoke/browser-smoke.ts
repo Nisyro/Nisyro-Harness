@@ -101,7 +101,10 @@ async function run(window: BrowserWindow) {
     }
     return result;
   }
-  const views = () => children(window.contentView);
+  const views = () =>
+    children(window.contentView).filter(
+      ({ child }) => child.webContents.getURL() !== 'about:blank',
+    );
   const nativeFrame = async (width: number, height: number) => {
     const sources = await desktopCapturer.getSources({
       types: ['window'],
@@ -216,7 +219,9 @@ async function run(window: BrowserWindow) {
     );
     const inset = Math.floor((radius * window.webContents.getZoomFactor()) / 6);
     assert.ok(inset > 0);
-    await wc.executeJavaScript('document.documentElement.style.background = "rgb(240,20,30)"');
+    await wc.executeJavaScript(
+      'document.documentElement.style.cssText = "background:rgb(240,20,30);scrollbar-width:none"',
+    );
     try {
       await wait(async () => {
         const frame = await nativeFrame(width, height);
@@ -235,9 +240,606 @@ async function run(window: BrowserWindow) {
         );
       }, 'native web content square at the top and clipped at both bottom corners');
     } finally {
-      await wc.executeJavaScript('document.documentElement.style.removeProperty("background")');
+      await wc.executeJavaScript('document.documentElement.style.cssText=""');
     }
   }
+  const floating = '[data-floating-chat]';
+  const editor = '[data-browser-comment-popover]';
+  const layer = async (kind: string) => {
+    for (const { child } of children(window.contentView)) {
+      if (
+        child.webContents.getURL() === 'about:blank' &&
+        (await child.webContents.executeJavaScript(
+          'window.name.startsWith(' + JSON.stringify('nisyro-' + kind + '-') + ')',
+        ))
+      )
+        return child;
+    }
+    return null;
+  };
+  const inLayer = async (kind: string, code: string) =>
+    (await layer(kind))?.webContents.executeJavaScript(code);
+  const click = (selector: string) => {
+    const code = 'document.querySelector(' + JSON.stringify(selector) + ').click()';
+    return selector.startsWith(floating)
+      ? inLayer('chat', code)
+      : selector.startsWith(editor)
+        ? inLayer('comment', code)
+        : js(code);
+  };
+  const clearToolbar = () =>
+    js(`(() => {
+    const style=getComputedStyle(document.querySelector('[data-browser-toolbar]'));
+    return style.backgroundColor==='rgba(0, 0, 0, 0)' && style.backdropFilter==='none';
+  })()`);
+  const glassToolbar = () =>
+    js(`(() => {
+    const toolbar=getComputedStyle(document.querySelector('[data-browser-toolbar=page]'));
+    const sidebar=getComputedStyle(document.querySelector('.app-sidebar'));
+    return toolbar.backgroundColor===sidebar.backgroundColor &&
+      toolbar.backdropFilter.includes('blur('+toolbar.getPropertyValue('--glass-blur').trim()+')');
+  })()`);
+  await wait(glassToolbar, 'glass toolbar next to web content');
+  const deviceBar = '[data-browser-device-bar]';
+  await js(
+    `document.querySelector('button[aria-label="更多浏览器操作"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}))`,
+  );
+  await wait(
+    () =>
+      js(
+        `[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent.includes('更多尺寸'))`,
+      ),
+    'device menu',
+  );
+  await js(
+    `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.includes('更多尺寸')).dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowRight'}))`,
+  );
+  await wait(
+    () =>
+      js(
+        `[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent.includes('小屏手机'))`,
+      ),
+    'device presets',
+  );
+  await js(
+    `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.includes('小屏手机')).click()`,
+  );
+  const previewFits = async (width: number, height: number) => {
+    const frame = await js(`(() => {
+      const stage=document.querySelector('[data-device-stage]');
+      const a=stage.getBoundingClientRect();const r=document.querySelector('[data-browser-tab]').getBoundingClientRect();
+      const pad=parseFloat(getComputedStyle(stage).paddingLeft);
+      return {width:r.width,height:r.height,centered:Math.abs(r.left+r.right-a.left-a.right)<1 && Math.abs(r.top+r.bottom-a.top-a.bottom)<1,full:Math.abs(Math.min(a.width-r.width,a.height-r.height)-2*pad)<1};
+    })()`);
+    const viewport = await wc.executeJavaScript('[innerWidth,innerHeight]');
+    return (
+      views().some(({ child }) => child === embedded) &&
+      frame.centered &&
+      frame.full &&
+      Math.abs(frame.width / frame.height - width / height) < 0.01 &&
+      viewport[0] === width &&
+      viewport[1] === height &&
+      embedded.getBounds().y === 0 &&
+      Math.abs(embedded.getBounds().width - frame.width * window.webContents.getZoomFactor()) <= 1
+    );
+  };
+  await wait(() => previewFits(375, 667), 'portrait preview with rounded top corners');
+  const balanced = () =>
+    js(`(() => {
+    const bar=document.querySelector('[data-browser-device-bar]');
+    const [label,size,rotate,reset]=bar.children;
+    const icon=rotate.querySelector('svg').getBoundingClientRect();
+    const text=document.createRange();text.selectNodeContents(reset);
+    const left=icon.left-size.getBoundingClientRect().right;
+    const right=text.getBoundingClientRect().left-icon.right;
+    return getComputedStyle(bar).borderBottomWidth==="0px" && left>0 && Math.abs(left-right)<1 && new Set([label,size,reset].map(node=>getComputedStyle(node).fontSize)).size===1;
+  })()`);
+  await wait(balanced, 'balanced device controls');
+  await wait(
+    () =>
+      js(`(() => {
+    const surface=document.querySelector('[data-device-stage]').parentElement;
+    const preview=getComputedStyle(surface);
+    return preview.backgroundColor==='rgba(0, 0, 0, 0)' &&
+      preview.backdropFilter===preview.getPropertyValue('--wallpaper-chat-filter').trim();
+  })()`),
+    'light chat blur on preview',
+  );
+  await wait(clearToolbar, 'transparent toolbar above device controls');
+  const stageBottom = () =>
+    js('document.querySelector("[data-device-stage]").getBoundingClientRect().bottom');
+  const paneBottom = () =>
+    js(
+      'document.querySelector("[data-device-stage]").closest("[role=tabpanel]").getBoundingClientRect().bottom',
+    );
+  const compactFits = async () => {
+    const chat = await layer('chat');
+    const top = await inLayer(
+      'chat',
+      'document.querySelector("[data-floating-mode=compact]")?.getBoundingClientRect().top',
+    );
+    return (
+      chat &&
+      Math.abs(
+        chat.getBounds().y / window.webContents.getZoomFactor() + top - (await stageBottom()),
+      ) <= 1 &&
+      (await previewFits(375, 667))
+    );
+  };
+  await wait(compactFits, 'device preview above compact chat');
+  const compactBottom = await stageBottom();
+  const expandButton = floating + ' header button[aria-expanded]';
+  await click(expandButton);
+  await wait(
+    async () =>
+      (await inLayer('chat', '!!document.querySelector("[data-floating-mode=expanded]")')) &&
+      Math.abs((await stageBottom()) - compactBottom) <= 1 &&
+      (await previewFits(375, 667)),
+    'expanded history keeps compact inset',
+  );
+  await capture('browser-device-expanded');
+  await click(expandButton);
+  await wait(compactFits, 'restore compact inset');
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-floating-options]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`,
+  );
+  await wait(
+    () => inLayer('chat', '!!document.querySelector("[role=menuitem]")'),
+    'minimize preview chat menu',
+  );
+  await inLayer('chat', 'document.querySelector("[role=menuitem]").click()');
+  await wait(
+    async () =>
+      Math.abs((await stageBottom()) - (await paneBottom())) <= 1 && (await previewFits(375, 667)),
+    'minimized chat frees device preview',
+  );
+  await capture('browser-device-minimized');
+  await inLayer('chat', 'document.querySelector("[data-floating-chat-toggle]").click()');
+  await wait(compactFits, 'restored chat reserves compact inset');
+  await capture('browser-device-portrait');
+  const handle = await js(
+    `(() => {const r=document.querySelector('[data-device-resize=right]').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`,
+  );
+  window.webContents.focus();
+  window.webContents.sendInputEvent({
+    type: 'mouseDown',
+    ...handle,
+    button: 'left',
+    clickCount: 1,
+  });
+  window.webContents.sendInputEvent({
+    type: 'mouseMove',
+    x: handle.x + 32,
+    y: handle.y,
+    modifiers: ['leftbuttondown'],
+  });
+  await wait(
+    () => wc.executeJavaScript('innerWidth>375 && innerHeight===667'),
+    'drag right edge of device preview',
+  );
+  window.webContents.sendInputEvent({
+    type: 'mouseUp',
+    x: handle.x + 32,
+    y: handle.y,
+    button: 'left',
+    clickCount: 1,
+  });
+  await js(
+    `document.querySelector('[data-device-resize=right]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`,
+  );
+  await wait(() => previewFits(375, 667), 'reset device preview');
+  await js('document.querySelector("' + deviceBar + ' button").click()');
+  await wait(() => previewFits(667, 375), 'landscape preview retaining rounded corners');
+  await wait(balanced, 'balanced rotated controls');
+  await capture('browser-device-landscape');
+  await js('document.querySelector("' + deviceBar + ' button:last-child").click()');
+  await wait(
+    () => embedded.getBounds().y > 0 && views().some(({ child }) => child === embedded),
+    'adaptive preview restores square top',
+  );
+  const livePage = async () => {
+    const rect = await js(
+      'document.querySelector("[data-browser-tab]").getBoundingClientRect().toJSON()',
+    );
+    const bounds = views().find(({ child }) => child === embedded)?.bounds;
+    const zoom = window.webContents.getZoomFactor();
+    return (
+      bounds &&
+      bounds.height > 0 &&
+      Math.abs(rect.height * zoom - bounds.height) <= 1 &&
+      Math.abs(rect.width * zoom - bounds.width) <= 1
+    );
+  };
+  await wait(
+    () => inLayer('chat', '!!document.querySelector("[data-floating-mode=compact]")'),
+    'compact browser chat',
+  );
+  await wait(glassToolbar, 'restore glass above adaptive web content');
+  await wait(livePage, 'compact live viewport');
+  const compactHeight = embedded.getBounds().height;
+  const chatLayer = await layer('chat');
+  assert.ok(chatLayer);
+  const backdrop = window.contentView.children[window.contentView.children.indexOf(chatLayer) - 1];
+  assert.ok(backdrop && !(backdrop instanceof WebContentsView));
+  await wait(async () => {
+    const box = backdrop.getBounds();
+    const panel = await inLayer(
+      'chat',
+      'document.querySelector("[data-floating-chat]").getBoundingClientRect().toJSON()',
+    );
+    const zoom = window.webContents.getZoomFactor();
+    const frame = chatLayer.getBounds();
+    return (
+      backdrop.getVisible() &&
+      Math.abs(box.width - panel.width * zoom) <= 1 &&
+      Math.abs(box.height - panel.height * zoom) <= 1 &&
+      Math.abs(box.x - frame.x - panel.x * zoom) <= 1 &&
+      Math.abs(box.y - frame.y - panel.y * zoom) <= 1
+    );
+  }, 'blur confined to floating chat panel');
+  if (process.env.NISYRO_SMOKE_CAPTURE) {
+    await wc.executeJavaScript(
+      `document.body.style.background='repeating-linear-gradient(90deg, #202020 0 8px, white 8px 16px)'`,
+    );
+    await capture('browser-chat-blur');
+    await wc.executeJavaScript('document.body.style.background=""');
+  }
+  chatLayer.webContents.focus();
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-floating-options]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`,
+  );
+  await wait(
+    () =>
+      inLayer(
+        'chat',
+        `(() => {
+    const trigger=document.querySelector('[data-floating-options]').getBoundingClientRect();
+    const menu=document.querySelector('[role=menu]')?.getBoundingClientRect();
+    return menu && menu.top>=0 && menu.bottom<=trigger.top+1 && trigger.top-menu.bottom<12 && Math.abs(menu.right-trigger.right)<12 && menu.bottom<=innerHeight;
+  })()`,
+      ),
+    'minimize menu next to floating options',
+  );
+  await capture('browser-floating-options');
+  await inLayer('chat', `document.querySelector('[role=menuitem]').click()`);
+  await wait(async () => {
+    const bubble = chatLayer.getBounds();
+    const page = embedded.getBounds();
+    return (
+      bubble.width < 100 &&
+      bubble.x + bubble.width > page.x + page.width - 40 &&
+      bubble.y + bubble.height > page.y + page.height - 40 &&
+      (await inLayer('chat', '!!document.querySelector("[data-floating-chat-toggle]")'))
+    );
+  }, 'minimized bubble at lower right');
+  await capture('browser-floating-minimized');
+  await inLayer('chat', `document.querySelector('[data-floating-chat-toggle]').click()`);
+  await wait(
+    async () => chatLayer.getBounds().width > 100 && (await livePage()),
+    'restore floating chat',
+  );
+  await click(floating + ' header button[aria-expanded]');
+  await wait(
+    async () =>
+      embedded.getBounds().height === compactHeight &&
+      (await livePage()) &&
+      (await inLayer('chat', '!!document.querySelector("[data-floating-mode=expanded]")')),
+    'expanded live viewport',
+  );
+  await wc.executeJavaScript(
+    `const bottom=document.createElement('button');bottom.textContent='bottom';bottom.style.cssText='position:fixed;bottom:0;left:0;height:32px;margin:0';bottom.onclick=()=>bottom.dataset.clicked='yes';document.body.append(bottom);document.body.style.minHeight="160vh";true`,
+  );
+  const clickPage = async (selector: string) => {
+    const { x, y } = await wc.executeJavaScript(
+      '(() => {const r=document.querySelector(' +
+        JSON.stringify(selector) +
+        ').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()',
+    );
+    wc.focus();
+    for (const type of ['mouseDown', 'mouseUp'] as const)
+      wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+  };
+  await clickPage('body > button:last-child');
+  await wait(
+    () => wc.executeJavaScript('bottom.dataset.clicked === "yes"'),
+    'clickable page bottom',
+  );
+  await wc.executeJavaScript('bottom.remove()');
+  await wait(
+    () => wc.executeJavaScript('document.documentElement.scrollHeight > innerHeight'),
+    'scrollable fixture',
+  );
+  await wait(async () => {
+    if (await wc.executeJavaScript('scrollY > 0')) return true;
+    wc.focus();
+    wc.sendInputEvent({ type: 'mouseMove', x: 40, y: 40 });
+    wc.sendInputEvent({
+      type: 'mouseWheel',
+      x: 40,
+      y: 40,
+      deltaY: -160,
+      deltaX: 0,
+      canScroll: true,
+    });
+    return false;
+  }, 'scrolling with expanded chat');
+  await wc.executeJavaScript('scrollTo(0,0);document.body.style.minHeight=""');
+  await wait(() => wc.executeJavaScript('scrollY === 0'), 'restore scroll');
+  await click(floating + ' header button[aria-expanded]');
+  await wait(
+    async () => embedded.getBounds().height === compactHeight && (await livePage()),
+    'restored live viewport',
+  );
+  await click('[data-browser-comment-toggle]');
+  await wait(
+    () => wc.executeJavaScript('!!document.getElementById("__nisyro-comment-overlay")'),
+    'comment overlay',
+  );
+  await wc.executeJavaScript(`(() => {
+    const heading=document.querySelector('h2');
+    for(const name of ['Intro__header','Intro__content','Primer_Brand__Grid-module__Grid__column','Primer_Brand__Grid-module__Grid']){
+      const wrapper=document.createElement('div');wrapper.className=name;
+      heading.replaceWith(wrapper);wrapper.append(heading);
+    }
+  })()`);
+  await clickPage('h2');
+  await wait(
+    () => inLayer('comment', '!!document.querySelector("[data-browser-comment-popover]")'),
+    'comment editor',
+  );
+  const alignedFooter = () =>
+    inLayer(
+      'comment',
+      `(() => {
+    const panel=document.querySelector('[data-browser-comment-popover]');
+    if(!panel)return false;
+    const footer=panel.lastElementChild;
+    const box=panel.getBoundingClientRect();
+    const left=footer.firstElementChild.getBoundingClientRect().left-box.left;
+    const right=box.right-footer.lastElementChild.getBoundingClientRect().right;
+    const noGutter=element=>element.scrollHeight>element.clientHeight||element.offsetWidth===element.clientWidth;
+    return Math.abs(left-right)<1 && footer.offsetWidth===panel.clientWidth && panel.offsetWidth-panel.clientWidth===2 && noGutter(panel.querySelector('textarea')) && noGutter(panel.children[1]);
+  })()`,
+    );
+  await wait(alignedFooter, 'compact footer alignment without scrollbar');
+  await click(editor + ' button[aria-pressed]');
+  await wait(alignedFooter, 'expanded footer alignment independent of scrollbar');
+  assert.equal(embedded.getBounds().height, compactHeight);
+  await wait(livePage, 'live comment preview');
+  const panelFits = async () => {
+    const panel = (await layer('comment'))?.getBounds();
+    const page = views().find(({ child }) => child === embedded)?.bounds;
+    if (!panel || !page || panel.height < 100) return false;
+    const target = await wc.executeJavaScript(
+      'document.querySelector("h2").getBoundingClientRect().toJSON()',
+    );
+    const inset = 10 * window.webContents.getZoomFactor();
+    const noRoom =
+      Math.max(target.top, page.height - target.bottom) < panel.height + 2 * inset &&
+      Math.max(target.left, page.width - target.right) < panel.width + 2 * inset;
+    const atEdge =
+      Math.abs(panel.y - page.y - inset) <= 1 ||
+      Math.abs(page.y + page.height - panel.y - panel.height - inset) <= 1;
+    return (
+      panel.x >= page.x &&
+      panel.x + panel.width <= page.x + page.width + 1 &&
+      (panel.y >= page.y + target.bottom ||
+        panel.x >= page.x + target.right ||
+        panel.x + panel.width <= page.x + target.left ||
+        panel.y + panel.height <= page.y + target.top ||
+        (noRoom && atEdge)) &&
+      panel.y + panel.height <= page.y + page.height + 1 &&
+      (await inLayer(
+        'comment',
+        `(() => {
+      const panel=document.querySelector('[data-browser-comment-popover]');
+      return panel.scrollWidth===panel.clientWidth && panel.children[1].scrollWidth===panel.children[1].clientWidth && panel.lastElementChild.getBoundingClientRect().bottom<=innerHeight+1;
+    })()`,
+      ))
+    );
+  };
+  await wait(panelFits, 'anchored comment panel');
+  await wait(
+    () =>
+      inLayer(
+        'comment',
+        `(() => { const field=document.querySelector('textarea');const style=getComputedStyle(field);const root=getComputedStyle(document.documentElement);const ctx=document.createElement('canvas').getContext('2d');ctx.font=style.font;return parseFloat(style.fontSize)===parseFloat(root.fontSize)*0.875 && parseFloat(getComputedStyle(document.querySelector('[role=combobox]')).fontSize)===parseFloat(root.fontSize)*0.8125 && ctx.measureText(field.placeholder).width<=field.clientWidth && !document.querySelector('select')&&field.scrollHeight<=field.clientHeight&&field.scrollWidth<=field.clientWidth; })()`,
+      ),
+    'single-line placeholder',
+  );
+  await capture('browser-comment-editor');
+  const commentLayer = await layer('comment');
+  assert.ok(commentLayer);
+  commentLayer.webContents.focus();
+  const original = commentLayer.getBounds();
+  const grip = await inLayer(
+    'comment',
+    `(() => {const r=document.querySelector('[data-comment-drag]').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`,
+  );
+  const globalX = window.getContentBounds().x + original.x + grip.x;
+  const globalY = window.getContentBounds().y + original.y + grip.y;
+  commentLayer.webContents.sendInputEvent({
+    type: 'mouseDown',
+    globalX,
+    globalY,
+    ...grip,
+    button: 'left',
+    clickCount: 1,
+  });
+  commentLayer.webContents.sendInputEvent({
+    type: 'mouseMove',
+    x: grip.x + 42,
+    globalX: globalX + 42,
+    globalY,
+    y: grip.y,
+    modifiers: ['leftbuttondown'],
+  });
+  await wait(() => Math.abs(commentLayer.getBounds().x - original.x) > 15, 'move comment panel');
+  commentLayer.webContents.sendInputEvent({
+    type: 'mouseUp',
+    globalX: globalX + 42,
+    globalY,
+    ...grip,
+    button: 'left',
+    clickCount: 1,
+  });
+  await inLayer(
+    'comment',
+    `document.querySelector('[data-comment-drag]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`,
+  );
+  await wait(() => commentLayer.getBounds().x === original.x, 'reset comment panel');
+  await click(editor + ' [role=combobox]');
+  await capture('browser-dom-menu');
+  await wait(
+    () =>
+      inLayer(
+        'comment',
+        `(() => {
+    const menu=document.querySelector('[role=listbox]');
+    if(!menu)return false;
+    const r=menu.getBoundingClientRect();
+    const rows=menu.querySelectorAll('[role=option]');
+    return rows.length>=5 && r.left>=0 && r.right<=innerWidth+1 && r.width>document.querySelector('[role=combobox]').offsetWidth && rows[0].querySelector('span').offsetLeft<rows[rows.length-1].querySelector('span').offsetLeft && rows[rows.length-1].ariaSelected==='true' && !!rows[rows.length-1].querySelector('svg');
+  })()`,
+      ),
+    'DOM hierarchy',
+  );
+  await inLayer(
+    'comment',
+    `document.querySelector('[role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
+  );
+  await wait(panelFits, 'dismiss DOM menu without losing editor');
+  await inLayer(
+    'comment',
+    `(() => {
+    const input=document.querySelector('[data-browser-comment-popover] input[inputmode=decimal]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'32');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`,
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript('getComputedStyle(document.querySelector("h2")).fontSize === "32px"'),
+    'live style edit',
+  );
+  await capture('browser-comment-preview');
+  const changeBox = async (values: Record<string, string>) =>
+    inLayer(
+      'comment',
+      `(() => {
+    const groups=document.querySelectorAll('[data-browser-comment-popover] section');
+    const fields=[groups[1].querySelector('input[type=color]'),...Array.from(groups[1].querySelectorAll('input[inputmode=decimal]')).slice(-1),...groups[2].querySelectorAll('input')];
+    const names=['color','border','width','height','padding','paddingTop','paddingRight','paddingBottom','paddingLeft','margin','marginTop','marginRight','marginBottom','marginLeft'];
+    for(const [key,value] of Object.entries(${JSON.stringify(values)})) {
+      const input=fields[names.indexOf(key)];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    groups[2].scrollIntoView({block:'end'});
+  })()`,
+    );
+  await changeBox({ border: '3', width: '256.2', height: '41', padding: '16', margin: '4' });
+  await wait(
+    () => wc.executeJavaScript('document.querySelector("h2").style.paddingLeft==="16px"'),
+    'uniform padding',
+  );
+  await changeBox({ paddingRight: '12', paddingBottom: '0', marginLeft: '-5' });
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        `(() => {const s=document.querySelector('h2').style;return s.width==='256.2px'&&s.height==='41px'&&s.borderTopWidth==='3px'&&s.paddingTop==='16px'&&s.paddingRight==='12px'&&s.paddingBottom==='0px'&&s.marginLeft==='-5px'&&s.marginRight==='4px'})()`,
+      ),
+    'mixed box attributes',
+  );
+  await click(editor + ' [role=switch]');
+  await wait(
+    () =>
+      wc.executeJavaScript('getComputedStyle(document.querySelector("h2")).visibility==="hidden"'),
+    'visibility switch',
+  );
+  await click(editor + ' [role=switch]');
+  await wait(
+    () =>
+      wc.executeJavaScript('getComputedStyle(document.querySelector("h2")).visibility==="visible"'),
+    'restore visibility',
+  );
+  await wait(alignedFooter, 'spacing footer alignment');
+  await capture('browser-comment-spacing');
+  await js(
+    `document.querySelector('[data-browser-tab]').closest('[role=tabpanel]').style.maxWidth='410px'`,
+  );
+  await wait(
+    async () => embedded.getBounds().width <= 410 && (await livePage()) && (await panelFits()),
+    'narrow comment layout',
+  );
+  await capture('browser-comment-narrow');
+  await js(
+    `document.querySelector('[data-browser-tab]').closest('[role=tabpanel]').style.removeProperty('max-width')`,
+  );
+  await wait(livePage, 'wide comment layout');
+  await inLayer(
+    'comment',
+    `document.querySelector('[data-browser-comment-popover] textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
+  );
+  await wait(
+    () => wc.executeJavaScript('document.querySelector("h2").style.length === 0'),
+    'discard style',
+  );
+  await clickPage('h2');
+  await wait(
+    () => inLayer('comment', '!!document.querySelector("[data-browser-comment-popover]")'),
+    'reopen comment',
+  );
+  await click(editor + ' button[aria-pressed]');
+  await wait(panelFits, 'comment before submit');
+  await inLayer(
+    'comment',
+    `(() => {
+    const input=document.querySelector('[data-browser-comment-popover] input[inputmode=decimal]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'28');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`,
+  );
+  await wait(
+    () =>
+      inLayer(
+        'comment',
+        `!!document.querySelector('[data-browser-comment-popover] > :last-child button:last-child:enabled')`,
+      ),
+    'style submission ready',
+  );
+  await click(editor + ' > :last-child button:last-child');
+  await wait(
+    () => inLayer('chat', `!!document.querySelector('[data-slot=hover-card-trigger] img')`),
+    'comment screenshot',
+  );
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-slot=hover-card-trigger] img').dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))`,
+  );
+  await wait(
+    () =>
+      inLayer(
+        'chat',
+        `(() => {
+    const preview=document.querySelector('[data-comment-preview]');
+    if(!preview)return false;
+    const img=preview.querySelector('img');
+    return img?.naturalHeight>60 && preview.textContent.includes('font-size') && preview.textContent.includes('28px') && !/DOM:|https?:|Project notes|Primer_Brand|__nisyro/.test(preview.textContent) && preview.getBoundingClientRect().top>=0;
+  })()`,
+      ),
+    'clean hover with image and CSS changes',
+  );
+  await capture('browser-comment-hover');
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-slot=hover-card-trigger] img').dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse'}))`,
+  );
+  await click('[data-browser-comment-toggle]');
+  await wait(livePage, 'restored after comment');
   const decision = wc.executeJavaScript(`confirm('Cancel this edit?')`);
   await wait(
     () =>
@@ -272,6 +874,11 @@ async function run(window: BrowserWindow) {
     await wait(
       () => js('!!document.querySelector("[data-browser-export-pdf]")'),
       'PDF export menu',
+    );
+    assert.ok(
+      await js(
+        `(() => {const item=document.querySelector('[data-browser-restore]');return item && getComputedStyle(item).whiteSpace==='nowrap' && item.scrollWidth<=item.clientWidth && !item.textContent.includes('Shift');})()`,
+      ),
     );
     await capture('browser-pdf-menu', false);
     await js('document.querySelector("[data-browser-export-pdf]").click()');
@@ -364,6 +971,7 @@ async function run(window: BrowserWindow) {
       ),
     'bookmarks and recent pages',
   );
+  await wait(clearToolbar, 'transparent toolbar above history');
   await capture('browser-library');
   assert.equal(
     await js(
@@ -785,9 +1393,12 @@ async function run(window: BrowserWindow) {
     'agent page beside chat',
   );
   assert.equal((await state()).tabs.length, 2);
-  assert.equal(
-    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
-    'Agent draft',
+  await wait(
+    async () =>
+      (await view()?.webContents.executeJavaScript(
+        'document.querySelector("output")?.textContent',
+      )) === 'Agent draft',
+    'live browser view with submitted agent draft',
   );
   await capture('browser-agent');
   await js('document.querySelector("[data-activity-toggle]").click()');
@@ -803,6 +1414,12 @@ async function run(window: BrowserWindow) {
   assert.match(review, /等待页面/);
   assert.match(review, /点击/);
   assert.doesNotMatch(review, /Agent draft/);
+  assert.equal(
+    await js(
+      `new Set([...document.querySelectorAll('[data-browser-activity] :is(time,span,button)')].map(el=>getComputedStyle(el).fontSize)).size`,
+    ),
+    1,
+  );
   await capture('browser-activity');
   await js('document.querySelector("[data-activity-filter]").click()');
   await wait(() => js('!document.querySelector("[data-activity-result]")'), 'review filter');
@@ -818,9 +1435,12 @@ async function run(window: BrowserWindow) {
     () => js('!document.querySelector("[data-browser-activity]")'),
     'dismiss agent activity',
   );
-  assert.equal(
-    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
-    'Agent draft',
+  await wait(
+    async () =>
+      (await view()?.webContents.executeJavaScript(
+        'document.querySelector("output")?.textContent',
+      )) === 'Agent draft',
+    'live browser view with submitted agent draft',
   );
   const beforeProgress = await state();
   const targetTab = beforeProgress.active;

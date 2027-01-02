@@ -20,13 +20,14 @@ function DropdownMenuTrigger({
 }
 
 function DropdownMenuContent({
+  container,
   className,
   sideOffset = 4,
   collisionPadding = 16,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & { container?: HTMLElement }) {
   return (
-    <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.Portal container={container}>
       <DropdownMenuPrimitive.Content
         className={cn(
           menuPanel,

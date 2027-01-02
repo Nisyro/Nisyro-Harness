@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { chatMediaViewSchema } from '../../core/protocol/agent';
 import { defineContract } from '../../core/protocol/contract';
 
 export const retentionOptions = [7, 30, 90, 180, 365] as const;
@@ -141,6 +142,7 @@ export const browserAction = z.discriminatedUnion('type', [
       'back',
       'forward',
       'reload',
+      'hardReload',
       'stop',
       'external',
       'mute',
@@ -160,21 +162,115 @@ export const browserAction = z.discriminatedUnion('type', [
 export type BrowserAction = z.output<typeof browserAction>;
 export function browserShortcut(key: string, command: boolean, alt: boolean, shift: boolean) {
   const value = key.toLowerCase();
-  if (value === 'f5') return 'r';
+  if (value === 'f5') return shift && command ? 'hard-reload' : 'r';
   if (alt && !command && ['arrowleft', 'arrowright'].includes(value)) return value;
-  if (!command || alt || !['l', 'd', 'f', 'r', 'w', 't', '+', '=', '-', '0'].includes(value))
+  if (
+    !command ||
+    alt ||
+    !['l', 'd', 'e', 'f', 'h', 'r', 'w', 't', '+', '=', '-', '0'].includes(value)
+  )
     return null;
-  return value === 't' && shift ? 'restore' : value;
+  if (value === 't' && shift) return 'restore';
+  if (value === 'r' && shift) return 'hard-reload';
+  if (shift && (value === 'e' || value === 'h')) return null;
+  return value;
 }
+export const commentRectSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+export const commentAncestorSchema = z.object({
+  text: z.string().max(80).optional(),
+  index: z.number().int().nonnegative(),
+  selector: z.string().max(256),
+  tag: z.string().max(64),
+});
+export const commentTextAlignSchema = z.enum(['left', 'center', 'right', 'justify']);
+export const commentLineHeightUnitSchema = z.enum(['px', 'unitless']);
+const sizeValue = z.number().min(0).max(65536);
+const marginValue = z.number().min(-65536).max(65536);
+export const commentStylesSchema = z.object({
+  color: z.string().max(64),
+  fontFamily: z.string().max(256),
+  fontSize: z.number().min(1).max(512),
+  fontWeight: z.number().int().min(100).max(900),
+  lineHeight: z.number().min(0).max(512),
+  lineHeightUnit: commentLineHeightUnitSchema,
+  textAlign: commentTextAlignSchema,
+  backgroundColor: z.string().max(64),
+  backgroundAlpha: z.number().int().min(0).max(100),
+  opacity: z.number().int().min(0).max(100),
+  borderRadius: z.number().min(0).max(512),
+  borderColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+  borderWidth: sizeValue,
+  visible: z.boolean(),
+  width: sizeValue,
+  height: sizeValue,
+  paddingTop: sizeValue,
+  paddingRight: sizeValue,
+  paddingBottom: sizeValue,
+  paddingLeft: sizeValue,
+  marginTop: marginValue,
+  marginRight: marginValue,
+  marginBottom: marginValue,
+  marginLeft: marginValue,
+});
+export const commentStylePatchSchema = commentStylesSchema.partial();
+export const commentStyleDiffItemSchema = z.object({
+  property: z.string().max(64),
+  before: z.string().max(256),
+  after: z.string().max(256),
+});
+export const commentSelectionSchema = z.object({
+  path: z.string().max(2048).optional(),
+  id: z.string().max(64),
+  commentId: z.string().max(64).optional(),
+  initialComment: z.string().max(20000).optional(),
+  selector: z.string().max(256),
+  tag: z.string().max(64),
+  text: z.string().max(1000),
+  url: z.string().max(8192),
+  title: z.string().max(512),
+  rect: commentRectSchema,
+  ancestors: z.array(commentAncestorSchema).max(12),
+  selectedIndex: z.number().int().nonnegative(),
+  styles: commentStylesSchema,
+  diff: z.array(commentStyleDiffItemSchema),
+});
+export const commentCommitResultSchema = z.object({
+  commentId: z.string().max(64),
+  selection: commentSelectionSchema,
+  image: chatMediaViewSchema.optional(),
+});
+export type CommentRect = z.output<typeof commentRectSchema>;
+export type CommentAncestor = z.output<typeof commentAncestorSchema>;
+export type CommentTextAlign = z.output<typeof commentTextAlignSchema>;
+export type CommentLineHeightUnit = z.output<typeof commentLineHeightUnitSchema>;
+export type CommentStyles = z.output<typeof commentStylesSchema>;
+export type CommentStylePatch = z.output<typeof commentStylePatchSchema>;
+export type CommentStyleDiffItem = z.output<typeof commentStyleDiffItemSchema>;
+export type CommentSelection = z.output<typeof commentSelectionSchema>;
+export type CommentCommitResult = z.output<typeof commentCommitResultSchema>;
 const coordinate = z.number().finite().min(-65536).max(65536);
-export const boundsSchema = z.object({
+const rectSchema = z.object({
   x: coordinate,
   y: coordinate,
   width: coordinate,
   height: coordinate,
   radius: z.number().min(0).max(128).optional(),
 });
+export const boundsSchema = rectSchema.extend({
+  device: z
+    .object({ width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096) })
+    .optional(),
+});
 export type Bounds = z.output<typeof boundsSchema>;
+const overlayBoundsSchema = rectSchema.extend({
+  backdrop: rectSchema.extend({ blur: z.number().positive().max(128) }).optional(),
+});
+export type OverlayBounds = z.output<typeof overlayBoundsSchema>;
 export type PreviewSource = z.output<typeof preview>;
 export const browserContract = defineContract(
   'browser',
@@ -186,6 +282,44 @@ export const browserContract = defineContract(
       input: z.object({ id, lease: id, bounds: boundsSchema.nullable() }),
       output: z.void(),
     },
+    overlayPlacement: {
+      input: z.object({ id: z.uuid(), bounds: overlayBoundsSchema.nullable() }),
+      output: z.void(),
+    },
+    commentRect: { input: id, output: commentRectSchema.nullable() },
+    snapshot: { input: id, output: z.string().nullable() },
+    commentMode: { input: z.object({ id, enabled: z.boolean() }), output: z.void() },
+    commentSelectAncestor: {
+      input: z.object({ id, index: z.number().int().nonnegative() }),
+      output: commentSelectionSchema.nullable(),
+    },
+    commentApplyStyle: {
+      input: z.object({ id, patch: commentStylePatchSchema }),
+      output: commentSelectionSchema.nullable(),
+    },
+    commentClear: { input: z.object({ id, revert: z.boolean() }), output: z.void() },
+    commentCommit: {
+      input: z.object({
+        id,
+        commentId: z.string().max(64).optional(),
+        commentText: z.string().max(20000),
+        keepStyles: z.boolean(),
+      }),
+      output: commentCommitResultSchema.nullable(),
+    },
+    commentOpen: {
+      input: z.object({ id, commentId: z.string().max(64) }),
+      output: commentSelectionSchema.nullable(),
+    },
+    commentRemove: {
+      input: z.object({ id, commentId: z.string().max(64), revert: z.boolean() }),
+      output: z.void(),
+    },
+    commentHover: {
+      input: z.object({ id, commentId: z.string().max(64).nullable() }),
+      output: z.void(),
+    },
+    commentClearAll: { input: z.object({ id }), output: z.void() },
     mount: {
       input: z.object({ id, source: preview, top: z.number().nonnegative() }),
       output: z.void(),
@@ -216,5 +350,17 @@ export const browserContract = defineContract(
     shortcut: z.object({ id, key: z.string() }),
     preferences: browserPreferences,
     importProgress: chromeImportProgress,
+    commentPicked: z.object({
+      id,
+      selection: commentSelectionSchema,
+    }),
+    commentDismissed: z.object({
+      id,
+      exitMode: z.boolean().optional(),
+    }),
+    commentRemoved: z.object({
+      id,
+      commentId: z.string().max(64),
+    }),
   },
 );

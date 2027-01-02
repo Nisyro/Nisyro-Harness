@@ -58,7 +58,7 @@ export function AgentActivity({
     <section
       aria-label={t('browser.activity_title')}
       data-browser-activity=""
-      className="flex min-h-0 max-h-60 shrink-0 flex-col border-b border-line"
+      className="flex min-h-0 max-h-60 shrink-0 flex-col border-b border-line text-ui-body"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();
@@ -67,9 +67,7 @@ export function AgentActivity({
       }}
     >
       <div className="flex min-w-0 items-center gap-1 px-2 py-1">
-        <span className="min-w-0 flex-1 truncate text-ui-body font-medium">
-          {t('browser.activity_title')}
-        </span>
+        <span className="min-w-0 flex-1 truncate font-medium">{t('browser.activity_title')}</span>
         {items.length > 0 && (
           <>
             <Button
@@ -77,6 +75,7 @@ export function AgentActivity({
               size="sm"
               aria-pressed={issues}
               data-activity-filter=""
+              className="text-ui-body"
               onClick={() => setIssues(!issues)}
             >
               {issues
@@ -101,7 +100,7 @@ export function AgentActivity({
         </IconButton>
       </div>
       {visible.length === 0 ? (
-        <p className="px-3 py-3 text-ui-caption text-ink-2">
+        <p className="px-3 py-3 text-ink-2">
           {t(
             !enabled
               ? 'browser.activity_disabled'
@@ -111,17 +110,17 @@ export function AgentActivity({
           )}
         </p>
       ) : (
-        <ol className="min-h-0 overflow-y-auto px-2 pb-1">
+        <ol className="min-h-0 overflow-auto px-2 pb-1">
           {visible.map((item) => (
             <li key={item.id} data-activity-result={item.status} className="py-1">
-              <div className="flex min-w-0 items-center gap-2 text-ui-caption text-ink-2">
+              <div className="flex min-w-0 items-center gap-2 text-ink-2">
                 <time
                   className="shrink-0 tabular-nums"
                   dateTime={new Date(item.time).toISOString()}
                 >
                   {new Date(item.time).toLocaleTimeString(undefined, { hour12: false })}
                 </time>
-                <span className="min-w-0 flex-1 truncate text-ui-body text-ink">
+                <span className="min-w-0 flex-1 truncate text-ink">
                   {t(labels[item.action] ?? 'browser.activity_unknown')}
                 </span>
                 {item.step && (

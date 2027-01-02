@@ -1,5 +1,6 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { Navigate, Workbench } from '../../../app/module';
+import type { BrowserCommentLink } from '../../../core/protocol/workbench';
 
 export type ReferenceEntry = { key: string; title: string };
 
@@ -31,6 +32,10 @@ export interface ChatTabSource {
   siteLinks?: ReadonlyMap<string, { siteId: string; entry: string }>;
   onCreateProject?(): void;
   onSaveNote?(text: string): void;
+  onOpenCommentSource?(source: BrowserCommentLink): void;
+  onRemoveCommentSource?(source: BrowserCommentLink): void;
+  onHoverCommentSource?(source: BrowserCommentLink | null): void;
+  onSendComments?(sources: BrowserCommentLink[]): void;
 }
 
 const noEntries: ReferenceEntry[] = [];

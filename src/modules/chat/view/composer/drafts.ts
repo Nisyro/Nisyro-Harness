@@ -2,6 +2,7 @@ import { t as i18nT } from '../../../../core/protocol/i18n';
 import { create } from 'zustand';
 import type { ChatComment, ChatMediaView } from '../../../../core/protocol/agent';
 import { chatMediaViewSchema } from '../../../../core/protocol/agent';
+import type { BrowserCommentLink } from '../../../../core/protocol/workbench';
 import {
   chatTokenPositionSchema,
   validChatTokenPositions,
@@ -18,8 +19,10 @@ import { releaseChatMedia, setChatMediaPreview } from '../reply/media';
 export type ChatReference = { key: string; title: string; session?: true };
 
 export type ChatDraftComment = ChatComment & {
+  id?: string;
   preview?: string;
   image?: Pick<ChatMediaView, 'id' | 'name'>;
+  source?: BrowserCommentLink;
 };
 type ChatDraft = {
   prompt: string;
@@ -49,6 +52,58 @@ export function appendChatComment(sessionId: string, comment: ChatDraftComment):
   const { drafts, update } = useChatDrafts.getState();
   update(sessionId, {
     comments: [...(drafts[sessionId]?.comments ?? []), comment],
+  });
+}
+
+export function upsertChatComment(
+  sessionId: string,
+  comment: ChatDraftComment,
+  image?: ChatMediaView,
+): void {
+  const { drafts, update } = useChatDrafts.getState();
+  const current = drafts[sessionId] ?? emptyDraft;
+  const existing = current.comments ?? [];
+  const index = comment.id ? existing.findIndex((item) => item.id === comment.id) : -1;
+  let prompt = current.prompt;
+  const previousImageId = index >= 0 ? existing[index]?.image?.id : undefined;
+  if (image) {
+    if (previousImageId && previousImageId !== image.id) {
+      for (const [token, , id] of matchChatImageTokens(prompt))
+        if (id === previousImageId) prompt = prompt.replace(token, '');
+      releaseChatMedia([previousImageId]);
+    }
+    if (!previousImageId || previousImageId !== image.id) {
+      if (matchChatImageTokens(prompt).length < INLINE_IMAGE_MAX) {
+        setChatMediaPreview(image.id, image.previewUrl);
+        prompt = prompt + chatImageToken(image.id, image.name);
+      }
+    }
+  }
+  const nextItem: ChatDraftComment = image
+    ? { ...comment, image: { id: image.id, name: image.name } }
+    : comment;
+  const nextComments =
+    index >= 0
+      ? existing.map((item, at) => (at === index ? nextItem : item))
+      : [...existing, nextItem];
+  update(sessionId, { prompt, comments: nextComments });
+}
+
+export function removeChatCommentById(sessionId: string, commentId: string): void {
+  const { drafts, update } = useChatDrafts.getState();
+  const current = drafts[sessionId];
+  if (!current?.comments?.length) return;
+  const target = current.comments.find((item) => item.id === commentId);
+  if (!target) return;
+  let prompt = current.prompt;
+  if (target.image) {
+    for (const [token, , id] of matchChatImageTokens(prompt))
+      if (id === target.image.id) prompt = prompt.replace(token, '');
+    releaseChatMedia([target.image.id]);
+  }
+  update(sessionId, {
+    prompt,
+    comments: current.comments.filter((item) => item.id !== commentId),
   });
 }
 

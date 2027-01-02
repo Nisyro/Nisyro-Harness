@@ -28,12 +28,18 @@ const { api, nisyro, runListeners } = vi.hoisted(() => {
   return { api, nisyro, runListeners };
 });
 import { useNavigationStore } from '../../../../src/app/renderer/navigation/view';
-import { DocumentChat } from '../../../../src/app/renderer/workbench/DocumentChat';
+import {
+  DocumentChat,
+  WorkbenchTabChat,
+} from '../../../../src/app/renderer/workbench/DocumentChat';
 import { useWorkbenchLayout } from '../../../../src/app/renderer/workbench/layout-store';
+import { useBrowser } from '../../../../src/modules/browser/view';
 import { useWorkspaceStore } from '../../../../src/modules/workspace/view';
 import {
   ChatTab,
   ChatTabSourceProvider,
+  removeChatCommentById,
+  upsertChatComment,
   useChatDrafts,
   useSessions,
 } from '../../../../src/modules/chat/view';
@@ -201,6 +207,72 @@ afterEach(async () => {
   vi.useRealTimers();
   delete window.nisyro;
   vi.unstubAllGlobals();
+});
+
+it('lets a project browser switch away from its originating session and routes comments to the selected session', async () => {
+  const projectId = crypto.randomUUID();
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const id = crypto.randomUUID();
+  const tabId = `browser:${id}` as const;
+  const sessions = [
+    { id: first, title: '来源会话' },
+    { id: second, title: '目标会话' },
+  ];
+  const list = vi.fn(({ selected }: { selected?: string }) => ({
+    sessionId: selected ?? second,
+    sessions,
+  }));
+  api['chat:projectFileSessions'] = list;
+  api['chat:sessionTitle'] = (sessionId: string) =>
+    sessions.find((entry) => entry.id === sessionId)?.title;
+  useSessions.setState({
+    chats: {
+      [first]: { ...emptyChat(first), projectId },
+      [second]: { ...emptyChat(second), projectId },
+    },
+  });
+  const { owner, root: previousRoot, documentChatSessions } = useWorkbenchLayout.getState();
+  const { pages } = useBrowser.getState();
+  useBrowser.setState({ pages: { ...pages, [id]: { scope: first } as (typeof pages)[string] } });
+  useWorkbenchLayout.setState({
+    owner: { kind: 'project', id: projectId },
+    root: { type: 'group', id: 'primary', active: tabId, tabs: [tabId] },
+  });
+  const picker = () => host.querySelector<HTMLButtonElement>('button[aria-label^="选择会话"]')!;
+  const quote = { quote: 'DOM: h2', comment: '修改字号' };
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <WorkbenchTabChat tabId={tabId} groupId="primary" showFloating>
+            {(onQuote) => (
+              <button data-test-quote="" onClick={() => onQuote(quote)}>
+                评论
+              </button>
+            )}
+          </WorkbenchTabChat>
+        </QueryClientProvider>,
+      ),
+    );
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ projectId, selected: first }));
+    expect(picker().textContent).toContain('来源会话');
+    await act(async () =>
+      picker().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
+    );
+    const item = [...document.querySelectorAll<HTMLElement>('[role=menuitemradio]')].find(
+      (entry) => entry.textContent === '目标会话',
+    )!;
+    await act(async () => item.click());
+    expect(picker().textContent).toContain('目标会话');
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-test-quote]')!.click());
+    expect(useChatDrafts.getState().drafts[second]?.comments).toEqual([quote]);
+    expect(useChatDrafts.getState().drafts[first]?.comments).toBeUndefined();
+  } finally {
+    await act(async () => root.render(null));
+    useBrowser.setState({ pages });
+    useWorkbenchLayout.setState({ owner, root: previousRoot, documentChatSessions });
+  }
 });
 
 it('starts a file conversation directly and can switch to another project session', async () => {
@@ -651,4 +723,121 @@ describe('会话命令', () => {
     );
     expect(runCommand).not.toHaveBeenCalled();
   });
+});
+
+it('shows floating chat on non-document tabs when no chat tab is visible and hides when any chat tab is displayed', async () => {
+  const { owner, root: previousRoot, maximized: previousMaximized } = useWorkbenchLayout.getState();
+  useWorkbenchLayout.setState({
+    owner: { kind: 'session', id: 'first' },
+    maximized: null,
+    root: {
+      type: 'group',
+      id: 'primary',
+      active: 'terminal:proj',
+      tabs: ['terminal:proj'],
+    },
+  });
+  const renderTab = () =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTabSourceProvider
+            source={{
+              navigate: useNavigationStore.getState().navigate,
+              workbench: { open: () => {}, openDocument: () => {}, close: () => {} },
+              opensLink: () => false,
+            }}
+          >
+            <WorkbenchTabChat tabId="terminal:proj" groupId="primary" showFloating>
+              {() => <div data-terminal-mock="" />}
+            </WorkbenchTabChat>
+          </ChatTabSourceProvider>
+        </QueryClientProvider>,
+      ),
+    );
+  try {
+    await renderTab();
+    expect(host.querySelector('[data-floating-chat]')).not.toBeNull();
+
+    await act(async () =>
+      useWorkbenchLayout.setState({
+        root: {
+          type: 'split',
+          orientation: 'vertical',
+          ratio: 0.5,
+          children: [
+            { type: 'group', id: 'primary', active: 'terminal:proj', tabs: ['terminal:proj'] },
+            { type: 'group', id: 'secondary', active: 'chat:first', tabs: ['chat:first'] },
+          ],
+        },
+      }),
+    );
+    expect(host.querySelector('[data-floating-chat]')).toBeNull();
+
+    await act(async () => useWorkbenchLayout.setState({ maximized: 'primary' }));
+    expect(host.querySelector('[data-floating-chat]')).not.toBeNull();
+  } finally {
+    await act(async () => root.render(null));
+    useWorkbenchLayout.setState({ owner, root: previousRoot, maximized: previousMaximized });
+  }
+});
+
+it('upserts and removes linked browser comment cards in chat drafts by id', () => {
+  upsertChatComment('first', {
+    id: 'c-1',
+    quote: 'Page element: p.hero',
+    comment: '初始评论',
+    source: {
+      kind: 'browser',
+      tabId: 'browser:tab-1',
+      commentId: 'c-1',
+      selector: 'p.hero',
+      styleCount: 0,
+    },
+  });
+  expect(useChatDrafts.getState().drafts.first?.comments).toHaveLength(1);
+
+  upsertChatComment('first', {
+    id: 'c-1',
+    quote: 'Page element: p.hero',
+    comment: '修改后的评论',
+    source: {
+      kind: 'browser',
+      tabId: 'browser:tab-1',
+      commentId: 'c-1',
+      selector: 'p.hero',
+      styleCount: 2,
+    },
+  });
+  expect(useChatDrafts.getState().drafts.first?.comments).toHaveLength(1);
+  expect(useChatDrafts.getState().drafts.first?.comments?.[0]?.comment).toBe('修改后的评论');
+
+  removeChatCommentById('first', 'c-1');
+  expect(useChatDrafts.getState().drafts.first?.comments).toEqual([]);
+});
+
+it('minimizes floating chat to the unified bottom-right toggle button and restores compact mode on click', async () => {
+  await act(async () => root.render(<Session floating />));
+  const options = host.querySelector<HTMLButtonElement>('button[aria-label="悬浮对话选项"]')!;
+  await act(async () => {
+    options.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  });
+  const minimize = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+    item.textContent?.includes('最小化悬浮对话'),
+  )!;
+  await act(async () => minimize.click());
+
+  const toggle = host.querySelector<HTMLButtonElement>('button[data-floating-chat-toggle]')!;
+  expect(toggle).not.toBeNull();
+  expect(toggle.className).toContain('right-app');
+  expect(toggle.className).toContain('bottom-3');
+  expect(host.querySelector('[data-floating-chat]')?.getAttribute('data-floating-mode')).toBe(
+    'minimized',
+  );
+
+  await act(async () => toggle.click());
+  expect(host.querySelector('button[data-floating-chat-toggle]')).toBeNull();
+  expect(host.querySelector('[data-floating-chat]')?.getAttribute('data-floating-mode')).toBe(
+    'compact',
+  );
 });

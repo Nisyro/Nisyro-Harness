@@ -32,7 +32,7 @@ import { GoalBar } from '../composer/GoalBar';
 import { TodoBar } from '../composer/TodoBar';
 import { sessionTodos } from './session-todos';
 import { MessageQueue } from '../composer/MessageQueue';
-import { addChatReferenceFolder, useChatDrafts } from '../composer/drafts';
+import { addChatReferenceFolder, useChatDrafts, type ChatDraftComment } from '../composer/drafts';
 import { ChatPermissionRequest } from '../permission/ChatPermissionRequest';
 import { AskCard } from '../../../../ui/agent/AskCard';
 import { formatAskAnswer, pendingAsk } from '../thread/ask-card';
@@ -90,7 +90,7 @@ export function ChatTab({
   tabId: TabId;
   groupId: string;
   floating?: boolean;
-  reveal?: ChatComment;
+  reveal?: ChatDraftComment;
   sessionPicker?: SessionPicker;
   initiallyExpanded?: boolean;
   onCompactInset?: (height: number) => void;
@@ -150,7 +150,8 @@ function ChatComposerArea({
   embedded?: boolean;
   onSending?: () => void;
 }) {
-  const { navigate, workbench } = useChatTabSource();
+  const { navigate, workbench, onOpenCommentSource, onRemoveCommentSource, onHoverCommentSource } =
+    useChatTabSource();
   const { prompt, tokens, referenceFolders, comments = noComments } = useChatDraft(sessionId);
   const pushed = useSessions((state) => state.permissions[sessionId]);
   const { data: initialRequests } = useQuery({
@@ -244,6 +245,9 @@ function ChatComposerArea({
         attachments={chatState.attachments}
         comments={comments}
         onCommentsChange={chatState.setComments}
+        onOpenCommentSource={onOpenCommentSource}
+        onRemoveCommentSource={onRemoveCommentSource}
+        onHoverCommentSource={onHoverCommentSource}
         busy={chatState.busy}
         configured={Boolean(chat?.configured)}
         context={context}
@@ -302,7 +306,7 @@ function ChatSessionView({
 }: {
   active: string;
   floating: boolean;
-  reveal?: ChatComment;
+  reveal?: ChatDraftComment;
   sessionPicker?: SessionPicker;
   initiallyExpanded: boolean;
   onCompactInset?: (height: number) => void;
@@ -350,6 +354,10 @@ function ChatSessionView({
   );
   const [lastInput, setLastInput] = useState({ reveal, cardCount });
   const bubbleRef = useRef<HTMLButtonElement>(null);
+  const [menuHost, setMenuHost] = useState<HTMLElement>();
+  const [bindMenuHost] = useState(() => (node: HTMLButtonElement | null) => {
+    if (node) setMenuHost(node.ownerDocument === document ? undefined : node.ownerDocument.body);
+  });
   const sessionTitle = useSessionTitle(floating ? active : null);
   const floatingExpanded = floatingMode === 'expanded';
   const compact = floating && !floatingExpanded;
@@ -393,9 +401,17 @@ function ChatSessionView({
     (busy || chat.messages.length > 0 || commandReplies?.length || chat.running || subagent);
   if (reveal !== lastInput.reveal || cardCount !== lastInput.cardCount) {
     setLastInput({ reveal, cardCount });
+    const browserReveal = Boolean(
+      reveal && reveal !== lastInput.reveal && reveal.source?.kind === 'browser',
+    );
     if (floating && (cardCount > lastInput.cardCount || (reveal && reveal !== lastInput.reveal))) {
-      if (conversation) setFloatingMode('expanded');
-      else if (floatingMode === 'minimized') setFloatingMode('compact');
+      if (browserReveal) {
+        if (floatingMode === 'minimized') setFloatingMode('compact');
+      } else if (conversation) {
+        setFloatingMode('expanded');
+      } else if (floatingMode === 'minimized') {
+        setFloatingMode('compact');
+      }
     }
   }
   const floatingTitle =
@@ -483,11 +499,12 @@ function ChatSessionView({
         floating ? i18nT('chat.floating_dialogue', { value0: floatingTitle }) : i18nT('chat.chat')
       }
       data-floating-chat={floating ? '' : undefined}
+      data-floating-mode={floating ? floatingMode : undefined}
       data-prompt-menu-scope=""
       className={cn(
         'flex min-h-0 min-w-0 flex-col @container',
         floating
-          ? 'absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto max-w-floating-chat rounded-floating-chat bg-surface shadow-raised touch:rounded-floating-chat-touch in-data-wallpaper:glass-thick'
+          ? 'absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto max-w-floating-chat rounded-floating-chat border border-line bg-surface shadow-raised touch:rounded-floating-chat-touch in-data-wallpaper:glass-thick'
           : 'chat-surface relative flex-1',
         floating && floatingExpanded && 'h-floating-chat-height',
         floating && floatingMode === 'minimized' && 'hidden',
@@ -516,7 +533,7 @@ function ChatSessionView({
             <MinusIcon />
           </IconButton>
           {sessionPicker ? (
-            <DropdownMenu>
+            <DropdownMenu modal={!menuHost}>
               <DropdownMenuTrigger asChild>
                 <Button
                   aria-label={i18nT('chat.select_session', {
@@ -531,7 +548,12 @@ function ChatSessionView({
                   <ChevronDownIcon />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" className="w-64 overflow-y-auto">
+              <DropdownMenuContent
+                container={menuHost}
+                side="top"
+                align="start"
+                className="w-64 overflow-y-auto"
+              >
                 <DropdownMenuRadioGroup value={active}>
                   {!sessionPicker.sessions.some(({ id }) => id === active) && (
                     <DropdownMenuRadioItem
@@ -592,9 +614,11 @@ function ChatSessionView({
               <QueueListIcon />
             </IconButton>
           )}
-          <DropdownMenu>
+          <DropdownMenu modal={!menuHost}>
             <DropdownMenuTrigger asChild>
               <IconButton
+                ref={bindMenuHost}
+                data-floating-options=""
                 aria-label={i18nT('chat.floating_dialogue_options')}
                 title={i18nT('chat.floating_dialogue_options')}
               >
@@ -602,13 +626,14 @@ function ChatSessionView({
               </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent
+              container={menuHost}
               align="end"
               side="top"
               onCloseAutoFocus={(event) => {
                 const bubble = bubbleRef.current;
                 if (!bubble) return;
                 event.preventDefault();
-                bubble.focus();
+                bubble.focus({ preventScroll: true });
               }}
             >
               <DropdownMenuItem onSelect={() => setFloatingMode('minimized')}>
@@ -716,6 +741,7 @@ function ChatSessionView({
       {!subagent &&
         (floating ? (
           <div
+            data-floating-composer=""
             className="flex min-h-floating-chat-row shrink-0 flex-col justify-center"
             onFocus={(event) => {
               if (conversation && event.target.matches('[contenteditable="true"]'))

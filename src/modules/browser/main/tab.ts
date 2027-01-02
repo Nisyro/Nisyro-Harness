@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { shell, type Session, type DownloadItem, type MenuItemConstructorOptions } from 'electron';
 import { attachContextMenu } from '../../workspace';
 import { PageDialogs } from './dialogs';
+import { TabCommentController } from './comment';
 import { Surface } from './surfaces';
 import { attachDocument, localPage, profile } from './profile';
 import { webUrl, searchUrl } from './address';
@@ -15,6 +16,7 @@ interface TabOptions {
   id?: string;
   source?: PreviewSource;
   partition?: Session;
+  initialUrl?: string;
   dialogOpened?: () => void;
   update: () => void;
   popup: (url: string) => void;
@@ -23,6 +25,7 @@ interface TabOptions {
 export class Tab extends Surface {
   readonly source?: PreviewSource;
   readonly dialogs?: PageDialogs;
+  readonly comment: TabCommentController;
   private readonly icon = new TabFavicon();
   private requested = '';
   private error: string | null = null;
@@ -39,8 +42,11 @@ export class Tab extends Surface {
     const partition = options.partition ?? profile(true);
     super(options.id ?? randomUUID(), partition, !options.id);
     this.source = options.source;
+    if (options.initialUrl && !this.source && webUrl(options.initialUrl))
+      this.requested = options.initialUrl;
     if (this.source) attachDocument(partition, this.source, preferences().scripts);
     const wc = this.contents;
+    this.comment = new TabCommentController(this);
     const update = () => {
       if (!wc.isDestroyed()) options.update();
     };
@@ -287,6 +293,7 @@ export class Tab extends Surface {
     this.contents.setZoomFactor(zoom);
   }
   override dispose() {
+    this.comment.dispose();
     this.dialogs?.dismiss();
     if (this.source && !this.contents.isDestroyed())
       this.contents.session.protocol.unhandle('nisyro-resource');

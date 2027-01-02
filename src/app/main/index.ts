@@ -1,4 +1,4 @@
-import { disconnectBrowser } from '../../modules/browser';
+import { openBrowserOverlay, disconnectBrowser, flushBrowserData } from '../../modules/browser';
 import { t as i18nT } from '../../core/protocol/i18n';
 import {
   app,
@@ -291,7 +291,9 @@ async function createWindow(): Promise<void> {
   const openLink = (url: string) => {
     if (!modules.some((module) => module.openLink?.(url))) openExternalUrl(url);
   };
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  window.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const overlay = openBrowserOverlay(window, url, frameName);
+    if (overlay) return overlay;
     openLink(url);
     return { action: 'deny' };
   });
@@ -635,10 +637,14 @@ app.on('window-all-closed', () => {
 let sessionsClosed = false;
 app.on('before-quit', (event) => {
   quitting = true;
-  if (!sessionsClosed && hasLiveSessions()) {
+  if (!sessionsClosed) {
     event.preventDefault();
     sessionsClosed = true;
-    void shutdownSessions(2000).finally(() => app.quit());
+    const tasks: Promise<unknown>[] = [
+      Promise.race([flushBrowserData(), new Promise((resolve) => setTimeout(resolve, 1500))]),
+    ];
+    if (hasLiveSessions()) tasks.push(shutdownSessions(2000));
+    void Promise.allSettled(tasks).finally(() => app.quit());
   }
 });
 app.on('will-quit', () => {

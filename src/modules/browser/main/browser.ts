@@ -193,11 +193,13 @@ export class Browser {
     openedBy: TabOrigin = 'user',
     temporary = false,
     background = false,
+    initialUrl?: string,
   ) {
     if (this.tabs.size >= browserTabLimit) throw new Error(t('browser.limit'));
     const tab = new Tab({
       source,
       partition: source ? undefined : webProfile(),
+      initialUrl,
       dialogOpened: () => {
         if (this.active === tab.id && !this.operation?.isolateDialogs)
           this.operation?.controller.abort('dialog');
@@ -364,8 +366,16 @@ export class Browser {
             tab.dialogs?.respond(action.dialogId, action.accept);
             break;
           case 'duplicate': {
-            const copy = this.create(tab.source);
-            const url = tab.source ? localPage : tab.state.url;
+            const url = tab.source ? localPage : (webUrl(wc.getURL()) ?? tab.state.url);
+            const copy = this.create(
+              tab.source,
+              false,
+              'user',
+              false,
+              false,
+              tab.source ? undefined : url,
+            );
+            if (tab.state.zoom !== copy.state.zoom) copy.setZoom(tab.state.zoom);
             if (url) void copy.load(url);
             break;
           }
@@ -383,6 +393,10 @@ export class Browser {
           case 'reload':
             if (tab.state.error) void tab.load(tab.source ? localPage : tab.state.url);
             else wc.reload();
+            break;
+          case 'hardReload':
+            if (tab.state.error) void tab.load(tab.source ? localPage : tab.state.url);
+            else wc.reloadIgnoringCache();
             break;
           case 'stop':
             wc.stop();
@@ -435,6 +449,13 @@ export class Browser {
 }
 export function listBrowsers() {
   return Array.from(sessions.values(), (owner) => owner.state());
+}
+export function findTab(id: string): Tab | undefined {
+  for (const session of sessions.values()) {
+    const tab = session.tabs.get(id);
+    if (tab) return tab;
+  }
+  return undefined;
 }
 export function browser(scope: string) {
   let current = sessions.get(scope);

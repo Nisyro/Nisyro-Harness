@@ -9,6 +9,7 @@ import {
   type BrowserAction,
   type BrowserPreferences,
   type ChromeImportPhase,
+  type CommentSelection,
 } from '../contract';
 
 const bridge = typeof window === 'undefined' ? undefined : window.nisyro?.bridge;
@@ -50,6 +51,33 @@ export function act(action: BrowserAction, scope?: string) {
 }
 export function shortcut(listener: (input: { id: string; key: string }) => void) {
   return subscribe(browserContract, bridge, 'shortcut', listener);
+}
+export function onCommentPicked(
+  listener: (input: { id: string; selection: CommentSelection }) => void,
+) {
+  return subscribe(browserContract, bridge, 'commentPicked', listener);
+}
+export function onCommentDismissed(listener: (input: { id: string; exitMode?: boolean }) => void) {
+  return subscribe(browserContract, bridge, 'commentDismissed', listener);
+}
+export function onCommentRemoved(listener: (input: { id: string; commentId: string }) => void) {
+  return subscribe(browserContract, bridge, 'commentRemoved', listener);
+}
+export function browserOpenComment(tab: TabId, commentId: string) {
+  const id = tab.slice('browser:'.length);
+  void client.commentOpen({ id, commentId }).catch(failure);
+}
+export function browserRemoveComment(tab: TabId, commentId: string, revert = true) {
+  const id = tab.slice('browser:'.length);
+  void client.commentRemove({ id, commentId, revert }).catch(failure);
+}
+export function browserHoverComment(tab: TabId, commentId: string | null) {
+  const id = tab.slice('browser:'.length);
+  void client.commentHover({ id, commentId }).catch(() => undefined);
+}
+export function browserClearAllComments(tab: TabId) {
+  const id = tab.slice('browser:'.length);
+  void client.commentClearAll({ id }).catch(() => undefined);
 }
 function changed(state: BrowserState) {
   const { pages, host } = useBrowser.getState();

@@ -76,6 +76,7 @@ import {
   matchChatImageTokens,
   parseChatBlocks,
 } from '../../../../core/protocol/chat-input';
+import type { BrowserCommentLink } from '../../../../core/protocol/workbench';
 import type { ChatReference } from '../tab/use-chat';
 import type { ChatDraftComment } from './drafts';
 import { useSendShortcuts, type SendMode, type SendShortcut } from './send-shortcuts';
@@ -210,6 +211,9 @@ export function ChatComposer({
   attachments,
   comments,
   onCommentsChange,
+  onOpenCommentSource,
+  onRemoveCommentSource,
+  onHoverCommentSource,
   onAddAttachmentView,
   onAddReferenceFolder,
   onRemoveAttachment,
@@ -262,6 +266,9 @@ export function ChatComposer({
   attachments: ChatMediaView[];
   comments: ChatDraftComment[];
   onCommentsChange: (comments: ChatDraftComment[]) => void;
+  onOpenCommentSource?: (source: BrowserCommentLink) => void;
+  onRemoveCommentSource?: (source: BrowserCommentLink) => void;
+  onHoverCommentSource?: (source: BrowserCommentLink | null) => void;
   onAddAttachmentView: (view: ChatMediaView) => void;
   onAddReferenceFolder?: (path: string) => void;
   onRemoveAttachment: (id: string) => void;
@@ -828,14 +835,59 @@ export function ChatComposer({
               {comments.map((item, index) => (
                 <CommentCard
                   item={item}
-                  key={`${index}:${item.quote}`}
+                  key={item.id ?? `${index}:${item.quote}`}
+                  label={item.source ? i18nT('browser.comment') : undefined}
+                  previewContent={
+                    item.source ? (
+                      <>
+                        {item.comment &&
+                          !(
+                            item.source.styleCount &&
+                            item.comment === i18nT('browser.comment_default_style_prompt')
+                          ) && (
+                            <p className="whitespace-pre-wrap break-words text-ink">
+                              {item.comment}
+                            </p>
+                          )}
+                        {item.source.changes?.map((change) => (
+                          <div
+                            key={change.property}
+                            className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 break-all text-ui-subhead"
+                          >
+                            <span className="text-ink-2">{change.property}</span>
+                            <span className="text-ink-3 line-through">{change.before}</span>
+                            <span aria-hidden="true" className="text-ink-3">
+                              →
+                            </span>
+                            <span className="text-ink">{change.after}</span>
+                          </div>
+                        ))}
+                      </>
+                    ) : undefined
+                  }
+                  badge={
+                    item.source?.styleCount
+                      ? i18nT('browser.comment_style_count', { value0: item.source.styleCount })
+                      : undefined
+                  }
                   image={
                     item.image
                       ? { src: chatMediaUrl(item.image.id), alt: item.image.name }
                       : undefined
                   }
+                  onClick={
+                    item.source && onOpenCommentSource
+                      ? () => onOpenCommentSource(item.source!)
+                      : undefined
+                  }
+                  onHoverChange={
+                    item.source && onHoverCommentSource
+                      ? (hovered) => onHoverCommentSource(hovered ? item.source! : null)
+                      : undefined
+                  }
                   onOpenImage={item.image ? () => setPreviewing(item.image!) : undefined}
                   onRemove={() => {
+                    if (item.source) onRemoveCommentSource?.(item.source);
                     if (item.image)
                       onChange((current) => {
                         for (const [token, , id] of matchChatImageTokens(current))

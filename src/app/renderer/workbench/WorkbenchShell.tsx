@@ -9,6 +9,13 @@ import {
 } from '../../../modules/workspace/contract';
 import type { TabId, WorkbenchOwner } from '../../../core/protocol/workbench';
 import { parseRemoteNodeId, remoteAssetUrl } from '../../../modules/remotes/contract';
+import type { BrowserCommentLink } from '../../../core/protocol/workbench';
+import {
+  browserClearAllComments,
+  browserHoverComment,
+  browserOpenComment,
+  browserRemoveComment,
+} from '../../../modules/browser/view';
 import {
   appendChatComment,
   useChatDrafts,
@@ -249,6 +256,20 @@ export function WorkbenchShell() {
     openReplyFile: (key, sessionId, projectId) =>
       void useNavigationStore.getState().openReplyFile(key, sessionId, projectId),
     onSaveNote: (text) => openDialog('note', noteContainer(), text),
+    onOpenCommentSource: (source: BrowserCommentLink) => {
+      useWorkbenchLayout.getState().openTab(source.tabId);
+      browserOpenComment(source.tabId, source.commentId);
+    },
+    onRemoveCommentSource: (source: BrowserCommentLink) => {
+      browserRemoveComment(source.tabId, source.commentId, true);
+    },
+    onHoverCommentSource: (source: BrowserCommentLink | null) => {
+      if (source) browserHoverComment(source.tabId, source.commentId);
+      else if (activeTab?.startsWith('browser:')) browserHoverComment(activeTab, null);
+    },
+    onSendComments: (sources: BrowserCommentLink[]) => {
+      for (const tab of new Set(sources.map((item) => item.tabId))) browserClearAllComments(tab);
+    },
   };
 
   const host: DocumentHost = {

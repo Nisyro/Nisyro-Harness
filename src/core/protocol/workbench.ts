@@ -5,6 +5,15 @@ const tabKinds = ['chat', 'document', 'review', 'terminal', 'browser'] as const;
 export type TabKind = (typeof tabKinds)[number];
 export type TabId = `${TabKind}:${string}`;
 
+export interface BrowserCommentLink {
+  kind: 'browser';
+  tabId: TabId;
+  commentId: string;
+  selector: string;
+  styleCount: number;
+  changes?: { property: string; before: string; after: string }[];
+}
+
 export type SplitOrientation = 'vertical' | 'horizontal';
 
 export interface GroupNode {

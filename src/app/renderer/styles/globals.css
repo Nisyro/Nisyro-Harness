@@ -273,13 +273,16 @@
     [data-composer-bar],
     [data-turn-changes],
     [data-legal-pane],
-    [data-browser-toolbar='page'],
     [data-browser-bookmarks] li,
     [data-browser-recent] ul
   ),
 :root[data-wallpaper]:not([data-default-wallpaper]) [data-assistant-bubble] {
   background-color: var(--wallpaper-reply);
   backdrop-filter: var(--wallpaper-filter);
+}
+:root[data-wallpaper] [data-browser-toolbar='page']:has(+ [data-browser-adaptive]) {
+  background-color: var(--wallpaper-glass);
+  backdrop-filter: var(--glass-filter);
 }
 :root[data-wallpaper] [data-legal-pane] {
   --overlap: calc(-1 * (var(--spacing-app-gap) + var(--radius-panel)));

@@ -21,49 +21,76 @@ import { client } from './store';
 
 export function ClearBrowserData({ disabled }: { disabled: boolean }) {
   const [open, setOpen] = useState(false);
-  const clear = useMutation({
-    mutationFn: (selection: ClearSelection) => client.clearData(selection),
-    onSuccess: () => setOpen(false),
-  });
+  const [cleared, setCleared] = useState(false);
   return (
     <>
       <Button
         variant="secondary"
         size="sm"
-        disabled={disabled || clear.isPending}
+        disabled={disabled}
         onClick={() => {
-          clear.reset();
+          setCleared(false);
           setOpen(true);
         }}
       >
         {t('browser.clear')}
       </Button>
-      {clear.isSuccess && (
+      {cleared && (
         <span role="status" className="text-ui-callout text-ink-2">
           {t('browser.cleared')}
         </span>
       )}
-      <Dialog
+      <ClearBrowserDataDialog
         open={open}
-        onOpenChange={(value) => {
-          if (!clear.isPending) setOpen(value);
-        }}
-      >
-        <DialogContent width="compact">
-          <DialogHeader>
-            <DialogTitle>{t('browser.data')}</DialogTitle>
-            <DialogClose disabled={clear.isPending} />
-          </DialogHeader>
-          <DialogDescription>{t('browser.confirm_hint')}</DialogDescription>
-          <DataOptions
-            busy={clear.isPending}
-            error={clear.error}
-            cancel={() => setOpen(false)}
-            submit={clear.mutate}
-          />
-        </DialogContent>
-      </Dialog>
+        onOpenChange={setOpen}
+        onCleared={() => setCleared(true)}
+      />
     </>
+  );
+}
+
+export function ClearBrowserDataDialog({
+  open,
+  onOpenChange,
+  onCleared,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCleared?: () => void;
+}) {
+  const clear = useMutation({
+    mutationFn: (selection: ClearSelection) => client.clearData(selection),
+    onSuccess: () => {
+      onCleared?.();
+      onOpenChange(false);
+    },
+  });
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) clear.reset();
+  }
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!clear.isPending) onOpenChange(value);
+      }}
+    >
+      <DialogContent width="compact">
+        <DialogHeader>
+          <DialogTitle>{t('browser.data')}</DialogTitle>
+          <DialogClose disabled={clear.isPending} />
+        </DialogHeader>
+        <DialogDescription>{t('browser.confirm_hint')}</DialogDescription>
+        <DataOptions
+          busy={clear.isPending}
+          error={clear.error}
+          cancel={() => onOpenChange(false)}
+          submit={clear.mutate}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
 function DataOptions({
