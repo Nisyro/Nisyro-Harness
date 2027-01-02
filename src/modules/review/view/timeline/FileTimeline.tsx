@@ -1,3 +1,4 @@
+import { officeFormatOf } from '../../../../core/protocol/files';
 import { t as i18nT } from '../../../../core/protocol/i18n';
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -61,12 +62,15 @@ export function FileTimeline({
   const queryClient = useQueryClient();
   const afterMenuClose = useAfterMenuClose();
   const path = pinnedPath ?? selectedPath;
+  const office = path && officeFormatOf(path);
   const [page, setPage] = useState<{ path: string | null; limit: number } | null>(null);
   const limit = page?.path === path ? page.limit : PROJECT_TIMELINE_PAGE_SIZE;
   const timeline = useQuery(fileTimelineQuery(path, open));
   const data = timeline.data;
   const comparisonStart =
-    selectedVersion?.sessionId === data?.sessionId && selectedVersion?.path === data?.path
+    !office &&
+    selectedVersion?.sessionId === data?.sessionId &&
+    selectedVersion?.path === data?.path
       ? data?.entries.find((entry) => entry.fromEventId === selectedVersion?.eventId)
       : undefined;
   const mutation = useMutation({
@@ -179,12 +183,14 @@ export function FileTimeline({
             const isComparisonStart = comparisonStart?.fromEventId === entry.fromEventId;
             const compareWithSelected =
               comparisonStart && !isComparisonStart ? comparisonStart.toEventId : null;
-            const tabId = reviewTabId({
-              ...file,
-              kind: 'version',
-              fromEventId: entry.fromEventId,
-              toEventId: entry.toEventId,
-            });
+            const tabId = office
+              ? reviewTabId({ ...file, kind: 'snapshot', eventId: entry.toEventId })
+              : reviewTabId({
+                  ...file,
+                  kind: 'version',
+                  fromEventId: entry.fromEventId,
+                  toEventId: entry.toEventId,
+                });
             const compare = (fromEventId: string, toEventId: string | null) => {
               const target = { ...file, kind: 'comparison' as const, fromEventId, toEventId };
               if (toEventId === null)
@@ -231,26 +237,30 @@ export function FileTimeline({
                     />
                   </ContextMenuTrigger>
                   <ContextMenuContent onCloseAutoFocus={afterMenuClose.onCloseAutoFocus}>
-                    <ContextMenuItem onSelect={() => compare(entry.toEventId, null)}>
-                      {i18nT('review.compare_with_file')}
-                    </ContextMenuItem>
-                    <ContextMenuItem onSelect={() => onOpen(tabId)}>
-                      {i18nT('review.compare_with_previous_version')}
-                    </ContextMenuItem>
-                    <ContextMenuSeparator />
-                    {compareWithSelected && (
-                      <ContextMenuItem
-                        onSelect={() => compare(compareWithSelected, entry.toEventId)}
-                      >
-                        {i18nT('review.compare_with_selected_items')}
-                      </ContextMenuItem>
+                    {!office && (
+                      <>
+                        <ContextMenuItem onSelect={() => compare(entry.toEventId, null)}>
+                          {i18nT('review.compare_with_file')}
+                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={() => onOpen(tabId)}>
+                          {i18nT('review.compare_with_previous_version')}
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                        {compareWithSelected && (
+                          <ContextMenuItem
+                            onSelect={() => compare(compareWithSelected, entry.toEventId)}
+                          >
+                            {i18nT('review.compare_with_selected_items')}
+                          </ContextMenuItem>
+                        )}
+                        <ContextMenuItem
+                          onSelect={() => setSelectedVersion(isComparisonStart ? null : version)}
+                        >
+                          {i18nT('review.select_to_compare')}
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                      </>
                     )}
-                    <ContextMenuItem
-                      onSelect={() => setSelectedVersion(isComparisonStart ? null : version)}
-                    >
-                      {i18nT('review.select_to_compare')}
-                    </ContextMenuItem>
-                    <ContextMenuSeparator />
                     <ContextMenuItem
                       onSelect={() =>
                         onOpen(reviewTabId({ ...file, kind: 'snapshot', eventId: entry.toEventId }))

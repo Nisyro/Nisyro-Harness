@@ -9,18 +9,20 @@ const PRINT_PARTITION = 'document-print';
 
 type ExportRequest =
   | { format: 'pdf'; title: string; html: string }
-  | { format: 'docx'; title: string; bytes: Uint8Array }
+  | { format: 'docx' | 'png' | 'zip'; title: string; bytes: Uint8Array }
   | { format: 'md'; title: string; text: string };
 
 const dialogTitles = {
   pdf: 'document.download_pdf',
   docx: 'document.download_word',
   md: 'document.download_markdown',
+  png: 'document.office_image',
+  zip: 'document.office_image',
 };
 
 async function exportedContent(request: ExportRequest) {
   if (request.format === 'pdf') return printPdf(request.html);
-  if (request.format === 'docx') return request.bytes;
+  if ('bytes' in request) return request.bytes;
   return request.text;
 }
 

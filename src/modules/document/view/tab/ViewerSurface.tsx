@@ -1,5 +1,6 @@
 import { t as i18nT } from '../../../../core/protocol/i18n';
 import { lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
+import { OfficeShare } from '../office/OfficeShare';
 import { officeDrafts } from '../office/registry';
 import type { QuoteDocumentSelection } from './DocumentHost';
 import type { DocumentFind } from '../../../../ui/DocumentToolbar';
@@ -74,19 +75,37 @@ export function ViewerSurface({
     onRefresh();
     host.onExported?.(tabId);
   };
+  const share =
+    office && (bytes || content.previewUrl) ? (
+      <OfficeShare
+        name={content.title}
+        id={localOffice ? entryId : null}
+        url={content.previewUrl}
+        bytes={bytes}
+      />
+    ) : null;
   const toolbar = (controls?: ReactNode, find?: DocumentFind) => (
     <DocumentToolbarBar
       content={content}
       entryId={entryId}
       find={find}
-      controls={controls}
+      controls={
+        share ? (
+          <>
+            {controls}
+            {share}
+          </>
+        ) : (
+          controls
+        )
+      }
       actions={entryId && !editMode ? <FileActions entryId={entryId} /> : undefined}
     />
   );
 
   const viewerOwnsToolbar =
     ((branch === 'pdf' || branch === 'docx' || branch === 'xlsx' || branch === 'pptx') &&
-      !!content.previewUrl) ||
+      (!!content.previewUrl || (office && !!bytes))) ||
     (branch === 'pptx' && !!exported?.previewUrl);
 
   const surface = (bottomInset = 0, quote?: QuoteDocumentSelection) => {
@@ -129,6 +148,7 @@ export function ViewerSurface({
           <Suspense fallback={host.onClose ? toolbar() : null}>
             <OfficeEditor
               key={entryId}
+              share={share}
               tabbed={!host.onClose}
               id={entryId}
               format={branch}
@@ -154,7 +174,11 @@ export function ViewerSurface({
           </Suspense>
         )}
         {office && !editMode && (
-          <OfficePreview url={content.previewUrl ?? ''} toolbar={toolbar}>
+          <OfficePreview
+            url={content.previewUrl ?? (bytes ? tabId : '')}
+            bytes={bytes}
+            toolbar={toolbar}
+          >
             {(branch === 'docx' || branch === 'xlsx') &&
               (content.previewUrl ? (
                 <Suspense

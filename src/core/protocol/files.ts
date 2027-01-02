@@ -97,6 +97,11 @@ export function isHtmlFile(name: string): boolean {
   return extension === '.html' || extension === '.htm';
 }
 
+export function officeFormatOf(path: string): OfficeZipKind | null {
+  const format = formatByName(path);
+  return format === 'docx' || format === 'pptx' || format === 'xlsx' ? format : null;
+}
+
 export function formatByName(name: string): FileFormat | null {
   return byExtension[extensionOf(name)] ?? null;
 }

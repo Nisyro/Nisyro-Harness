@@ -42,3 +42,5 @@ export {
   codeLayout,
   markdownHighlightStyle,
 } from './render/syntax-highlight';
+export { OfficePreview } from './viewers/OfficePreview';
+export { OfficeShare } from './office/OfficeShare';
