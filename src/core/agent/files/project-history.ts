@@ -734,6 +734,11 @@ export async function readProjectCommit(projectId: string, hash: string, base?: 
   return git.gitCommit(projectDirectory(projectId), hash, base);
 }
 
+export async function readCommitSnapshot(projectId: string, hash: string, path: string) {
+  const file = await git.gitFileAt(projectDirectory(projectId), hash, path);
+  return { bytes: file?.content ? new Uint8Array(file.content) : null, exists: file !== null };
+}
+
 export async function readProjectCommitFile(
   projectId: string,
   hash: string,

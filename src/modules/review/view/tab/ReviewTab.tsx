@@ -46,6 +46,8 @@ import {
   documentFind,
   findKeyOf,
   ImagePreview,
+  OfficePreview,
+  OfficeShare,
   ReloadDraftButton,
   useDocumentDrafts,
   useDocumentImageResolver,
@@ -60,7 +62,12 @@ import {
   workspaceClient,
 } from '../../../workspace/view';
 import type { FileChangeDetail } from '../../../../core/protocol/agent';
-import { formatByName, imageMimeOf, isTextContent } from '../../../../core/protocol/files';
+import {
+  formatByName,
+  officeFormatOf,
+  imageMimeOf,
+  isTextContent,
+} from '../../../../core/protocol/files';
 import { reviewClient } from '../client';
 import { Centered } from '../Centered';
 import { changeFileQuery, projectChangesQuery } from '../queries';
@@ -119,7 +126,11 @@ export function ReviewTab({
       </Shell>,
     );
   if (target.kind === 'commit') return wrap(<CommitReview {...target} />);
-  if (target.kind === 'snapshot' || target.kind === 'project-snapshot')
+  if (
+    target.kind === 'snapshot' ||
+    target.kind === 'project-snapshot' ||
+    (target.kind === 'commit-file' && officeFormatOf(target.path))
+  )
     return wrap(<SnapshotFileReview groupId={groupId} tabId={tabId} target={target} />);
 
   const findKey = findKeyOf(groupId, tabId);
@@ -222,11 +233,12 @@ function SnapshotFileReview({
   tabId,
   groupId,
 }: {
-  target: SnapshotReviewTarget;
+  target: SnapshotReviewTarget | Extract<ProjectTimelineReviewTarget, { kind: 'commit-file' }>;
   tabId: TabId;
   groupId: string;
 }) {
-  const { path, eventId } = target;
+  const { path } = target;
+  const eventId = target.kind === 'commit-file' ? target.hash : target.eventId;
   const sessionSnapshot = target.kind === 'snapshot';
   const directory = useWorkspaceStore((state) => state.workspace.directory);
   const query = useQuery({
@@ -234,7 +246,13 @@ function SnapshotFileReview({
     queryFn: () =>
       sessionSnapshot
         ? reviewClient.readFileSnapshot({ sessionId: target.sessionId, path, eventId })
-        : reviewClient.readProjectFileSnapshot({ projectId: target.projectId, path, eventId }),
+        : target.kind === 'commit-file'
+          ? reviewClient.readCommitSnapshot({
+              projectId: target.projectId,
+              path,
+              hash: target.hash,
+            })
+          : reviewClient.readProjectFileSnapshot({ projectId: target.projectId, path, eventId }),
     staleTime: Infinity,
   });
   return (
@@ -325,6 +343,26 @@ function SnapshotReview({
   const { bytes, exists } = data;
   const mime = imageMimeOf(path);
   const name = basenameOf(path);
+  if (bytes && officeFormatOf(name)) {
+    const toolbar = (controls?: ReactNode) => (
+      <DocumentToolbar
+        path={path
+          .split(/[/\\]+/)
+          .filter(Boolean)
+          .slice(root ? 1 : 0)}
+        controls={controls}
+        actions={<OfficeShare name={name} bytes={bytes} />}
+      />
+    );
+    return (
+      <Shell label={i18nT('review.historical_documents')}>
+        <OfficePreview key={eventId + path} url={eventId} bytes={bytes} toolbar={toolbar}>
+          {toolbar()}
+          <Centered>{i18nT('review.this_file_format_cannot')}</Centered>
+        </OfficePreview>
+      </Shell>
+    );
+  }
   if (bytes && !mime && isTextContent(bytes)) {
     const text = new TextDecoder().decode(bytes);
     return (

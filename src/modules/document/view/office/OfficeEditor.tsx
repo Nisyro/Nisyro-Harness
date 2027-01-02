@@ -371,6 +371,7 @@ export default function OfficeEditor({
   format,
   url,
   tabbed = false,
+  share,
   toolbar,
   onQuote,
   onEdit,
@@ -379,6 +380,7 @@ export default function OfficeEditor({
   format: OfficeDocumentFormat;
   url: string;
   tabbed?: boolean;
+  share?: ReactNode;
   toolbar: (controls?: ReactNode) => ReactNode;
   onQuote?: (location: string, text: string) => void;
   onEdit: () => void;
@@ -1132,6 +1134,7 @@ export default function OfficeEditor({
           <div data-office-view-controls="" className="order-last flex shrink-0 items-center pr-2">
             <DocumentToolbarDivider />
             <OfficeZoomMenu zoom={view.zoom} controller={ctl} />
+            {share}
           </div>,
           editBar,
         )}

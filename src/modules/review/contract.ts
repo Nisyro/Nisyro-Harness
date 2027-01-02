@@ -199,6 +199,10 @@ const procedures = {
     input: projectFile.extend({ fromEventId: fileVersionId, toEventId: fileVersionId }),
     output: z.custom<FileChangeDetail>(),
   },
+  readCommitSnapshot: {
+    input: projectCommit.extend({ path: filePath }),
+    output: z.object({ bytes: z.instanceof(Uint8Array).nullable(), exists: z.boolean() }),
+  },
   readProjectFileSnapshot: {
     input: projectFileVersion,
     output: z.object({ bytes: z.instanceof(Uint8Array).nullable(), exists: z.boolean() }),

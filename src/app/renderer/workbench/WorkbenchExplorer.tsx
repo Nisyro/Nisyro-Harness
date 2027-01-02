@@ -1,3 +1,4 @@
+import { useOfficeShare } from '../../../modules/document/view';
 import { useState } from 'react';
 import {
   ArrowUpTrayIcon as Upload,
@@ -160,6 +161,7 @@ export function WorkbenchExplorer({
   const narrow = useExplorerState((s) => s.narrow);
   const visible = useExplorerVisible();
   const viewportWidth = useViewportWidth();
+  const officeShare = useOfficeShare();
   const [mode, setMode] = useState<'files' | 'changes'>('files');
   const [draggingFiles, setDraggingFiles] = useState(false);
   const changesProjectId = root?.kind === 'project' && root.path && !remoteRoot ? root.id : null;
@@ -308,6 +310,7 @@ export function WorkbenchExplorer({
 
   return (
     <>
+      {officeShare.dialog}
       {narrow && visible && !draggingEntry && (
         <div
           aria-hidden="true"
@@ -447,6 +450,7 @@ export function WorkbenchExplorer({
               >
                 {sessionId && share && visible && (
                   <SessionAttachments
+                    shareItem={officeShare.menuItem}
                     key={sessionId}
                     directory={chatUploadsPath(storageDirectory, sessionId)}
                     onActivate={keepDocument}
@@ -600,6 +604,7 @@ export function WorkbenchExplorer({
                   )}
                   {visible && (
                     <ProjectFileTree
+                      shareItem={officeShare.menuItem}
                       comfortable={share !== null}
                       canDrop={(dragId, targetId) => !isDescendant(entries, targetId, dragId)}
                       entries={share ? share.entries : entries}

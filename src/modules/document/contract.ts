@@ -46,6 +46,22 @@ export const documentContract = defineContract(
       output: z.object({ sessionId: z.uuid(), path: z.string(), skillEnabled: z.boolean() }),
     },
     read: { input: entryId, output: document },
+    shareOffice: {
+      input: z.object({
+        action: z.enum(['copy', 'drag']),
+        source: z.union([
+          z.object({ id: entryId }),
+          z.object({
+            name: z
+              .string()
+              .max(255)
+              .regex(/^[^<>:"/\\|?*\p{Cc}]+\.(docx|xlsx|pptx)$/iu),
+            bytes: officeFile.shape.bytes,
+          }),
+        ]),
+      }),
+      output: z.void(),
+    },
     readOffice: { input: officeTarget, output: officeFile },
     saveOffice: {
       input: officeTarget.extend(officeFile.shape),
@@ -76,9 +92,14 @@ export const documentContract = defineContract(
     exportDocument: {
       input: z.discriminatedUnion('format', [
         z.object({ format: z.literal('pdf'), title, html: z.string().max(200_000_000) }),
+        z.object({
+          format: z.literal('images'),
+          title: title.regex(/^[^<>:"/\\|?*\p{Cc}]+$/u),
+          images: z.array(z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength > 0)).min(2),
+        }),
         z.object({ format: z.literal('md'), title, text: z.string().max(200_000_000) }),
         z.object({
-          format: z.literal('docx'),
+          format: z.enum(['docx', 'png']),
           title,
           bytes: z.instanceof(Uint8Array).refine((value) => value.byteLength > 0),
         }),

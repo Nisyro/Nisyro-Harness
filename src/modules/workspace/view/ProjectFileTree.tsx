@@ -22,7 +22,7 @@ import {
   PencilIcon as Pencil,
   TrashIcon as Trash2,
 } from '@heroicons/react/24/outline';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useDebounce } from 'use-debounce';
 import { type WorkspaceEntry, hiddenWorkspaceNames } from '../contract';
@@ -88,6 +88,7 @@ export function ProjectFileTree({
   canDrop,
   onImportFiles,
   onOpenToSide,
+  shareItem,
   onOpenTerminal,
   onOpenProject,
   onRemoteAction,
@@ -109,6 +110,7 @@ export function ProjectFileTree({
   onMove?: (dragIds: string[], targetId: string | null) => void;
   canDrop?: (dragId: string, targetId: string) => boolean;
   onImportFiles?: (files: File[], targetId: string | null) => void;
+  shareItem?: (id: string, name: string) => ReactNode;
   onOpenToSide?: (id: string) => void;
   onOpenTerminal?: (cwd: string) => void;
   onOpenProject?: (id: string) => void;
@@ -415,6 +417,7 @@ export function ProjectFileTree({
               <ExternalLink />
               {i18nT('workspace.open_with_default_app')}
             </DropdownMenuItem>
+            {shareItem?.(item.id, item.name)}
           </>
         )}
         {!chat && (
@@ -551,6 +554,7 @@ export function ProjectFileTree({
           </>
         )}
         {!item.container && onOpenToSide && openToSideItem(item.id)}
+        {!item.container && shareItem?.(item.id, item.name)}
       </DropdownMenuContent>
     </DropdownMenu>
   );

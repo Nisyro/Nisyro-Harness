@@ -30,6 +30,7 @@ import {
   projectCommitUrl,
   projectTurnRevertState,
   readProjectCommit,
+  readCommitSnapshot,
   readProjectCommitFile,
   readProjectFileSnapshot,
   readProjectFileVersion,
@@ -140,6 +141,7 @@ export const reviewModule = defineModule({
     projectTimeline: ({ projectId, path, limit }) => projectFileTimeline(projectId, path, limit),
     readProjectFileVersion: ({ projectId, path, fromEventId, toEventId }) =>
       readProjectFileVersion(projectId, path, fromEventId, toEventId),
+    readCommitSnapshot: ({ projectId, hash, path }) => readCommitSnapshot(projectId, hash, path),
     readProjectFileSnapshot: ({ projectId, path, eventId }) =>
       readProjectFileSnapshot(projectId, path, eventId),
     compareProjectFileVersions: ({ projectId, path, from, to }) =>

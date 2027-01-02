@@ -20,6 +20,7 @@ import {
 } from '../workspace';
 import { prepareDocumentFile } from './main/resource-job';
 import { documentContract } from './contract';
+import { shareOffice } from './main/share-office';
 import { exportDocument } from './main/export';
 import { exportOfficePdf } from './main/office-export';
 import { documentDomain } from './main/reader-agent';
@@ -44,6 +45,7 @@ export const documentModule = defineModule({
     saveNote: ({ id, text, revision, undoRedo }) => saveWorkspaceNote(id, text, revision, undoRedo),
     saveNoteImage: ({ id, name, bytes }) => saveNoteImage(id, name, bytes),
     openResourceFile,
+    shareOffice,
     exportDocument,
     exportOfficePdf: (ref) =>
       exportOfficePdf(ref, (progress) =>

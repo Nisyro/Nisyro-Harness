@@ -940,6 +940,7 @@ section[data-setting-id] > [data-setting-highlight]::after {
 }
 [data-office-editor] .de-root {
   overflow: clip;
+  overflow-clip-margin: var(--spacing-app);
   isolation: auto;
   --de-accent-ink: #ffffff;
 }

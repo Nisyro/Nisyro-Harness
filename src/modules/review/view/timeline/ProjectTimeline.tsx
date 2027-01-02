@@ -1,3 +1,4 @@
+import { officeFormatOf } from '../../../../core/protocol/files';
 import { t as i18nT } from '../../../../core/protocol/i18n';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -89,6 +90,7 @@ export function ProjectTimeline({
   const queryClient = useQueryClient();
   const afterMenuClose = useAfterMenuClose();
   const path = pinned ? pinned.path : selectedPath;
+  const office = path && officeFormatOf(path);
   const limit = page?.path === path ? page.limit : PROJECT_TIMELINE_PAGE_SIZE;
   const timeline = useQuery(projectTimelineQuery(projectId, path, Math.min(limit, 10_000), open));
   const data = timeline.data;
@@ -96,7 +98,7 @@ export function ProjectTimeline({
   const items = history.slice(0, limit);
   const hasMore =
     history.length > limit || (data?.git?.hasMore && !excluded.has('git') && limit < 10_000);
-  const selected = selection?.path === path ? selection : null;
+  const selected = !office && selection?.path === path ? selection : null;
   const mutation = useMutation({
     mutationFn: (request: LocalAction) => {
       const version = { projectId, path: path!, eventId: request.eventId };
@@ -167,7 +169,9 @@ export function ProjectTimeline({
       fromEventId: entry.fromEventId,
       toEventId: entry.toEventId,
     };
-    const tabId = reviewTabId(target);
+    const tabId = office
+      ? reviewTabId({ kind: 'project-snapshot', projectId, path: path!, eventId: entry.toEventId })
+      : reviewTabId(target);
     const ref: ProjectVersionRef = { kind: 'local', eventId: entry.toEventId };
     const name = timelineEntryName(entry);
     const request = (kind: LocalAction['kind']) =>
@@ -192,14 +196,18 @@ export function ProjectTimeline({
       },
       menu: (
         <>
-          <ContextMenuItem onSelect={() => compare(ref, null)}>
-            {i18nT('review.compare_with_file')}
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => onOpen(tabId)}>
-            {i18nT('review.compare_with_previous_version')}
-          </ContextMenuItem>
-          {selectionMenu(ref, entry.fromEventId)}
-          <ContextMenuSeparator />
+          {!office && (
+            <>
+              <ContextMenuItem onSelect={() => compare(ref, null)}>
+                {i18nT('review.compare_with_file')}
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => onOpen(tabId)}>
+                {i18nT('review.compare_with_previous_version')}
+              </ContextMenuItem>
+              {selectionMenu(ref, entry.fromEventId)}
+              <ContextMenuSeparator />
+            </>
+          )}
           <ContextMenuItem
             onSelect={() =>
               openTarget({
@@ -250,11 +258,11 @@ export function ProjectTimeline({
         <>
           {changesTab && (
             <ContextMenuItem onSelect={() => onOpen(changesTab)}>
-              {i18nT('review.open_changes')}
+              {office ? i18nT('review.show_content') : i18nT('review.open_changes')}
             </ContextMenuItem>
           )}
           <CommitMenuItems commit={commit} onOpen={() => onOpen(commitTab)} projectId={projectId}>
-            {path !== null && selectionMenu(ref, commit.hash)}
+            {!office && path !== null && selectionMenu(ref, commit.hash)}
           </CommitMenuItems>
         </>
       ),
