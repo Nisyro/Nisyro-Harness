@@ -28,13 +28,13 @@ _Example: a teammate follows the README and the first command fails. Compare the
 
 ## Get started
 
-Download [Nisyro 1.0.1 for Windows x64](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.0.1) (Windows 10 or later). Read the [terms of use](docs/i18n/terms.en-US.md) and [privacy policy](docs/i18n/privacy.en-US.md) before installing.
+Download [Nisyro 1.1.0 for Windows x64](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.1.0) (Windows 10 or later). Read the [terms of use](docs/i18n/terms.en-US.md) and [privacy policy](docs/i18n/privacy.en-US.md) before installing.
 
-The installer is unsigned. Download `Nisyro-1.0.1-win-x64.exe` and `SHA256SUMS-win-x64` from the same release. In PowerShell, run `Get-FileHash .\Nisyro-1.0.1-win-x64.exe -Algorithm SHA256` and compare the result with the checksum before running the installer. Windows may show a security prompt.
+The installer is unsigned. Download `Nisyro-1.1.0-win-x64.exe` and `SHA256SUMS-win-x64` from the same release. In PowerShell, run `Get-FileHash .\Nisyro-1.1.0-win-x64.exe -Algorithm SHA256` and compare the result with the checksum before running the installer. Windows may show a security prompt.
 
-Apple Silicon users can [run the preview from source](#build-from-source). There is no macOS installer for 1.0.1.
+Apple Silicon users can [run the preview from source](#build-from-source). There is no macOS installer for 1.1.0.
 
-The first release uses its own data and workspace directories. It does not import data from Dela or earlier versions. To upgrade from 1.0.0, manually install 1.0.1 from [OpenList](https://openlist.frameneo.com/@s/nisyro) or [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest). Starting with 1.0.1, Windows builds check for updates and ask before downloading and installing. There is no desktop build for Intel Macs or Linux.
+The first release uses its own data and workspace directories. It does not import data from Dela or earlier versions. To upgrade from 1.0.0, manually install 1.1.0 from [OpenList](https://openlist.frameneo.com/@s/nisyro) or [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest). Starting with 1.0.1, Windows builds check for updates and ask before downloading and installing. There is no desktop build for Intel Macs or Linux.
 
 ### Connect a model
 
