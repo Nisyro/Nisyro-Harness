@@ -6,6 +6,7 @@ import {
   CommandLineIcon as SquareTerminal,
   DocumentTextIcon as FileText,
 } from '@heroicons/react/24/outline';
+import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
 import type { TabId, TabKind } from '../../../core/protocol/workbench';
 import { ChatTab, useSessions } from '../../../modules/chat/view';
 import {
@@ -28,6 +29,8 @@ import { t } from '../../../core/protocol/i18n';
 export interface TabComponentProps {
   tabId: TabId;
   groupId: string;
+  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
+  bottomInset?: number;
 }
 
 export interface TabLabelProps {

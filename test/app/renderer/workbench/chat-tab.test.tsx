@@ -28,7 +28,10 @@ const { api, nisyro, runListeners } = vi.hoisted(() => {
   return { api, nisyro, runListeners };
 });
 import { useNavigationStore } from '../../../../src/app/renderer/navigation/view';
-import { DocumentChat } from '../../../../src/app/renderer/workbench/DocumentChat';
+import {
+  DocumentChat,
+  WorkbenchTabChat,
+} from '../../../../src/app/renderer/workbench/DocumentChat';
 import { useWorkbenchLayout } from '../../../../src/app/renderer/workbench/layout-store';
 import { useWorkspaceStore } from '../../../../src/modules/workspace/view';
 import {
@@ -651,4 +654,61 @@ describe('会话命令', () => {
     );
     expect(runCommand).not.toHaveBeenCalled();
   });
+});
+
+it('shows floating chat on non-document tabs when no chat tab is visible and hides when any chat tab is displayed', async () => {
+  const { owner, root: previousRoot, maximized: previousMaximized } = useWorkbenchLayout.getState();
+  useWorkbenchLayout.setState({
+    owner: { kind: 'session', id: 'first' },
+    maximized: null,
+    root: {
+      type: 'group',
+      id: 'primary',
+      active: 'terminal:proj',
+      tabs: ['terminal:proj'],
+    },
+  });
+  const renderTab = () =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatTabSourceProvider
+            source={{
+              navigate: useNavigationStore.getState().navigate,
+              workbench: { open: () => {}, openDocument: () => {}, close: () => {} },
+              opensLink: () => false,
+            }}
+          >
+            <WorkbenchTabChat tabId="terminal:proj" groupId="primary" showFloating>
+              {() => <div data-terminal-mock="" />}
+            </WorkbenchTabChat>
+          </ChatTabSourceProvider>
+        </QueryClientProvider>,
+      ),
+    );
+  try {
+    await renderTab();
+    expect(host.querySelector('[data-floating-chat]')).not.toBeNull();
+
+    await act(async () =>
+      useWorkbenchLayout.setState({
+        root: {
+          type: 'split',
+          orientation: 'vertical',
+          ratio: 0.5,
+          children: [
+            { type: 'group', id: 'primary', active: 'terminal:proj', tabs: ['terminal:proj'] },
+            { type: 'group', id: 'secondary', active: 'chat:first', tabs: ['chat:first'] },
+          ],
+        },
+      }),
+    );
+    expect(host.querySelector('[data-floating-chat]')).toBeNull();
+
+    await act(async () => useWorkbenchLayout.setState({ maximized: 'primary' }));
+    expect(host.querySelector('[data-floating-chat]')).not.toBeNull();
+  } finally {
+    await act(async () => root.render(null));
+    useWorkbenchLayout.setState({ owner, root: previousRoot, maximized: previousMaximized });
+  }
 });

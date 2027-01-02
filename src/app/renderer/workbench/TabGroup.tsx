@@ -1,9 +1,11 @@
-import { Suspense, useRef, useState, type DragEvent } from 'react';
+import { Suspense, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
 import type { GroupNode, TabId } from '../../../core/protocol/workbench';
 import { ErrorBoundary } from '../shell/ErrorBoundary';
 import { cn } from '../../../ui/cn';
-import { walkGroups } from './layout-schema';
+import { WorkbenchTabChat } from './DocumentChat';
+import { findGroup, walkGroups } from './layout-schema';
 import { useWorkbenchLayout } from './layout-store';
 import { kindOf, registry, titleOf } from './registry';
 import { TabBar } from './TabBar';
@@ -23,11 +25,27 @@ function TabSuspenseFallback() {
   return <div className="min-h-0 min-w-0 flex-1" />;
 }
 
-function GroupTabContent({ groupId, tabId }: { groupId: string; tabId: TabId }) {
+function GroupTabContent({
+  groupId,
+  tabId,
+  onQuote,
+  bottomInset,
+}: {
+  groupId: string;
+  tabId: TabId;
+  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
+  bottomInset?: number;
+}) {
   const Component = registry[kindOf(tabId)].component;
   return (
     <Suspense fallback={<TabSuspenseFallback />}>
-      <Component key={`${groupId}:${tabId}`} groupId={groupId} tabId={tabId} />
+      <Component
+        key={`${groupId}:${tabId}`}
+        groupId={groupId}
+        tabId={tabId}
+        onQuote={onQuote}
+        bottomInset={bottomInset}
+      />
     </Suspense>
   );
 }
@@ -127,6 +145,19 @@ export function TabGroup({ group }: { group: GroupNode }) {
 
   const queryClient = useQueryClient();
   const activeKind = active && kindOf(active);
+  const root = useWorkbenchLayout((s) => s.root);
+  const maximized = useWorkbenchLayout((s) => s.maximized);
+  const focus = useWorkbenchLayout((s) => s.focus);
+  const maximizedGroup = maximized ? findGroup(root, maximized) : null;
+  const visibleGroups = maximizedGroup ? [maximizedGroup] : walkGroups(root);
+  const hasVisibleChat = visibleGroups.some((node) => node.active?.startsWith('chat:'));
+  const focusedVisible = visibleGroups.find((node) => node.id === focus && node.active !== null);
+  const floatingHostId =
+    focusedVisible?.id ?? visibleGroups.find((node) => node.active !== null)?.id ?? null;
+  const showFloating =
+    !hasVisibleChat && active !== null && activeKind !== 'chat' && floatingHostId === group.id;
+  const [floatingMinimized, setFloatingMinimized] = useState(false);
+  const browserFloating = activeKind === 'browser';
 
   return (
     <section
@@ -144,7 +175,16 @@ export function TabGroup({ group }: { group: GroupNode }) {
       onDragLeave={onDragLeave}
       onDropCapture={onDrop}
     >
-      <TabBar group={group} unfocused={unfocused} showReveal={revealAnchor} />
+      <TabBar
+        group={group}
+        unfocused={unfocused}
+        showReveal={revealAnchor}
+        floatingRestore={
+          browserFloating && showFloating && floatingMinimized
+            ? () => setFloatingMinimized(false)
+            : undefined
+        }
+      />
 
       <div
         ref={contentRef}
@@ -160,7 +200,31 @@ export function TabGroup({ group }: { group: GroupNode }) {
             role="tabpanel"
           >
             <ErrorBoundary title={t('shell.tab_error')}>
-              <GroupTabContent groupId={group.id} tabId={active} />
+              {activeKind === 'chat' ? (
+                <GroupTabContent groupId={group.id} tabId={active} />
+              ) : (
+                <WorkbenchTabChat
+                  tabId={active}
+                  groupId={group.id}
+                  showFloating={showFloating}
+                  minimized={browserFloating ? floatingMinimized : undefined}
+                  onMinimizedChange={browserFloating ? setFloatingMinimized : undefined}
+                >
+                  {(onQuote, bottomInset) => (
+                    <div
+                      className="flex min-h-0 min-w-0 flex-1 flex-col"
+                      style={{ '--tab-chat-inset': `${bottomInset}px` } as CSSProperties}
+                    >
+                      <GroupTabContent
+                        groupId={group.id}
+                        tabId={active}
+                        onQuote={onQuote}
+                        bottomInset={bottomInset}
+                      />
+                    </div>
+                  )}
+                </WorkbenchTabChat>
+              )}
             </ErrorBoundary>
           </div>
         )}

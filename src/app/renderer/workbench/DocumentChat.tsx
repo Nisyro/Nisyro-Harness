@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
+import type { TabId } from '../../../core/protocol/workbench';
 import { errorMessage } from '../../../core/protocol/contract';
+import { browserPage } from '../../../modules/browser/view';
 import {
   appendChatComment,
   appendChatImage,
@@ -13,31 +15,65 @@ import { chatStorageSessionId, useWorkspaceStore } from '../../../modules/worksp
 import { Spinner } from '../../../ui/Spinner';
 import { showToast } from '../../../ui/Toast';
 import { ErrorBoundary } from '../shell/ErrorBoundary';
-import { walkGroups } from './layout-schema';
+import { findGroup, walkGroups } from './layout-schema';
 import { useWorkbenchLayout } from './layout-store';
 import { t } from '../../../core/protocol/i18n';
 
-export function DocumentChat({
-  entryId,
+export type TabQuote = (comment: ChatComment, image?: ChatMediaView) => void;
+
+type TabChatContextValue = {
+  onQuote: TabQuote;
+  bottomInset: number;
+};
+
+const TabChatContext = createContext<TabChatContextValue | null>(null);
+
+function resolveTabContextKey(tabId: TabId, entries: { id: string; path?: string }[]) {
+  if (tabId.startsWith('document:')) {
+    const entryId = tabId.slice('document:'.length);
+    return entries.find((entry) => entry.id === entryId)?.path ?? entryId;
+  }
+  return tabId;
+}
+
+function resolveLinkedSession(
+  tabId: TabId,
+  path: string,
+  documentSessionId: string | null | undefined,
+  directory: string,
+) {
+  if (tabId.startsWith('document:')) {
+    return documentSessionId ?? (directory ? chatStorageSessionId(directory, path) : null);
+  }
+  if (tabId.startsWith('browser:')) {
+    const scope = browserPage(tabId)?.scope;
+    if (scope && !scope.startsWith('project-')) return scope;
+  }
+  return null;
+}
+
+export function WorkbenchTabChat({
+  tabId,
   groupId,
+  showFloating,
+  minimized,
+  onMinimizedChange,
   children,
 }: {
-  entryId: string;
+  tabId: TabId;
   groupId: string;
-  children: (
-    onQuote: (comment: ChatComment, image?: ChatMediaView) => void,
-    bottomInset: number,
-  ) => ReactNode;
+  showFloating: boolean;
+  minimized?: boolean;
+  onMinimizedChange?: (minimized: boolean) => void;
+  children: (onQuote: TabQuote, bottomInset: number) => ReactNode;
 }) {
   const owner = useWorkbenchLayout((state) => state.owner);
   const { document } = useChatTabSource();
   const root = useWorkbenchLayout((state) => state.root);
+  const maximized = useWorkbenchLayout((state) => state.maximized);
   const directory = useWorkspaceStore((state) => state.workspace.directory);
-  const path = useWorkspaceStore(
-    (state) => state.workspace.entries.find((entry) => entry.id === entryId)?.path ?? entryId,
-  );
-  const linkedSession =
-    document?.sessionId ?? (directory ? chatStorageSessionId(directory, path) : null);
+  const path = useWorkspaceStore((state) => resolveTabContextKey(tabId, state.workspace.entries));
+  const linkedSession = resolveLinkedSession(tabId, path, document?.sessionId, directory);
   const projectId = !linkedSession && owner?.kind === 'project' ? owner.id : null;
   const opened = projectId
     ? walkGroups(root).flatMap((group) =>
@@ -77,6 +113,10 @@ export function DocumentChat({
   const needsDraft =
     projectId !== null && ((!opened.length && !selected) || inference.data?.sessionId === null);
   const draft = useQuery({ ...draftOptions, enabled: needsDraft });
+  const maximizedGroup = maximized ? findGroup(root, maximized) : null;
+  const visibleGroups = maximizedGroup ? [maximizedGroup] : walkGroups(root);
+  const visibleChatTab = visibleGroups.find((group) => group.active?.startsWith('chat:'))?.active;
+  const visibleChatSessionId = visibleChatTab ? visibleChatTab.slice(5) : null;
   const sessionId =
     linkedSession ??
     (owner?.kind === 'session'
@@ -84,15 +124,13 @@ export function DocumentChat({
       : (inference.data?.sessionId ?? (needsDraft ? draft.data : undefined)));
   const [reveal, setReveal] = useState<ChatComment>();
   const [bottomInset, setBottomInset] = useState(0);
-  const groups = walkGroups(root);
-  const docked =
-    sessionId &&
-    groups.some((group) => group.id === groupId) &&
-    groups.some((group) => group.id !== groupId && group.active === `chat:${sessionId}`);
+  const docked = visibleChatSessionId !== null;
+  const activeFloating = !docked && showFloating;
 
   const quote = async (comment: ChatComment, image?: ChatMediaView) => {
     try {
       const id =
+        (docked ? (linkedSession ?? visibleChatSessionId) : null) ??
         sessionId ??
         (projectId
           ? ((await client.fetchQuery(options)).sessionId ??
@@ -104,6 +142,7 @@ export function DocumentChat({
           id,
           image ? { ...comment, image: { id: image.id, name: image.name } } : comment,
         );
+        if (minimized) onMinimizedChange?.(false);
         setReveal(comment);
       }
     } catch (cause) {
@@ -115,42 +154,67 @@ export function DocumentChat({
     }
   };
 
-  if (docked) return children((comment, image) => void quote(comment, image), 0);
+  const onQuote: TabQuote = (comment, image) => void quote(comment, image);
+  const effectiveInset = activeFloating && !minimized ? bottomInset : 0;
 
   return (
-    <>
-      {children((comment, image) => void quote(comment, image), bottomInset)}
-      {sessionId ? (
-        <ErrorBoundary key={sessionId} title={t('shell.floating_chat_error')}>
-          <ChatTab
-            tabId={`chat:${sessionId}`}
-            groupId={groupId}
-            floating
-            initiallyExpanded={expandedOnSwitch}
-            onCompactInset={setBottomInset}
-            reveal={reveal}
-            sessionPicker={
-              projectId && inference.data?.sessions.length
-                ? { sessions: inference.data.sessions, onSelect: select }
-                : undefined
-            }
-          />
-        </ErrorBoundary>
-      ) : (
-        <div
-          data-floating-chat=""
-          className="absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto flex min-h-floating-chat-row max-w-floating-chat items-center gap-2 rounded-floating-chat bg-surface p-floating-chat-inset text-ui-body text-ink-2 shadow-raised touch:rounded-floating-chat-touch touch:p-floating-chat-inset-touch in-data-wallpaper:glass-thick"
-          role="status"
-        >
-          {inference.isError || draft.isError ? (
-            t('shell.couldn_t_open_chat_2')
-          ) : (
-            <>
-              <Spinner /> {t('shell.opening_chat')}
-            </>
-          )}
-        </div>
-      )}
-    </>
+    <TabChatContext.Provider value={{ onQuote, bottomInset: effectiveInset }}>
+      {children(onQuote, effectiveInset)}
+      {activeFloating &&
+        (sessionId ? (
+          <ErrorBoundary key={sessionId} title={t('shell.floating_chat_error')}>
+            <ChatTab
+              tabId={`chat:${sessionId}`}
+              groupId={groupId}
+              floating
+              initiallyExpanded={expandedOnSwitch}
+              minimized={minimized}
+              onMinimizedChange={onMinimizedChange}
+              onCompactInset={setBottomInset}
+              reveal={reveal}
+              sessionPicker={
+                projectId && inference.data?.sessions.length
+                  ? { sessions: inference.data.sessions, onSelect: select }
+                  : undefined
+              }
+            />
+          </ErrorBoundary>
+        ) : (
+          <div
+            data-floating-chat=""
+            className="absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto flex min-h-floating-chat-row max-w-floating-chat items-center gap-2 rounded-floating-chat bg-surface p-floating-chat-inset text-ui-body text-ink-2 shadow-raised touch:rounded-floating-chat-touch touch:p-floating-chat-inset-touch in-data-wallpaper:glass-thick"
+            role="status"
+          >
+            {inference.isError || draft.isError ? (
+              t('shell.couldn_t_open_chat_2')
+            ) : (
+              <>
+                <Spinner /> {t('shell.opening_chat')}
+              </>
+            )}
+          </div>
+        ))}
+    </TabChatContext.Provider>
+  );
+}
+
+export function DocumentChat({
+  entryId,
+  groupId,
+  children,
+}: {
+  entryId: string;
+  groupId: string;
+  children: (
+    onQuote: (comment: ChatComment, image?: ChatMediaView) => void,
+    bottomInset: number,
+  ) => ReactNode;
+}) {
+  const inherited = useContext(TabChatContext);
+  if (inherited) return children(inherited.onQuote, inherited.bottomInset);
+  return (
+    <WorkbenchTabChat tabId={`document:${entryId}`} groupId={groupId} showFloating>
+      {children}
+    </WorkbenchTabChat>
   );
 }

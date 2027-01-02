@@ -80,43 +80,67 @@ import { MergeDiff, type DiffEditorState } from '../diff/MergeDiff';
 import type { ChangeDirection, synchronizeMarkdownScroll } from '../diff/markdown-scroll';
 import { errorMessage } from '../../../../core/protocol/contract';
 
-export function ReviewTab({ tabId, groupId }: { tabId: TabId; groupId: string }) {
+export function ReviewTab({
+  tabId,
+  groupId,
+  bottomInset = 0,
+}: {
+  tabId: TabId;
+  groupId: string;
+  bottomInset?: number;
+}) {
   const target = parseReviewTabId(tabId);
+  const wrap = (content: ReactNode) => (
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      style={
+        bottomInset
+          ? ({
+              paddingBottom: bottomInset,
+              '--document-chat-inset': `${bottomInset}px`,
+            } as CSSProperties)
+          : undefined
+      }
+    >
+      {content}
+    </div>
+  );
   if (!target)
-    return (
+    return wrap(
       <Shell>
         <Centered>{i18nT('review.invalid_review_tag')}</Centered>
-      </Shell>
+      </Shell>,
     );
 
   if (target.kind === 'changes')
-    return (
+    return wrap(
       <Shell label={i18nT('review.project_changes')}>
         <ChangesReview projectId={target.projectId} key={target.projectId} />
-      </Shell>
+      </Shell>,
     );
-  if (target.kind === 'commit') return <CommitReview {...target} />;
+  if (target.kind === 'commit') return wrap(<CommitReview {...target} />);
   if (target.kind === 'snapshot' || target.kind === 'project-snapshot')
-    return <SnapshotFileReview groupId={groupId} tabId={tabId} target={target} />;
+    return wrap(<SnapshotFileReview groupId={groupId} tabId={tabId} target={target} />);
 
   const findKey = findKeyOf(groupId, tabId);
   if (target.kind === 'uncommitted')
-    return (
-      <UncommittedFileReview findKey={findKey} projectId={target.projectId} path={target.path} />
+    return wrap(
+      <UncommittedFileReview findKey={findKey} projectId={target.projectId} path={target.path} />,
     );
 
   if (target.kind === 'turn')
-    return (
+    return wrap(
       <TurnFileReview
         findKey={findKey}
         path={target.path}
         sessionId={target.sessionId}
         turnId={target.turnId}
-      />
+      />,
     );
 
-  if (isTimelineReview(target)) return <TimelineFileReview findKey={findKey} target={target} />;
-  return <ProjectFileReview findKey={findKey} target={target} />;
+  if (isTimelineReview(target))
+    return wrap(<TimelineFileReview findKey={findKey} target={target} />);
+  return wrap(<ProjectFileReview findKey={findKey} target={target} />);
 }
 
 function TurnFileReview({
