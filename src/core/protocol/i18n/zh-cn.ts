@@ -211,6 +211,7 @@ export const messages: Record<string, string> = {
   'browser.device_desktop': '桌面',
   'browser.device_rotate': '切换横竖屏',
   'browser.comment': '评论',
+  'browser.comment_drag': '拖动面板，双击恢复自动定位',
   'browser.comment_placeholder': '针对这里提问，如：这张图说明了什么？',
   'browser.comment_style_toggle': '样式调整',
   'browser.comment_discard': '放弃评论',

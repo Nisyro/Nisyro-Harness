@@ -500,7 +500,7 @@ function ChatSessionView({
       className={cn(
         'flex min-h-0 min-w-0 flex-col @container',
         floating
-          ? 'absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto max-w-floating-chat rounded-floating-chat bg-surface shadow-raised touch:rounded-floating-chat-touch in-data-wallpaper:glass-thick'
+          ? 'absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto max-w-floating-chat rounded-floating-chat border border-line bg-surface shadow-raised touch:rounded-floating-chat-touch in-data-wallpaper:glass-thick'
           : 'chat-surface relative flex-1',
         floating && floatingExpanded && 'h-floating-chat-height',
         floating && floatingMode === 'minimized' && 'hidden',

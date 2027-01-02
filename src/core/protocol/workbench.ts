@@ -11,6 +11,7 @@ export interface BrowserCommentLink {
   commentId: string;
   selector: string;
   styleCount: number;
+  changes?: { property: string; before: string; after: string }[];
 }
 
 export type SplitOrientation = 'vertical' | 'horizontal';

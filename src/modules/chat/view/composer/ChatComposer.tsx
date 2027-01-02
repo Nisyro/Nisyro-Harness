@@ -836,7 +836,35 @@ export function ChatComposer({
                 <CommentCard
                   item={item}
                   key={item.id ?? `${index}:${item.quote}`}
-                  label={item.source?.selector}
+                  label={item.source ? i18nT('browser.comment') : undefined}
+                  previewContent={
+                    item.source ? (
+                      <>
+                        {item.comment &&
+                          !(
+                            item.source.styleCount &&
+                            item.comment === i18nT('browser.comment_default_style_prompt')
+                          ) && (
+                            <p className="whitespace-pre-wrap break-words text-ink">
+                              {item.comment}
+                            </p>
+                          )}
+                        {item.source.changes?.map((change) => (
+                          <div
+                            key={change.property}
+                            className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 break-all text-ui-subhead"
+                          >
+                            <span className="text-ink-2">{change.property}</span>
+                            <span className="text-ink-3 line-through">{change.before}</span>
+                            <span aria-hidden="true" className="text-ink-3">
+                              →
+                            </span>
+                            <span className="text-ink">{change.after}</span>
+                          </div>
+                        ))}
+                      </>
+                    ) : undefined
+                  }
                   badge={
                     item.source?.styleCount
                       ? i18nT('browser.comment_style_count', { value0: item.source.styleCount })

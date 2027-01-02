@@ -62,7 +62,10 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
     child.document.body.append(root);
     let last = '';
     let panel: HTMLElement | null = null;
+    let previewNode: HTMLElement | null = null;
     let target = anchor;
+    let manual: Pick<CommentRect, 'x' | 'y'> | undefined;
+    let position = { x: 0, y: 0 };
     let disposed = false;
     function send(bounds: Bounds | null) {
       const key = JSON.stringify(bounds);
@@ -104,9 +107,45 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
         root.style.width = rect.width + 'px';
         root.style.height = rect.height + 'px';
         const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = panel;
-        root.style.left = -x + 'px';
-        root.style.top = -y + 'px';
-        send({ x: rect.x + x, y: rect.y + y, width, height, radius });
+        const pad = 16;
+        let left = Math.max(0, x - pad),
+          top = Math.max(0, y - pad);
+        let right = Math.min(rect.width, x + width + pad);
+        const bottom = Math.min(rect.height, y + height + pad);
+        const preview = root.querySelector<HTMLElement>('[data-comment-preview]');
+        if (preview !== previewNode) {
+          if (previewNode) resize.unobserve(previewNode);
+          previewNode = preview;
+          if (preview) resize.observe(preview);
+        }
+        const trigger = root.querySelector<HTMLElement>('[data-comment-trigger]');
+        if (preview && trigger) {
+          const origin = root.getBoundingClientRect();
+          const card = trigger.getBoundingClientRect();
+          preview.style.maxWidth = rect.width + 'px';
+          preview.style.maxHeight = Math.min(320, Math.max(1, card.top - origin.top - 12)) + 'px';
+          const px = Math.max(
+            0,
+            Math.min(rect.width - preview.offsetWidth, card.left - origin.left),
+          );
+          const py = card.top - origin.top - preview.offsetHeight - 6;
+          preview.style.left = px + 'px';
+          preview.style.top = py + 'px';
+          left = Math.max(0, Math.min(left, px - pad));
+          right = Math.min(rect.width, Math.max(right, px + preview.offsetWidth + pad));
+          top = Math.max(0, Math.min(top, py - pad));
+        }
+        root.style.left = -left + 'px';
+        root.style.top = -top + 'px';
+        send({
+          x: rect.x + left,
+          y: rect.y + top,
+          width: Math.max(1, right - left),
+          height: Math.max(1, bottom - top),
+          radius: preview
+            ? 0
+            : Math.min(128, radius + Math.max(0, Math.min(pad, bottom - y - height))),
+        });
       } else if (target) {
         const chat = chats.get(pane);
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -126,11 +165,113 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
           width,
           Math.min(height, rem * 31),
           chat && { ...chat, x: chat.x - rect.x, y: chat.y - rect.y },
+          manual,
         );
+        position = { x: box.x, y: box.y };
         root.style.height = box.height + 'px';
-        send({ ...box, x: rect.x + box.x, y: rect.y + box.y, radius });
+        const menu = root.querySelector<HTMLElement>('[data-comment-menu]');
+        const trigger = root.querySelector<HTMLElement>('[role=combobox][aria-expanded=true]');
+        let left = box.x,
+          right = box.x + box.width;
+        if (menu && trigger) {
+          const anchorRect = trigger.getBoundingClientRect();
+          const origin = root.getBoundingClientRect();
+          const gap = rem / 4;
+          const top = anchorRect.top - origin.top;
+          const below = top + anchorRect.height + gap;
+          const w = Math.min(
+            rect.width - 2 * gap,
+            menu.dataset.commentMenu === 'tree' ? rem * 28.5 : anchorRect.width,
+          );
+          const x = Math.max(
+            gap,
+            Math.min(rect.width - gap - w, box.x + anchorRect.left - origin.left),
+          );
+          const available = box.height - below - gap;
+          const up = available < menu.scrollHeight && top > available;
+          menu.style.maxHeight = Math.max(1, up ? top - 2 * gap : available) + 'px';
+          menu.style.width = w + 'px';
+          menu.style.top = (up ? top - gap - menu.offsetHeight : below) + 'px';
+          menu.style.left = x - box.x + 'px';
+          if (!menu.dataset.positioned) {
+            const current = menu.querySelector<HTMLElement>('[aria-selected=true]');
+            if (current)
+              menu.scrollTop = Math.max(
+                0,
+                current.offsetTop + current.offsetHeight - menu.clientHeight + gap,
+              );
+            menu.dataset.positioned = 'true';
+          }
+          left = Math.max(0, Math.min(left, x - rem));
+          right = Math.min(rect.width, Math.max(right, x + w + rem));
+        }
+        root.style.left = box.x - left + 'px';
+        send({
+          ...box,
+          x: rect.x + left,
+          y: rect.y + box.y,
+          width: right - left,
+          radius: menu ? 0 : radius,
+        });
       }
     };
+    if (kind === 'comment') {
+      let drag: { id: number; x: number; y: number } | undefined;
+      const handle = (event: Event) => (event.target as Element).closest('[data-comment-drag]');
+      root.onpointerdown = (event) => {
+        const grip = handle(event);
+        if (!grip || event.button !== 0 || !event.isPrimary) return;
+        grip.setPointerCapture(event.pointerId);
+        drag = {
+          id: event.pointerId,
+          x: event.screenX - position.x,
+          y: event.screenY - position.y,
+        };
+        event.preventDefault();
+      };
+      root.onpointermove = (event) => {
+        if (!drag || drag.id !== event.pointerId) return;
+        manual = { x: event.screenX - drag.x, y: event.screenY - drag.y };
+        measure();
+      };
+      root.onlostpointercapture = () => {
+        drag = undefined;
+      };
+      root.ondblclick = (event) => {
+        if (handle(event)) {
+          manual = undefined;
+          measure();
+        }
+      };
+      root.onkeydown = (event) => {
+        if (!handle(event)) return;
+        const step = event.shiftKey ? 32 : 8;
+        const { x, y } = position;
+        switch (event.key) {
+          case 'ArrowLeft':
+            manual = { x: x - step, y };
+            break;
+          case 'ArrowRight':
+            manual = { x: x + step, y };
+            break;
+          case 'ArrowUp':
+            manual = { x, y: y - step };
+            break;
+          case 'ArrowDown':
+            manual = { x, y: y + step };
+            break;
+          case 'Enter':
+          case ' ':
+            manual = undefined;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        measure();
+      };
+    }
     const resize = new ResizeObserver(measure);
     resize.observe(host);
     const changes = new MutationObserver(measure);

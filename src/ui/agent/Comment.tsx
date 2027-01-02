@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ComponentProps, ReactNode, Ref } from 'react';
 import { ChatBubbleBottomCenterTextIcon as TextQuote } from '@heroicons/react/24/outline';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../HoverCard';
@@ -44,6 +46,7 @@ export function CommentFloatAction(props: ComponentProps<'button'>) {
 export function CommentCard({
   item,
   label,
+  previewContent,
   badge,
   image,
   onClick,
@@ -53,6 +56,7 @@ export function CommentCard({
 }: {
   item: CommentItem;
   label?: string;
+  previewContent?: ReactNode;
   badge?: string;
   image?: { src: string; alt: string };
   onClick?: () => void;
@@ -60,12 +64,42 @@ export function CommentCard({
   onOpenImage?: () => void;
   onRemove: () => void;
 }) {
+  const [boundary, setBoundary] = useState<HTMLElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [overPreview, setOverPreview] = useState(false);
   const headerLabel = label ?? (image ? t('ui.image_selection') : t('ui.selection'));
+  const preview = (
+    <>
+      {image && (
+        <img
+          src={image.src}
+          alt={image.alt}
+          className="max-h-48 w-full rounded-control object-contain"
+        />
+      )}
+      {previewContent ??
+        ((!image || onClick) && (
+          <>
+            <blockquote className="line-clamp-6 whitespace-pre-wrap break-words border-l-2 border-line-strong pl-2 text-ink-2">
+              {item.preview ?? item.quote}
+            </blockquote>
+            {item.comment && (
+              <p className="whitespace-pre-wrap break-words text-ink">{item.comment}</p>
+            )}
+          </>
+        ))}
+    </>
+  );
   return (
-    <HoverCard closeDelay={100} openDelay={300}>
+    <HoverCard onOpenChange={setOpen} closeDelay={100} openDelay={300}>
       <ComposerCard onRemove={onRemove} removeLabel={t('ui.remove_comment')}>
         <HoverCardTrigger asChild>
           <div
+            ref={(node) => {
+              if (node && previewContent)
+                setBoundary(node.closest<HTMLElement>('[data-prompt-menu-boundary]'));
+            }}
+            data-comment-trigger={(open || overPreview) && boundary ? '' : undefined}
             className={composerCardLayout}
             onMouseEnter={() => onHoverChange?.(true)}
             onMouseLeave={() => onHoverChange?.(false)}
@@ -120,25 +154,30 @@ export function CommentCard({
           </div>
         </HoverCardTrigger>
       </ComposerCard>
-      <HoverCardContent align="start" className="max-h-80 w-72 gap-2 leading-5" side="top">
-        {image && (
-          <img
-            src={image.src}
-            alt={image.alt}
-            className="max-h-48 w-full rounded-control object-contain"
-          />
-        )}
-        {(!image || onClick) && (
-          <>
-            <blockquote className="line-clamp-6 whitespace-pre-wrap break-words border-l-2 border-line-strong pl-2 text-ink-2">
-              {item.preview ?? item.quote}
-            </blockquote>
-            {item.comment && (
-              <p className="whitespace-pre-wrap break-words text-ink">{item.comment}</p>
-            )}
-          </>
-        )}
-      </HoverCardContent>
+      {boundary ? (
+        (open || overPreview) &&
+        createPortal(
+          <div
+            data-comment-preview=""
+            style={{ overflowY: 'auto' }}
+            className="absolute z-drawer grid max-h-80 w-72 gap-2 overflow-x-hidden rounded-panel bg-surface p-3 text-ui-subhead leading-5 shadow-raised"
+            onPointerEnter={() => setOverPreview(true)}
+            onPointerLeave={() => setOverPreview(false)}
+          >
+            {preview}
+          </div>,
+          boundary,
+        )
+      ) : (
+        <HoverCardContent
+          align="start"
+          style={{ overflowY: 'auto' }}
+          className="max-h-80 w-72 gap-2 leading-5"
+          side="top"
+        >
+          {preview}
+        </HoverCardContent>
+      )}
     </HoverCard>
   );
 }

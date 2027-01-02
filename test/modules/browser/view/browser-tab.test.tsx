@@ -470,13 +470,16 @@ describe('BrowserTabView comment mode and menu', () => {
       expect.objectContaining({
         id: 'c-1',
         comment: '把这里字号改大一点',
-        quote: expect.stringContaining('textarea.Input__tQsThG'),
+        quote: expect.stringMatching(
+          /DOM: .*textarea\.Input__tQsThG[\s\S]*font-size: 14px -> 18px/,
+        ),
         source: {
           kind: 'browser',
           tabId: `browser:${tabId}`,
           commentId: 'c-1',
           selector: 'textarea.Input__tQsThG',
           styleCount: 1,
+          changes: [{ property: 'font-size', before: '14px', after: '18px' }],
         },
       }),
       undefined,

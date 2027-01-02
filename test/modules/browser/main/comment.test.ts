@@ -70,6 +70,16 @@ describe('commentOverlay', () => {
     ]);
     expect(picked.styles.color).toBe('#1F2328');
     expect(picked.styles.fontSize).toBe(14);
+
+    expect(picked.ancestors[0]?.text).toBe(picked.text.slice(0, 80));
+    container.querySelector('p')!.getBoundingClientRect = () => new DOMRect(10, 10, 180, 36);
+    runOverlay({ action: 'captureSelection', active: true });
+    const overlay = document.getElementById('__nisyro-comment-overlay')!;
+    expect((overlay.firstElementChild as HTMLElement).style.display).toBe('none');
+    expect((overlay.lastElementChild as HTMLElement).style.display).toBe('block');
+    expect(getComputedStyle(overlay.lastElementChild!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    runOverlay({ action: 'captureSelection', active: false });
+    expect((overlay.firstElementChild as HTMLElement).style.display).not.toBe('none');
     expect(picked.diff).toEqual([]);
 
     const styled = commentSelectionSchema.parse(
@@ -93,6 +103,7 @@ describe('commentOverlay', () => {
     expect(parent.selector).toBe('div.card-wrapper');
     expect(parent.selectedIndex).toBe(1);
     const child = container.querySelector('p')!;
+    expect(document.querySelector(picked.path!)).toBe(child);
     expect(child.style.fontSize).toBe('14px');
 
     runOverlay({ action: 'clear', revert: true });

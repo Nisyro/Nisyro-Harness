@@ -182,6 +182,7 @@ export const commentRectSchema = z.object({
   height: z.number(),
 });
 export const commentAncestorSchema = z.object({
+  text: z.string().max(80).optional(),
   index: z.number().int().nonnegative(),
   selector: z.string().max(256),
   tag: z.string().max(64),
@@ -223,6 +224,7 @@ export const commentStyleDiffItemSchema = z.object({
   after: z.string().max(256),
 });
 export const commentSelectionSchema = z.object({
+  path: z.string().max(2048).optional(),
   id: z.string().max(64),
   commentId: z.string().max(64).optional(),
   initialComment: z.string().max(20000).optional(),

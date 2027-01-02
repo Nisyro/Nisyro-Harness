@@ -343,12 +343,35 @@ async function run(window: BrowserWindow) {
     () => wc.executeJavaScript('!!document.getElementById("__nisyro-comment-overlay")'),
     'comment overlay',
   );
+  await wc.executeJavaScript(`(() => {
+    const heading=document.querySelector('h2');
+    for(const name of ['Intro__header','Intro__content','Primer_Brand__Grid-module__Grid__column','Primer_Brand__Grid-module__Grid']){
+      const wrapper=document.createElement('div');wrapper.className=name;
+      heading.replaceWith(wrapper);wrapper.append(heading);
+    }
+  })()`);
   await clickPage('h2');
   await wait(
     () => inLayer('comment', '!!document.querySelector("[data-browser-comment-popover]")'),
     'comment editor',
   );
+  const alignedFooter = () =>
+    inLayer(
+      'comment',
+      `(() => {
+    const panel=document.querySelector('[data-browser-comment-popover]');
+    if(!panel)return false;
+    const footer=panel.lastElementChild;
+    const box=panel.getBoundingClientRect();
+    const left=footer.firstElementChild.getBoundingClientRect().left-box.left;
+    const right=box.right-footer.lastElementChild.getBoundingClientRect().right;
+    const noGutter=element=>element.scrollHeight>element.clientHeight||element.offsetWidth===element.clientWidth;
+    return Math.abs(left-right)<1 && footer.offsetWidth===panel.clientWidth && panel.offsetWidth-panel.clientWidth===2 && noGutter(panel.querySelector('textarea')) && noGutter(panel.children[1]);
+  })()`,
+    );
+  await wait(alignedFooter, 'compact footer alignment without scrollbar');
   await click(editor + ' button[aria-pressed]');
+  await wait(alignedFooter, 'expanded footer alignment independent of scrollbar');
   assert.equal(embedded.getBounds().height, compactHeight);
   await wait(livePage, 'live comment preview');
   const panelFits = async () => {
@@ -358,13 +381,21 @@ async function run(window: BrowserWindow) {
     const target = await wc.executeJavaScript(
       'document.querySelector("h2").getBoundingClientRect().toJSON()',
     );
+    const inset = 10 * window.webContents.getZoomFactor();
+    const noRoom =
+      Math.max(target.top, page.height - target.bottom) < panel.height + 2 * inset &&
+      Math.max(target.left, page.width - target.right) < panel.width + 2 * inset;
+    const atEdge =
+      Math.abs(panel.y - page.y - inset) <= 1 ||
+      Math.abs(page.y + page.height - panel.y - panel.height - inset) <= 1;
     return (
       panel.x >= page.x &&
       panel.x + panel.width <= page.x + page.width + 1 &&
       (panel.y >= page.y + target.bottom ||
         panel.x >= page.x + target.right ||
         panel.x + panel.width <= page.x + target.left ||
-        panel.y + panel.height <= page.y + target.top) &&
+        panel.y + panel.height <= page.y + target.top ||
+        (noRoom && atEdge)) &&
       panel.y + panel.height <= page.y + page.height + 1 &&
       (await inLayer(
         'comment',
@@ -376,6 +407,76 @@ async function run(window: BrowserWindow) {
     );
   };
   await wait(panelFits, 'anchored comment panel');
+  await wait(
+    () =>
+      inLayer(
+        'comment',
+        `(() => { const field=document.querySelector('textarea');const style=getComputedStyle(field);const root=getComputedStyle(document.documentElement);const ctx=document.createElement('canvas').getContext('2d');ctx.font=style.font;return parseFloat(style.fontSize)===parseFloat(root.fontSize)*0.875 && parseFloat(getComputedStyle(document.querySelector('[role=combobox]')).fontSize)===parseFloat(root.fontSize)*0.8125 && ctx.measureText(field.placeholder).width<=field.clientWidth && !document.querySelector('select')&&field.scrollHeight<=field.clientHeight&&field.scrollWidth<=field.clientWidth; })()`,
+      ),
+    'single-line placeholder',
+  );
+  await capture('browser-comment-editor');
+  const commentLayer = await layer('comment');
+  assert.ok(commentLayer);
+  commentLayer.webContents.focus();
+  const original = commentLayer.getBounds();
+  const grip = await inLayer(
+    'comment',
+    `(() => {const r=document.querySelector('[data-comment-drag]').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`,
+  );
+  const globalX = window.getContentBounds().x + original.x + grip.x;
+  const globalY = window.getContentBounds().y + original.y + grip.y;
+  commentLayer.webContents.sendInputEvent({
+    type: 'mouseDown',
+    globalX,
+    globalY,
+    ...grip,
+    button: 'left',
+    clickCount: 1,
+  });
+  commentLayer.webContents.sendInputEvent({
+    type: 'mouseMove',
+    x: grip.x + 42,
+    globalX: globalX + 42,
+    globalY,
+    y: grip.y,
+    modifiers: ['leftbuttondown'],
+  });
+  await wait(() => Math.abs(commentLayer.getBounds().x - original.x) > 15, 'move comment panel');
+  commentLayer.webContents.sendInputEvent({
+    type: 'mouseUp',
+    globalX: globalX + 42,
+    globalY,
+    ...grip,
+    button: 'left',
+    clickCount: 1,
+  });
+  await inLayer(
+    'comment',
+    `document.querySelector('[data-comment-drag]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`,
+  );
+  await wait(() => commentLayer.getBounds().x === original.x, 'reset comment panel');
+  await click(editor + ' [role=combobox]');
+  await capture('browser-dom-menu');
+  await wait(
+    () =>
+      inLayer(
+        'comment',
+        `(() => {
+    const menu=document.querySelector('[role=listbox]');
+    if(!menu)return false;
+    const r=menu.getBoundingClientRect();
+    const rows=menu.querySelectorAll('[role=option]');
+    return rows.length>=5 && r.left>=0 && r.right<=innerWidth+1 && r.width>document.querySelector('[role=combobox]').offsetWidth && rows[0].querySelector('span').offsetLeft<rows[rows.length-1].querySelector('span').offsetLeft && rows[rows.length-1].ariaSelected==='true' && !!rows[rows.length-1].querySelector('svg');
+  })()`,
+      ),
+    'DOM hierarchy',
+  );
+  await inLayer(
+    'comment',
+    `document.querySelector('[role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
+  );
+  await wait(panelFits, 'dismiss DOM menu without losing editor');
   await inLayer(
     'comment',
     `(() => {
@@ -431,6 +532,7 @@ async function run(window: BrowserWindow) {
       wc.executeJavaScript('getComputedStyle(document.querySelector("h2")).visibility==="visible"'),
     'restore visibility',
   );
+  await wait(alignedFooter, 'spacing footer alignment');
   await capture('browser-comment-spacing');
   await js(
     `document.querySelector('[data-browser-tab]').closest('[role=tabpanel]').style.maxWidth='410px'`,
@@ -451,6 +553,56 @@ async function run(window: BrowserWindow) {
   await wait(
     () => wc.executeJavaScript('document.querySelector("h2").style.length === 0'),
     'discard style',
+  );
+  await clickPage('h2');
+  await wait(
+    () => inLayer('comment', '!!document.querySelector("[data-browser-comment-popover]")'),
+    'reopen comment',
+  );
+  await click(editor + ' button[aria-pressed]');
+  await wait(panelFits, 'comment before submit');
+  await inLayer(
+    'comment',
+    `(() => {
+    const input=document.querySelector('[data-browser-comment-popover] input[inputmode=decimal]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'28');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`,
+  );
+  await wait(
+    () =>
+      inLayer(
+        'comment',
+        `!!document.querySelector('[data-browser-comment-popover] > :last-child button:last-child:enabled')`,
+      ),
+    'style submission ready',
+  );
+  await click(editor + ' > :last-child button:last-child');
+  await wait(
+    () => inLayer('chat', `!!document.querySelector('[data-slot=hover-card-trigger] img')`),
+    'comment screenshot',
+  );
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-slot=hover-card-trigger] img').dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))`,
+  );
+  await wait(
+    () =>
+      inLayer(
+        'chat',
+        `(() => {
+    const preview=document.querySelector('[data-comment-preview]');
+    if(!preview)return false;
+    const img=preview.querySelector('img');
+    return img?.naturalHeight>60 && preview.textContent.includes('font-size') && preview.textContent.includes('28px') && !/DOM:|https?:|Project notes|Primer_Brand|__nisyro/.test(preview.textContent) && preview.getBoundingClientRect().top>=0;
+  })()`,
+      ),
+    'clean hover with image and CSS changes',
+  );
+  await capture('browser-comment-hover');
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-slot=hover-card-trigger] img').dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse'}))`,
   );
   await click('[data-browser-comment-toggle]');
   await wait(livePage, 'restored after comment');

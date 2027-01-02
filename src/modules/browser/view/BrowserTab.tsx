@@ -105,7 +105,13 @@ function shortcutHint(key: string) {
 function formatCommentQuote(selection: CommentSelection) {
   const lines = [
     t('browser.comment_quote_header', { value0: selection.selector }),
-    selection.title ? `${selection.title} (${selection.url})` : selection.url,
+    'DOM: ' +
+      (selection.path ||
+        selection.ancestors
+          .filter((item) => item.index >= selection.selectedIndex)
+          .reverse()
+          .map((item) => item.selector)
+          .join(' > ')),
   ];
   if (selection.text) lines.push(selection.text);
   if (selection.diff.length > 0) {
@@ -114,6 +120,7 @@ function formatCommentQuote(selection: CommentSelection) {
       lines.push(`- ${item.property}: ${item.before} -> ${item.after}`);
     }
   }
+  lines.push(selection.title ? `${selection.title} (${selection.url})` : selection.url);
   return lines.filter(Boolean).join('\n').slice(0, 20000);
 }
 
@@ -330,7 +337,7 @@ function Page({
       .commentCommit({
         id,
         commentId: picked.commentId,
-        commentText,
+        commentText: trimmed,
         keepStyles: true,
       })
       .then((result) => {
@@ -352,6 +359,7 @@ function Page({
                 commentId: resolvedId,
                 selector: finalSelection.selector,
                 styleCount: finalSelection.diff.length,
+                changes: finalSelection.diff,
               },
             },
             result.image,

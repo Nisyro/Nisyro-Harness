@@ -169,15 +169,14 @@ export class TabCommentController {
     const resolvedId = commentId || selection.commentId || randomUUID();
     let image: CommentCommitResult['image'];
     try {
-      await this.run({ action: 'hideOverlay', hidden: true });
+      await this.run({ action: 'captureSelection', active: true });
       const viewBounds = this.tab.view.getBounds();
-      const pad = 8;
-      const x = Math.max(0, Math.floor(selection.rect.x - pad));
-      const y = Math.max(0, Math.floor(selection.rect.y - pad));
-      const maxWidth = Math.max(0, viewBounds.width - x);
-      const maxHeight = Math.max(0, viewBounds.height - y);
-      const width = Math.min(maxWidth, Math.ceil(selection.rect.width + pad * 2));
-      const height = Math.min(maxHeight, Math.ceil(selection.rect.height + pad * 2));
+      const rect = selection.rect;
+      const pad = Math.round(Math.max(40, Math.min(96, Math.max(rect.width, rect.height) * 0.2)));
+      const x = Math.max(0, Math.floor(rect.x - pad));
+      const y = Math.max(0, Math.floor(rect.y - pad));
+      const width = Math.min(viewBounds.width, Math.ceil(rect.x + rect.width + pad)) - x;
+      const height = Math.min(viewBounds.height, Math.ceil(rect.y + rect.height + pad)) - y;
       if (width >= 4 && height >= 4) {
         const captured = await wc.capturePage(
           { x, y, width, height },
@@ -189,6 +188,8 @@ export class TabCommentController {
       }
     } catch {
       image = undefined;
+    } finally {
+      await this.run({ action: 'captureSelection', active: false }).catch(() => undefined);
     }
     this.hasSelection = false;
     if (keepStyles) {

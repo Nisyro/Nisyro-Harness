@@ -86,6 +86,23 @@ export default function commentOverlay(request) {
     return (classes.length ? tag + '.' + classes.join('.') : tag).slice(0, 256);
   }
 
+  function elementPath(el) {
+    const parts = [];
+    for (let node = el; node && parts.length < 12; node = node.parentElement) {
+      const tag = node.localName;
+      if (node.id && globalThis.CSS?.escape && document.getElementById(node.id) === node) {
+        parts.unshift(tag + '#' + CSS.escape(node.id));
+        break;
+      }
+      let index = 1;
+      for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling)
+        if (prev.localName === tag) index++;
+      parts.unshift(node.parentElement ? tag + ':nth-of-type(' + index + ')' : tag);
+    }
+    const path = parts.join(' > ');
+    return path.length <= 2048 ? path : undefined;
+  }
+
   function excerptOf(el) {
     const parts = [
       typeof el.innerText === 'string' ? el.innerText : '',
@@ -387,6 +404,7 @@ export default function commentOverlay(request) {
     const result = {
       id: state.selectionId,
       selector: compactSelector(el),
+      path: elementPath(el),
       tag: el.tagName ? el.tagName.toLowerCase() : 'div',
       text: excerptOf(el),
       url: (location.href || '').slice(0, 8192),
@@ -395,6 +413,7 @@ export default function commentOverlay(request) {
       ancestors: state.ancestors.map((item, index) => ({
         index,
         selector: compactSelector(item),
+        text: state.excerpts[index],
         tag: item.tagName ? item.tagName.toLowerCase() : 'div',
       })),
       selectedIndex: state.selectedIndex,
@@ -514,6 +533,7 @@ export default function commentOverlay(request) {
     if (!target) return null;
     const matchedSaved = state.saved.find((entry) => entry.el === target);
     state.ancestors = collectAncestors(target);
+    state.excerpts = state.ancestors.map((item) => excerptOf(item).slice(0, 80));
     state.selectionId = request.selectionId || String(Date.now());
     return lockElement(state, 0, scale, matchedSaved || null);
   }
@@ -617,6 +637,7 @@ export default function commentOverlay(request) {
     }
     if (state.locked) revertInline(state);
     state.ancestors = collectAncestors(entry.el);
+    state.excerpts = state.ancestors.map((item) => excerptOf(item).slice(0, 80));
     state.selectionId = request.selectionId || entry.id;
     return lockElement(state, 0, request.zoom, entry);
   }
@@ -657,8 +678,12 @@ export default function commentOverlay(request) {
     return { ok: true };
   }
 
-  if (action === 'hideOverlay') {
-    if (state.overlay) state.overlay.style.display = request.hidden ? 'none' : '';
+  if (action === 'captureSelection') {
+    if (state.savedLayer) state.savedLayer.style.display = request.active ? 'none' : '';
+    if (state.pickedEl) {
+      positionBox(state.box, state.pickedEl, true);
+      if (request.active) state.box.style.background = 'transparent';
+    }
     return { ok: true };
   }
 

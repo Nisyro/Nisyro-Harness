@@ -10,6 +10,7 @@ import { t } from '../../../core/protocol/i18n';
 import { cn } from '../../../ui/cn';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
+import { CommentSelect } from './CommentSelect';
 import { Switch } from '../../../ui/Switch';
 import type {
   CommentLineHeightUnit,
@@ -122,7 +123,7 @@ function NumberField({
   return (
     <div
       className={cn(
-        'flex h-control-sm min-w-0 max-w-full items-center gap-1 rounded-control border border-line bg-surface px-2 text-ui-caption text-ink-3',
+        'flex h-control-xs min-w-0 max-w-full items-center gap-1 rounded-control border border-line bg-surface px-2 text-ui-caption text-ink-3',
         !prefix && 'w-20 justify-self-end',
       )}
     >
@@ -213,7 +214,7 @@ function ColorField({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <div className="flex h-control-sm min-w-0 items-center gap-2 rounded-control border border-line bg-surface px-2">
+    <div className="flex h-control-xs min-w-0 items-center gap-2 rounded-control border border-line bg-surface px-2">
       <label
         className="relative size-5 shrink-0 cursor-pointer overflow-hidden rounded-inline-control border border-line"
         style={{ backgroundColor: value }}
@@ -323,16 +324,16 @@ export function BrowserCommentPopover({
       role="dialog"
       inert={busy}
       aria-label={t('browser.comment')}
-      className="flex max-h-full w-full min-w-0 flex-col overflow-x-hidden overflow-y-auto rounded-panel border border-line bg-surface shadow-raised"
+      className="flex max-h-full w-full min-w-0 flex-col overflow-clip rounded-panel border border-line bg-surface shadow-raised"
     >
-      <div className="flex shrink-0 items-start gap-2 px-3 pt-2.5 pb-1.5">
+      <div className="flex shrink-0 items-start gap-1 px-1.5 pt-1.5 pb-1">
         <IconButton
           size="xs"
           aria-pressed={styleOpen}
           aria-label={t('browser.comment_style_toggle')}
           title={t('browser.comment_style_toggle')}
           className={cn(
-            'mt-0.5 shrink-0 rounded-control',
+            'shrink-0 rounded-control',
             styleOpen ? 'bg-selected text-accent' : 'text-ink-2 hover:text-ink',
           )}
           onClick={() => setStyleOpen(!styleOpen)}
@@ -341,45 +342,44 @@ export function BrowserCommentPopover({
         </IconButton>
         <textarea
           autoFocus
+          style={{ overflowY: 'auto' }}
           rows={1}
           value={comment}
-          onChange={(event) => {
-            setComment(event.target.value);
-            const target = event.currentTarget;
-            target.style.height = 'auto';
-            target.style.height = `${Math.min(96, target.scrollHeight)}px`;
-          }}
+          onChange={(event) => setComment(event.target.value)}
           onKeyDown={onInputKeyDown}
           placeholder={t('browser.comment_placeholder')}
           aria-label={t('browser.comment_placeholder')}
           maxLength={20000}
-          className="min-h-8 max-h-24 min-w-0 flex-1 resize-none overflow-x-hidden bg-transparent py-1 text-ui-body leading-5 text-ink placeholder:text-ink-3 outline-none"
+          className="field-sizing-content min-h-7 max-h-24 min-w-0 flex-1 resize-none appearance-none overflow-x-hidden bg-transparent py-1 text-ui-body leading-5 text-ink placeholder:truncate placeholder:text-ink-3 outline-none placeholder-shown:whitespace-nowrap"
         />
       </div>
 
       {styleOpen && (
         <div
-          className="min-h-0 min-w-0 overflow-x-hidden overflow-y-auto"
+          style={{ overflowY: 'auto' }}
+          className="min-h-0 min-w-0 overflow-x-hidden overscroll-contain"
           key={selection.selectedIndex}
         >
-          <div className="min-w-0 border-y border-line bg-inset px-3 py-1.5">
-            <select
-              className="h-control-xs w-full min-w-0 truncate bg-transparent font-mono text-ui-callout"
-              disabled={busy}
-              aria-label={t('browser.comment_selector')}
+          <div className="min-w-0 px-1.5 pb-1">
+            <CommentSelect
+              tree
+              label={t('browser.comment_selector')}
               value={selection.selectedIndex}
-              onChange={(event) => onSelectAncestor(Number(event.target.value))}
-            >
-              {selection.ancestors.map((item) => (
-                <option key={item.index} value={item.index}>
-                  {item.selector}
-                </option>
-              ))}
-            </select>
+              options={selection.ancestors
+                .slice()
+                .reverse()
+                .map((item) => ({
+                  value: item.index,
+                  label: item.selector,
+                  excerpt:
+                    item.text || (item.index === selection.selectedIndex ? selection.text : ''),
+                }))}
+              onChange={onSelectAncestor}
+            />
           </div>
 
-          <div className="min-w-0 space-y-3 px-3 py-3">
-            <section className="space-y-2.5">
+          <div className="min-w-0 space-y-2 px-3 py-2">
+            <section className="space-y-1.5">
               <button
                 type="button"
                 className="flex w-full items-center justify-between text-ui-subhead font-semibold text-ink"
@@ -394,7 +394,7 @@ export function BrowserCommentPopover({
               </button>
 
               {typographyOpen && (
-                <div className="grid grid-cols-[minmax(0,27%)_minmax(0,1fr)] *:min-w-0 items-center gap-x-3 gap-y-2">
+                <div className="grid grid-cols-[minmax(0,30%)_minmax(0,1fr)] [&>span]:truncate *:min-w-0 items-center gap-x-2 gap-y-1.5">
                   <span className="text-ui-callout text-ink-2">{t('browser.style_color')}</span>
                   <ColorField
                     label={t('browser.style_color')}
@@ -402,16 +402,12 @@ export function BrowserCommentPopover({
                     onChange={(color) => patchStyle({ color })}
                   />
                   <span className="text-ui-callout text-ink-2">{t('browser.style_font')}</span>
-                  <select
-                    className="h-control-sm w-full min-w-0 truncate rounded-control border border-line bg-surface px-2 text-ui-callout"
-                    aria-label={t('browser.style_font')}
+                  <CommentSelect
+                    label={t('browser.style_font')}
                     value={localStyles.fontFamily}
-                    onChange={(event) => patchStyle({ fontFamily: event.target.value })}
-                  >
-                    {fonts.map((font) => (
-                      <option key={font}>{font}</option>
-                    ))}
-                  </select>
+                    options={fonts.map((font) => ({ label: font, value: font }))}
+                    onChange={(fontFamily) => patchStyle({ fontFamily })}
+                  />
 
                   <span className="text-ui-callout text-ink-2">{t('browser.style_font_size')}</span>
                   <NumberField
@@ -424,24 +420,28 @@ export function BrowserCommentPopover({
                   <span className="text-ui-callout text-ink-2">
                     {t('browser.style_font_weight')}
                   </span>
-                  <select
-                    className="h-control-sm w-full min-w-0 truncate rounded-control border border-line bg-surface px-2 text-ui-callout"
-                    aria-label={t('browser.style_font_weight')}
+                  <CommentSelect
+                    label={t('browser.style_font_weight')}
                     value={localStyles.fontWeight}
-                    onChange={(event) => patchStyle({ fontWeight: Number(event.target.value) })}
-                  >
-                    {FONT_WEIGHTS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={
+                      FONT_WEIGHTS.some((item) => item.value === localStyles.fontWeight)
+                        ? FONT_WEIGHTS
+                        : [
+                            {
+                              value: localStyles.fontWeight,
+                              label: String(localStyles.fontWeight),
+                            },
+                            ...FONT_WEIGHTS,
+                          ]
+                    }
+                    onChange={(fontWeight) => patchStyle({ fontWeight })}
+                  />
 
                   <span className="text-ui-callout text-ink-2">
                     {t('browser.style_line_height')}
                   </span>
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <div className="flex h-control-sm w-16 items-center rounded-control border border-line bg-surface px-2">
+                  <div className="flex min-w-0 items-center justify-end gap-1.5">
+                    <div className="flex h-control-xs w-16 min-w-0 items-center rounded-control border border-line bg-surface px-2">
                       <Input
                         variant="ghost"
                         type="text"
@@ -464,7 +464,7 @@ export function BrowserCommentPopover({
                         className="h-control-xs min-w-0 flex-1 px-0 text-ui-callout tabular-nums"
                       />
                     </div>
-                    <div className="inline-flex h-control-sm items-center rounded-control bg-inset p-0.5">
+                    <div className="inline-flex h-control-xs items-center rounded-control bg-inset p-0.5">
                       {(['px', 'unitless'] as CommentLineHeightUnit[]).map((unit) => (
                         <button
                           key={unit}
@@ -484,7 +484,7 @@ export function BrowserCommentPopover({
                             patchStyle({ lineHeightUnit: unit, lineHeight: converted });
                           }}
                           className={cn(
-                            'h-full rounded-inline-control px-2.5 text-ui-caption transition-colors',
+                            'h-full rounded-inline-control px-2 text-ui-caption transition-colors',
                             localStyles.lineHeightUnit === unit
                               ? 'bg-surface text-ink shadow-hairline'
                               : 'text-ink-2 hover:text-ink',
@@ -497,7 +497,7 @@ export function BrowserCommentPopover({
                   </div>
 
                   <span className="text-ui-callout text-ink-2">{t('browser.style_align')}</span>
-                  <div className="grid h-control-sm grid-cols-4 rounded-control bg-inset p-0.5">
+                  <div className="grid h-control-xs grid-cols-4 rounded-control bg-inset p-0.5">
                     {TEXT_ALIGNS.map(({ value, labelKey }) => (
                       <button
                         key={value}
@@ -521,7 +521,7 @@ export function BrowserCommentPopover({
               )}
             </section>
 
-            <section className="space-y-2.5 border-t border-line pt-3">
+            <section className="space-y-1.5 border-t border-line pt-2">
               <button
                 type="button"
                 className="flex w-full items-center justify-between text-ui-subhead font-semibold text-ink"
@@ -536,11 +536,11 @@ export function BrowserCommentPopover({
               </button>
 
               {appearanceOpen && (
-                <div className="grid grid-cols-[minmax(0,27%)_minmax(0,1fr)] *:min-w-0 items-center gap-x-3 gap-y-2">
+                <div className="grid grid-cols-[minmax(0,30%)_minmax(0,1fr)] [&>span]:truncate *:min-w-0 items-center gap-x-2 gap-y-1.5">
                   <span className="text-ui-callout text-ink-2">
                     {t('browser.style_background')}
                   </span>
-                  <div className="flex h-control-sm min-w-0 items-center gap-2 rounded-control border border-line bg-surface px-2">
+                  <div className="flex h-control-xs min-w-0 items-center gap-2 rounded-control border border-line bg-surface px-2">
                     <label className="relative size-5 shrink-0 cursor-pointer overflow-hidden rounded-inline-control border border-line bg-inset">
                       <span
                         className="block size-full"
@@ -599,15 +599,18 @@ export function BrowserCommentPopover({
                       max={100}
                       aria-label={t('browser.style_opacity')}
                       value={localStyles.opacity}
-                      style={{ accentColor: 'var(--accent-fill)' }}
+
                       onChange={(event) => {
                         const next = Number(event.target.value);
                         setOpacityDraft(String(next));
                         patchStyle({ opacity: next });
                       }}
-                      className="min-w-0 flex-1 cursor-pointer"
+                      style={{
+                        backgroundImage: `linear-gradient(to right,var(--accent) ${localStyles.opacity}%, var(--line) ${localStyles.opacity}%)`,
+                      }}
+                      className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full focus-visible:outline-accent [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-surface [&::-webkit-slider-thumb]:shadow-raised"
                     />
-                    <div className="flex h-control-sm w-20 shrink-0 items-center rounded-control border border-line bg-surface px-2">
+                    <div className="flex h-control-xs w-20 shrink-0 items-center rounded-control border border-line bg-surface px-2">
                       <Input
                         variant="ghost"
                         type="text"
@@ -667,7 +670,7 @@ export function BrowserCommentPopover({
                 </div>
               )}
             </section>
-            <section className="space-y-2.5 border-t border-line pt-3">
+            <section className="space-y-1.5 border-t border-line pt-2">
               <button
                 type="button"
                 aria-expanded={dimensionsOpen}
@@ -682,7 +685,7 @@ export function BrowserCommentPopover({
                 )}
               </button>
               {dimensionsOpen && (
-                <div className="grid grid-cols-[minmax(0,27%)_minmax(0,1fr)] *:min-w-0 items-center gap-x-3 gap-y-2">
+                <div className="grid grid-cols-[minmax(0,30%)_minmax(0,1fr)] [&>span]:truncate *:min-w-0 items-center gap-x-2 gap-y-1.5">
                   <span className="text-ui-callout text-ink-2">{t('browser.style_width')}</span>
                   <NumberField
                     label={t('browser.style_width')}
@@ -706,8 +709,8 @@ export function BrowserCommentPopover({
 
       <div
         className={cn(
-          'flex shrink-0 items-center justify-between px-3',
-          styleOpen ? 'border-t border-line py-2' : 'pt-1 pb-2.5',
+          'flex w-full shrink-0 items-center justify-between px-2',
+          styleOpen ? 'border-t border-line py-1.5' : 'pb-1.5',
         )}
       >
         <IconButton
@@ -722,12 +725,21 @@ export function BrowserCommentPopover({
         </IconButton>
         <button
           type="button"
+          data-comment-drag=""
+          aria-label={t('browser.comment_drag')}
+          title={t('browser.comment_drag')}
+          className="group flex h-7 min-w-0 flex-1 cursor-grab touch-none select-none items-center justify-center rounded-control focus-visible:outline-accent active:cursor-grabbing"
+        >
+          <span className="h-1 w-10 rounded-full bg-line-strong transition-colors group-hover:bg-ink-3 group-active:bg-ink-2" />
+        </button>
+        <button
+          type="button"
           disabled={!canSubmit}
           aria-label={t('browser.comment_submit')}
           title={t('browser.comment_submit')}
           onClick={() => onSubmit(comment)}
           className={cn(
-            'flex size-8 items-center justify-center rounded-full transition-colors',
+            'flex size-7 items-center justify-center rounded-full transition-colors',
             canSubmit
               ? 'bg-accent-fill text-on-accent hover:opacity-90'
               : 'cursor-not-allowed bg-inset text-ink-3',
