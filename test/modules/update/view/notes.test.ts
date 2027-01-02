@@ -62,6 +62,20 @@ it('更新后首次启动无论是否有历史记录都会弹出新版本弹窗'
     version: '1.0.1',
     notes: [],
   });
+});
+
+it('从 1.0.1 升级到 1.1.0 时显示对应的更新记录', () => {
+  expect(takePendingReleaseNotes('1.0.1')).toEqual([]);
+  expect(takePostUpdateInfo('1.1.0', true)).toMatchObject({
+    show: true,
+    version: '1.1.0',
+    notes: [
+      { version: '1.1.0', items: expect.arrayContaining([expect.stringContaining('浏览器')]) },
+    ],
+  });
+});
+
+it('更新后首次启动没有历史记录且找不到对应版本时仍提示更新成功', () => {
   expect(takePostUpdateInfo('9.9.9', true)).toEqual({
     show: true,
     version: '9.9.9',
