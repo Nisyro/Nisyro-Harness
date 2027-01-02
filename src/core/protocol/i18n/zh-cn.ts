@@ -2260,6 +2260,7 @@ export const messages: Record<string, string> = {
   'document.lower_left_corner': '左下角',
   'document.lower_right_corner': '右下角',
   'document.markdown_preview': 'Markdown 预览',
+  'document.markdown_render_failed': 'Markdown 预览失败',
   'document.new_document_docx': '新文档.docx',
   'document.new_presentation_pptx': '新演示文稿.pptx',
   'document.new_spreadsheet_xlsx': '新电子表格.xlsx',

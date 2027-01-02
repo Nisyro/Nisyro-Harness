@@ -23,6 +23,7 @@ const meta: PresentationMeta = {
   w: 960,
   h: 540,
   count: 4,
+  firstNumber: 1,
   slides: [
     { index: 0, path: 'ppt/slides/slide1.xml', hidden: false },
     { index: 1, path: 'ppt/slides/slide2.xml', hidden: true },

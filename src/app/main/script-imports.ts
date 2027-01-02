@@ -1,7 +1,11 @@
-import { init, parse, ImportType } from 'es-module-lexer';
+import { init, parse } from 'es-module-lexer';
 
 export async function scriptImports(source: string) {
-  await init;
+  await init();
   const [imports] = parse(source);
-  return imports.flatMap(({ t, n }) => (t === ImportType.Static && n ? [n] : []));
+  return imports.flatMap((item) =>
+    (item.type === 'static' || item.type === 'reexport-star') && item.specifier
+      ? [item.specifier]
+      : [],
+  );
 }

@@ -52,7 +52,7 @@ export default [
         requireConfigFile: false,
         sourceType: 'module',
         babelOptions: {
-          presets: [['@babel/preset-typescript', { isTSX: true, allExtensions: true }]],
+          presets: ['@babel/preset-typescript'],
         },
       },
       globals: { ...globals.node, ...globals.browser },
@@ -72,6 +72,19 @@ export default [
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'off',
       'local/no-comments': 'error',
+    },
+  },
+  {
+    files: ['**/*.tsx'],
+    languageOptions: {
+      parserOptions: {
+        requireConfigFile: false,
+        sourceType: 'module',
+        babelOptions: {
+          presets: ['@babel/preset-typescript'],
+          plugins: ['@babel/plugin-syntax-jsx'],
+        },
+      },
     },
   },
   {

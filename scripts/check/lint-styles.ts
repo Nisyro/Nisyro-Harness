@@ -92,10 +92,18 @@ const cssProperties = new Set([
 const checked = candidates
   .filter((candidate) => families.test(candidate) && !cssProperties.has(candidate))
   .sort();
+const tailwindMergeGroupTokens = new Set([
+  'border-w-e',
+  'border-w-l',
+  'border-w-r',
+  'border-w-s',
+  'border-w-x',
+]);
 
 let size = compiler.build([]).length;
 const unknown: string[] = [];
 for (const candidate of checked) {
+  if (tailwindMergeGroupTokens.has(candidate)) continue;
   const next = compiler.build([candidate]).length;
   if (next === size) unknown.push(`  ${candidate}`);
   size = next;

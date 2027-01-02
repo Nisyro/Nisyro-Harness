@@ -48,7 +48,9 @@ const run = async (status: RunStatus) => {
       .get('agent:run-event')!
       .forEach((listener) => listener({ sessionId, runId: 'run', status })),
   );
-  await act(async () => void (await new Promise((resolve) => setTimeout(resolve))));
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve));
+  });
 };
 const requested = () =>
   invoke.mock.calls.filter(([channel]) => channel === 'chat:suggestNextMessage').length;

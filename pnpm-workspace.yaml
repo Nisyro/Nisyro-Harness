@@ -28,6 +28,11 @@ minimumReleaseAgeExclude:
   - file-type@22.2.0
   - office-lite@0.1.6
   - '@p10node/office-engine@0.23.1'
+  - '@fontsource-variable/inter@6.0.3'
+  - docx@9.25.0
+  - katex@0.19.8
+  - material-icon-theme@5.42.0
 
 overrides:
   cross-spawn@>=7.0.0 <7.1.0: 7.1.2
+  '@vscode/markdown-it-katex>katex': 0.19.8

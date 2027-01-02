@@ -86,7 +86,7 @@ for (const file of files(sourceRoot)) {
   if (!uiSource.test(normalized)) continue;
   const ast = parse(readFileSync(file, 'utf8'), {
     sourceType: 'module',
-    plugins: ['typescript', 'jsx'],
+    plugins: file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'],
   });
   traverse(ast.program, (node) => {
     if (
@@ -103,7 +103,10 @@ for (const file of files(sourceRoot)) {
   if (excluded.some((pattern) => pattern.test(normalized))) continue;
   const text = readFileSync(file, 'utf8');
   if (!/(?:\bt|i18nT|i18nT2)\s*\(/.test(text)) continue;
-  const ast = parse(text, { sourceType: 'module', plugins: ['typescript', 'jsx'] });
+  const ast = parse(text, {
+    sourceType: 'module',
+    plugins: file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'],
+  });
   traverse(ast.program, (node) => {
     if (node.type === 'CallExpression') {
       if (

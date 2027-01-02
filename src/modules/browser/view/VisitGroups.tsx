@@ -3,6 +3,7 @@ import { getLocale, t } from '../../../core/protocol/i18n';
 import { Button } from '../../../ui/Button';
 import { Checkbox } from '../../../ui/Checkbox';
 import { IconButton } from '../../../ui/IconButton';
+import { useNow } from '../../../ui/use-now';
 import type { BrowserVisit } from '../contract';
 import { HistoryIcon } from './HistoryIcon';
 
@@ -24,9 +25,10 @@ export function VisitGroups({
   busy: boolean;
   onOpen: (url: string) => void;
 }) {
+  const now = useNow(60_000);
   const days = new Map<string, typeof items>();
   const date = new Intl.DateTimeFormat('sv-SE');
-  const today = date.format(new Date());
+  const today = date.format(new Date(now));
   const time = new Intl.DateTimeFormat(getLocale(), {
     hour: '2-digit',
     minute: '2-digit',

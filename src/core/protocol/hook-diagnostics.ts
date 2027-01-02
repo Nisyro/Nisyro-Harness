@@ -56,7 +56,7 @@ export class HookSource {
   private readonly offsets = new Map<string, number>();
   private readonly lines = [0];
 
-  constructor(private readonly text: string) {
+  constructor(text: string) {
     try {
       this.value = JSON.parse(text);
     } catch (error) {

@@ -2503,6 +2503,7 @@ export const messages: Record<string, string> = {
   'document.lower_left_corner': 'Bottom left',
   'document.lower_right_corner': 'Bottom right',
   'document.markdown_preview': 'Markdown preview',
+  'document.markdown_render_failed': 'Markdown preview failed',
   'document.new_document_docx': 'New document.docx',
   'document.new_presentation_pptx': 'New presentation.pptx',
   'document.new_spreadsheet_xlsx': 'New spreadsheet.xlsx',

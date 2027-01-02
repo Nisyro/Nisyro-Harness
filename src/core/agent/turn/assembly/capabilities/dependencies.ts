@@ -30,7 +30,7 @@ interface Page {
 }
 export class DisclosureContinuity {
   private readonly previous = new Map<string, Binding>();
-  constructor(private readonly source: Source) {
+  constructor(source: Source) {
     for (const definition of source.disclosure?.deferred ?? []) {
       const capability = source.get(definition.name);
       if (!capability?.active || capability.disabled) continue;

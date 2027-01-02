@@ -3,7 +3,7 @@ import markdownKatex from '@vscode/markdown-it-katex';
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import katex from 'katex';
-import MarkdownIt from 'markdown-it';
+import MarkdownIt, { type MarkdownIt as MarkdownItInstance } from 'markdown-it';
 
 const languageAliases = new Map([
   ['shell', 'sh'],
@@ -19,7 +19,7 @@ const alertLabels = new Map([
   ['CAUTION', 'Caution'],
 ]);
 
-const markdownPreviewEngine: MarkdownIt = new MarkdownIt({
+const markdownPreviewEngine: MarkdownItInstance = new MarkdownIt({
   html: true,
   linkify: true,
   highlight: (source, language) => {
@@ -88,7 +88,7 @@ export function renderMarkdownPreview(
   options?: {
     attributes?: string[];
     resolveImage?: (src: string) => string;
-    decorate?: (tokens: ReturnType<MarkdownIt['parse']>) => void;
+    decorate?: (tokens: ReturnType<MarkdownItInstance['parse']>) => void;
     editableTasks?: boolean;
     mapSource?: boolean;
   },
@@ -135,6 +135,7 @@ export function renderMarkdownPreview(
 
     SANITIZE_NAMED_PROPS: true,
   });
+  if (!preview) throw new Error(i18nT('document.markdown_render_failed'));
   for (const element of preview.querySelectorAll<HTMLElement>('[class], [style]')) {
     const classes = [...element.classList].filter(
       (name) =>

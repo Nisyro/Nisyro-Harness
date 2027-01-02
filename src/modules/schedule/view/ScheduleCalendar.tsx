@@ -5,6 +5,7 @@ import { CountBadge } from '../../../ui/CountBadge';
 import { IconButton } from '../../../ui/IconButton';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../ui/Popover';
 import { cn } from '../../../ui/cn';
+import { useNow } from '../../../ui/use-now';
 import type { ScheduleTask } from '../contract';
 import { scheduleColorStyle } from './schedule-color';
 import { scheduleStatus, taskStatusLabels, type ScheduleSort } from './schedule-format';
@@ -121,9 +122,10 @@ export function ScheduleCalendar({
   onOpenTask: (task: ScheduleTask) => void;
   onCreate: (date: Date) => void;
 }) {
+  const now = useNow(60_000);
   const grouped = groupRunsByDay(runs, tasks);
   const days = monthGridDays(month);
-  const todayKey = dateKey(new Date());
+  const todayKey = dateKey(new Date(now));
 
   return (
     <div className="@container">

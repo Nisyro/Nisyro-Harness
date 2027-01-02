@@ -173,9 +173,7 @@ export function remoteBackend(target: RemoteTarget) {
       await remote().writeFile(path, content);
       notifyRemoteChange(parentOf(path));
     },
-    mkdir: async (dir: string) => {
-      void dir;
-    },
+    mkdir: async () => {},
   };
 
   const bash = {

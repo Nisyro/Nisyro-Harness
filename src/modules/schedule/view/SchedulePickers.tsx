@@ -13,6 +13,7 @@ import { cn } from '../../../ui/cn';
 import { IconButton } from '../../../ui/IconButton';
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '../../../ui/Popover';
 import { SearchInput } from '../../../ui/SearchInput';
+import { useNow } from '../../../ui/use-now';
 import { localDateTime, localTimeZone } from './schedule-format';
 
 const dateLabelOptions: Intl.DateTimeFormatOptions = { dateStyle: 'long', timeZone: 'UTC' };
@@ -55,12 +56,13 @@ function PickerButton({
 }
 
 function CalendarGrid({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const now = useNow(60_000);
   const initial = new Date(`${value}T00:00:00Z`);
   const [month, setMonth] = useState(
     () => new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)),
   );
   const selectedMonth = month.getUTCMonth();
-  const today = localDateTime(new Date()).slice(0, 10);
+  const today = localDateTime(new Date(now)).slice(0, 10);
   const start = month.getTime() - ((month.getUTCDay() + 6) % 7) * 86_400_000;
   const move = (step: number) =>
     setMonth(new Date(Date.UTC(month.getUTCFullYear(), selectedMonth + step, 1)));
