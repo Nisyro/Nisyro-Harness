@@ -12,7 +12,7 @@ vi.mock(
   async () => import('../../../../src/modules/workspace/main/disk-name'),
 );
 
-it('saves numbered PNGs in separate directories without overwriting a previous export', async () => {
+it('saves numbered PNG files without overwriting previous exports', async () => {
   const parent = mkdtempSync(join(tmpdir(), 'office-images-'));
   const pickFiles = vi.fn().mockResolvedValue([parent]);
   provideTestHostPorts({
