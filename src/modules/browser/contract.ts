@@ -254,14 +254,23 @@ export type CommentStyleDiffItem = z.output<typeof commentStyleDiffItemSchema>;
 export type CommentSelection = z.output<typeof commentSelectionSchema>;
 export type CommentCommitResult = z.output<typeof commentCommitResultSchema>;
 const coordinate = z.number().finite().min(-65536).max(65536);
-export const boundsSchema = z.object({
+const rectSchema = z.object({
   x: coordinate,
   y: coordinate,
   width: coordinate,
   height: coordinate,
   radius: z.number().min(0).max(128).optional(),
 });
+export const boundsSchema = rectSchema.extend({
+  device: z
+    .object({ width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096) })
+    .optional(),
+});
 export type Bounds = z.output<typeof boundsSchema>;
+const overlayBoundsSchema = rectSchema.extend({
+  backdrop: rectSchema.extend({ blur: z.number().positive().max(128) }).optional(),
+});
+export type OverlayBounds = z.output<typeof overlayBoundsSchema>;
 export type PreviewSource = z.output<typeof preview>;
 export const browserContract = defineContract(
   'browser',
@@ -274,7 +283,7 @@ export const browserContract = defineContract(
       output: z.void(),
     },
     overlayPlacement: {
-      input: z.object({ id: z.uuid(), bounds: boundsSchema.nullable() }),
+      input: z.object({ id: z.uuid(), bounds: overlayBoundsSchema.nullable() }),
       output: z.void(),
     },
     commentRect: { input: id, output: commentRectSchema.nullable() },

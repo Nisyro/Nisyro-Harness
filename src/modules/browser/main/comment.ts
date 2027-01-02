@@ -102,8 +102,13 @@ export class TabCommentController {
     );
   }
 
+  private get zoom() {
+    const wc = this.tab.contents;
+    return wc.isDestroyed() ? 1 : wc.getZoomFactor() * this.tab.previewScale;
+  }
+
   private async pickAt(x: number, y: number): Promise<void> {
-    const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
+    const zoom = this.zoom;
     const raw = await this.run({
       action: 'pick',
       x,
@@ -130,13 +135,13 @@ export class TabCommentController {
       .catch(() => null);
     const parsed = commentRectSchema.safeParse(raw);
     if (!parsed.success || wc.isDestroyed()) return null;
-    const scale = wc.getZoomFactor();
+    const scale = this.zoom;
     const { x, y, width, height } = parsed.data;
     return { x: x * scale, y: y * scale, width: width * scale, height: height * scale };
   }
 
   async selectAncestor(index: number): Promise<CommentSelection | null> {
-    const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
+    const zoom = this.zoom;
     const selection = this.parseSelection(
       await this.run({ action: 'selectAncestor', index, zoom }),
     );
@@ -145,7 +150,7 @@ export class TabCommentController {
   }
 
   async applyStyle(patch: CommentStylePatch): Promise<CommentSelection | null> {
-    const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
+    const zoom = this.zoom;
     const raw = await this.run({ action: 'applyStyle', patch, zoom });
     return this.parseSelection(raw);
   }
@@ -162,7 +167,7 @@ export class TabCommentController {
   ): Promise<CommentCommitResult | null> {
     const wc = this.tab.contents;
     if (wc.isDestroyed()) return null;
-    const zoom = wc.getZoomFactor();
+    const zoom = this.zoom;
     const raw = await this.run({ action: 'inspect', zoom });
     const selection = this.parseSelection(raw);
     if (!selection) return null;
@@ -210,7 +215,7 @@ export class TabCommentController {
   }
 
   async openSaved(commentId: string): Promise<CommentSelection | null> {
-    const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
+    const zoom = this.zoom;
     const raw = await this.run({
       action: 'openSaved',
       commentId,

@@ -243,6 +243,116 @@ async function run(window: BrowserWindow) {
       await wc.executeJavaScript('document.documentElement.style.cssText=""');
     }
   }
+  const deviceBar = '[data-browser-device-bar]';
+  await js(
+    `document.querySelector('button[aria-label="更多浏览器操作"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}))`,
+  );
+  await wait(
+    () =>
+      js(
+        `[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent.includes('更多尺寸'))`,
+      ),
+    'device menu',
+  );
+  await js(
+    `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.includes('更多尺寸')).dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowRight'}))`,
+  );
+  await wait(
+    () =>
+      js(
+        `[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent.includes('小屏手机'))`,
+      ),
+    'device presets',
+  );
+  await js(
+    `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.includes('小屏手机')).click()`,
+  );
+  const previewFits = async (width: number, height: number) => {
+    const frame = await js(`(() => {
+      const stage=document.querySelector('[data-device-stage]');
+      const a=stage.getBoundingClientRect();const r=document.querySelector('[data-browser-tab]').getBoundingClientRect();
+      const pad=parseFloat(getComputedStyle(stage).paddingLeft);
+      return {width:r.width,height:r.height,centered:Math.abs(r.left+r.right-a.left-a.right)<1 && Math.abs(r.top+r.bottom-a.top-a.bottom)<1,full:Math.abs(Math.min(a.width-r.width,a.height-r.height)-2*pad)<1};
+    })()`);
+    const viewport = await wc.executeJavaScript('[innerWidth,innerHeight]');
+    return (
+      views().some(({ child }) => child === embedded) &&
+      frame.centered &&
+      frame.full &&
+      Math.abs(frame.width / frame.height - width / height) < 0.01 &&
+      viewport[0] === width &&
+      viewport[1] === height &&
+      embedded.getBounds().y === 0 &&
+      Math.abs(embedded.getBounds().width - frame.width * window.webContents.getZoomFactor()) <= 1
+    );
+  };
+  await wait(() => previewFits(375, 667), 'portrait preview with rounded top corners');
+  const balanced = () =>
+    js(`(() => {
+    const bar=document.querySelector('[data-browser-device-bar]');
+    const [label,size,rotate,reset]=bar.children;
+    const icon=rotate.querySelector('svg').getBoundingClientRect();
+    const text=document.createRange();text.selectNodeContents(reset);
+    const left=icon.left-size.getBoundingClientRect().right;
+    const right=text.getBoundingClientRect().left-icon.right;
+    return getComputedStyle(bar).borderBottomWidth==="0px" && left>0 && Math.abs(left-right)<1 && new Set([label,size,reset].map(node=>getComputedStyle(node).fontSize)).size===1;
+  })()`);
+  await wait(balanced, 'balanced device controls');
+  await wait(
+    () =>
+      js(`(() => {
+    const surface=document.querySelector('[data-device-stage]').parentElement;
+    const preview=getComputedStyle(surface);
+    const toolbar=getComputedStyle(document.querySelector('[data-browser-toolbar=page]'));
+    const sidebar=getComputedStyle(document.querySelector('.app-sidebar'));
+    return preview.backgroundColor==='rgba(0, 0, 0, 0)' &&
+      preview.backdropFilter===preview.getPropertyValue('--wallpaper-chat-filter').trim() &&
+      toolbar.backgroundColor===sidebar.backgroundColor &&
+      toolbar.backdropFilter.includes('blur('+toolbar.getPropertyValue('--glass-blur').trim()+')');
+  })()`),
+    'light chat blur on preview and glass on browser toolbar',
+  );
+  await capture('browser-device-portrait');
+  const handle = await js(
+    `(() => {const r=document.querySelector('[data-device-resize=right]').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`,
+  );
+  window.webContents.focus();
+  window.webContents.sendInputEvent({
+    type: 'mouseDown',
+    ...handle,
+    button: 'left',
+    clickCount: 1,
+  });
+  window.webContents.sendInputEvent({
+    type: 'mouseMove',
+    x: handle.x + 32,
+    y: handle.y,
+    modifiers: ['leftbuttondown'],
+  });
+  await wait(
+    () => wc.executeJavaScript('innerWidth>375 && innerHeight===667'),
+    'drag right edge of device preview',
+  );
+  window.webContents.sendInputEvent({
+    type: 'mouseUp',
+    x: handle.x + 32,
+    y: handle.y,
+    button: 'left',
+    clickCount: 1,
+  });
+  await js(
+    `document.querySelector('[data-device-resize=right]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`,
+  );
+  await wait(() => previewFits(375, 667), 'reset device preview');
+  await js('document.querySelector("' + deviceBar + ' button").click()');
+  await wait(() => previewFits(667, 375), 'landscape preview retaining rounded corners');
+  await wait(balanced, 'balanced rotated controls');
+  await capture('browser-device-landscape');
+  await js('document.querySelector("' + deviceBar + ' button:last-child").click()');
+  await wait(
+    () => embedded.getBounds().y > 0 && views().some(({ child }) => child === embedded),
+    'adaptive preview restores square top',
+  );
   const floating = '[data-floating-chat]';
   const editor = '[data-browser-comment-popover]';
   const layer = async (kind: string) => {
@@ -286,6 +396,68 @@ async function run(window: BrowserWindow) {
   );
   await wait(livePage, 'compact live viewport');
   const compactHeight = embedded.getBounds().height;
+  const chatLayer = await layer('chat');
+  assert.ok(chatLayer);
+  const backdrop = window.contentView.children[window.contentView.children.indexOf(chatLayer) - 1];
+  assert.ok(backdrop && !(backdrop instanceof WebContentsView));
+  await wait(async () => {
+    const box = backdrop.getBounds();
+    const panel = await inLayer(
+      'chat',
+      'document.querySelector("[data-floating-chat]").getBoundingClientRect().toJSON()',
+    );
+    const zoom = window.webContents.getZoomFactor();
+    const frame = chatLayer.getBounds();
+    return (
+      backdrop.getVisible() &&
+      Math.abs(box.width - panel.width * zoom) <= 1 &&
+      Math.abs(box.height - panel.height * zoom) <= 1 &&
+      Math.abs(box.x - frame.x - panel.x * zoom) <= 1 &&
+      Math.abs(box.y - frame.y - panel.y * zoom) <= 1
+    );
+  }, 'blur confined to floating chat panel');
+  if (process.env.NISYRO_SMOKE_CAPTURE) {
+    await wc.executeJavaScript(
+      `document.body.style.background='repeating-linear-gradient(90deg, #202020 0 8px, white 8px 16px)'`,
+    );
+    await capture('browser-chat-blur');
+    await wc.executeJavaScript('document.body.style.background=""');
+  }
+  chatLayer.webContents.focus();
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-floating-options]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`,
+  );
+  await wait(
+    () =>
+      inLayer(
+        'chat',
+        `(() => {
+    const trigger=document.querySelector('[data-floating-options]').getBoundingClientRect();
+    const menu=document.querySelector('[role=menu]')?.getBoundingClientRect();
+    return menu && menu.top>=0 && menu.bottom<=trigger.top+1 && trigger.top-menu.bottom<12 && Math.abs(menu.right-trigger.right)<12 && menu.bottom<=innerHeight;
+  })()`,
+      ),
+    'minimize menu next to floating options',
+  );
+  await capture('browser-floating-options');
+  await inLayer('chat', `document.querySelector('[role=menuitem]').click()`);
+  await wait(async () => {
+    const bubble = chatLayer.getBounds();
+    const page = embedded.getBounds();
+    return (
+      bubble.width < 100 &&
+      bubble.x + bubble.width > page.x + page.width - 40 &&
+      bubble.y + bubble.height > page.y + page.height - 40 &&
+      (await inLayer('chat', '!!document.querySelector("[data-floating-chat-toggle]")'))
+    );
+  }, 'minimized bubble at lower right');
+  await capture('browser-floating-minimized');
+  await inLayer('chat', `document.querySelector('[data-floating-chat-toggle]').click()`);
+  await wait(
+    async () => chatLayer.getBounds().width > 100 && (await livePage()),
+    'restore floating chat',
+  );
   await click(floating + ' header button[aria-expanded]');
   await wait(
     async () =>
@@ -640,6 +812,11 @@ async function run(window: BrowserWindow) {
     await wait(
       () => js('!!document.querySelector("[data-browser-export-pdf]")'),
       'PDF export menu',
+    );
+    assert.ok(
+      await js(
+        `(() => {const item=document.querySelector('[data-browser-restore]');return item && getComputedStyle(item).whiteSpace==='nowrap' && item.scrollWidth<=item.clientWidth && !item.textContent.includes('Shift');})()`,
+      ),
     );
     await capture('browser-pdf-menu', false);
     await js('document.querySelector("[data-browser-export-pdf]").click()');
@@ -1171,6 +1348,12 @@ async function run(window: BrowserWindow) {
   assert.match(review, /等待页面/);
   assert.match(review, /点击/);
   assert.doesNotMatch(review, /Agent draft/);
+  assert.equal(
+    await js(
+      `new Set([...document.querySelectorAll('[data-browser-activity] :is(time,span,button)')].map(el=>getComputedStyle(el).fontSize)).size`,
+    ),
+    1,
+  );
   await capture('browser-activity');
   await js('document.querySelector("[data-activity-filter]").click()');
   await wait(() => js('!document.querySelector("[data-activity-result]")'), 'review filter');

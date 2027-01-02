@@ -31,6 +31,8 @@ export class Surface {
   readonly contents: WebContents;
   private parent: BrowserWindow | null = null;
   private lease = '';
+  private emulation = '';
+  previewScale = 1;
   constructor(
     readonly id: string,
     partition: Session,
@@ -104,9 +106,27 @@ export class Surface {
       Math.floor(Math.min(width, height) / 2),
     );
     this.frame.setBounds(rect);
-    this.clip.setBounds({ x: 0, y: -radius, width, height: height + radius });
+    const offset = bounds.device ? 0 : radius;
+    this.clip.setBounds({ x: 0, y: -offset, width, height: height + offset });
     this.clip.setBorderRadius(radius);
-    this.view.setBounds({ x: 0, y: radius, width, height });
+    this.view.setBounds({ x: 0, y: offset, width, height });
+    const device = bounds.device;
+    const scale = device ? Math.min(width / device.width, height / device.height) : 1;
+    const key = device ? JSON.stringify([device, scale]) : '';
+    if (this.emulation !== key) {
+      if (device)
+        this.contents.enableDeviceEmulation({
+          screenPosition: 'desktop',
+          screenSize: device,
+          viewPosition: { x: 0, y: 0 },
+          deviceScaleFactor: 0,
+          viewSize: device,
+          scale,
+        });
+      else this.contents.disableDeviceEmulation();
+      this.emulation = key;
+      this.previewScale = scale;
+    }
     if (reattach) {
       this.parent = parent;
       parent.contentView.addChildView(this.frame, 0);

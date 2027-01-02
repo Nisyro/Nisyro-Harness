@@ -1,10 +1,10 @@
 ﻿import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { Bounds, CommentRect } from '../contract';
+import type { OverlayBounds, CommentRect } from '../contract';
 import { client, failure } from './store';
 import { commentPosition } from './comment-position';
 
-const chats = new Map<Element, Bounds>();
+const chats = new Map<Element, OverlayBounds>();
 
 function prepare(child: Window) {
   const doc = child.document;
@@ -18,8 +18,8 @@ function prepare(child: Window) {
     for (const attr of document.documentElement.attributes)
       root.setAttribute(attr.name, attr.value);
     root.style.background = 'transparent';
-    root.removeAttribute('data-wallpaper');
-    doc.body.style.cssText = 'margin:0;overflow:hidden;background:transparent';
+    root.style.overflow = 'clip';
+    doc.body.style.cssText = 'margin:0;overflow:clip;background:transparent';
   };
   sync();
   for (const style of document.head.querySelectorAll('style,link[rel=stylesheet]'))
@@ -67,7 +67,7 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
     let manual: Pick<CommentRect, 'x' | 'y'> | undefined;
     let position = { x: 0, y: 0 };
     let disposed = false;
-    function send(bounds: Bounds | null) {
+    function send(bounds: OverlayBounds | null) {
       const key = JSON.stringify(bounds);
       if (key === last) return;
       last = key;
@@ -107,11 +107,23 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
         root.style.width = rect.width + 'px';
         root.style.height = rect.height + 'px';
         const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = panel;
+        const blur =
+          style.backdropFilter === 'none'
+            ? 0
+            : parseFloat(getComputedStyle(pane).getPropertyValue('--glass-blur'));
         const pad = 16;
         let left = Math.max(0, x - pad),
           top = Math.max(0, y - pad);
         let right = Math.min(rect.width, x + width + pad);
         const bottom = Math.min(rect.height, y + height + pad);
+        const openMenu = panel.querySelector<HTMLElement>(
+          'header [aria-haspopup=menu][aria-expanded=true]',
+        );
+        if (openMenu) {
+          const menu = child.document.querySelector<HTMLElement>('[role=menu]');
+          const space = menu ? Math.max(menu.scrollHeight, menu.offsetHeight) : 0;
+          top = Math.max(0, y - space - 2 * pad);
+        }
         const preview = root.querySelector<HTMLElement>('[data-comment-preview]');
         if (preview !== previewNode) {
           if (previewNode) resize.unobserve(previewNode);
@@ -142,9 +154,12 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
           y: rect.y + top,
           width: Math.max(1, right - left),
           height: Math.max(1, bottom - top),
-          radius: preview
-            ? 0
-            : Math.min(128, radius + Math.max(0, Math.min(pad, bottom - y - height))),
+          backdrop:
+            blur > 0 ? { x: rect.x + x, y: rect.y + y, width, height, radius, blur } : undefined,
+          radius:
+            preview || openMenu
+              ? 0
+              : Math.min(128, radius + Math.max(0, Math.min(pad, bottom - y - height))),
         });
       } else if (target) {
         const chat = chats.get(pane);
@@ -275,13 +290,18 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
     const resize = new ResizeObserver(measure);
     resize.observe(host);
     const changes = new MutationObserver(measure);
-    changes.observe(root, {
+    changes.observe(child.document.body, {
       childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['data-floating-mode', 'class', 'aria-expanded'],
     });
     const shell = new MutationObserver(measure);
+    shell.observe(document.documentElement, { attributes: true });
+    const transparency = window.matchMedia(
+      '(prefers-reduced-transparency: reduce), (prefers-contrast: more)',
+    );
+    transparency.addEventListener('change', measure);
     shell.observe(document.body, {
       childList: true,
       subtree: true,
@@ -316,6 +336,7 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
       stop();
       changes.disconnect();
       shell.disconnect();
+      transparency.removeEventListener('change', measure);
       resize.disconnect();
       pane.removeEventListener('browser-chat-size', measure);
       document.removeEventListener('visibilitychange', measure);

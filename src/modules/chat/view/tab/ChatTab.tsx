@@ -354,6 +354,10 @@ function ChatSessionView({
   );
   const [lastInput, setLastInput] = useState({ reveal, cardCount });
   const bubbleRef = useRef<HTMLButtonElement>(null);
+  const [menuHost, setMenuHost] = useState<HTMLElement>();
+  const [bindMenuHost] = useState(() => (node: HTMLButtonElement | null) => {
+    if (node) setMenuHost(node.ownerDocument === document ? undefined : node.ownerDocument.body);
+  });
   const sessionTitle = useSessionTitle(floating ? active : null);
   const floatingExpanded = floatingMode === 'expanded';
   const compact = floating && !floatingExpanded;
@@ -529,7 +533,7 @@ function ChatSessionView({
             <MinusIcon />
           </IconButton>
           {sessionPicker ? (
-            <DropdownMenu>
+            <DropdownMenu modal={!menuHost}>
               <DropdownMenuTrigger asChild>
                 <Button
                   aria-label={i18nT('chat.select_session', {
@@ -544,7 +548,12 @@ function ChatSessionView({
                   <ChevronDownIcon />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" className="w-64 overflow-y-auto">
+              <DropdownMenuContent
+                container={menuHost}
+                side="top"
+                align="start"
+                className="w-64 overflow-y-auto"
+              >
                 <DropdownMenuRadioGroup value={active}>
                   {!sessionPicker.sessions.some(({ id }) => id === active) && (
                     <DropdownMenuRadioItem
@@ -605,9 +614,11 @@ function ChatSessionView({
               <QueueListIcon />
             </IconButton>
           )}
-          <DropdownMenu>
+          <DropdownMenu modal={!menuHost}>
             <DropdownMenuTrigger asChild>
               <IconButton
+                ref={bindMenuHost}
+                data-floating-options=""
                 aria-label={i18nT('chat.floating_dialogue_options')}
                 title={i18nT('chat.floating_dialogue_options')}
               >
@@ -615,13 +626,14 @@ function ChatSessionView({
               </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent
+              container={menuHost}
               align="end"
               side="top"
               onCloseAutoFocus={(event) => {
                 const bubble = bubbleRef.current;
                 if (!bubble) return;
                 event.preventDefault();
-                bubble.focus();
+                bubble.focus({ preventScroll: true });
               }}
             >
               <DropdownMenuItem onSelect={() => setFloatingMode('minimized')}>

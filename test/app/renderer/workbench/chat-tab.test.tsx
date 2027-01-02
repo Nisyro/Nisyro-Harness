@@ -33,6 +33,7 @@ import {
   WorkbenchTabChat,
 } from '../../../../src/app/renderer/workbench/DocumentChat';
 import { useWorkbenchLayout } from '../../../../src/app/renderer/workbench/layout-store';
+import { useBrowser } from '../../../../src/modules/browser/view';
 import { useWorkspaceStore } from '../../../../src/modules/workspace/view';
 import {
   ChatTab,
@@ -206,6 +207,72 @@ afterEach(async () => {
   vi.useRealTimers();
   delete window.nisyro;
   vi.unstubAllGlobals();
+});
+
+it('lets a project browser switch away from its originating session and routes comments to the selected session', async () => {
+  const projectId = crypto.randomUUID();
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const id = crypto.randomUUID();
+  const tabId = `browser:${id}` as const;
+  const sessions = [
+    { id: first, title: '来源会话' },
+    { id: second, title: '目标会话' },
+  ];
+  const list = vi.fn(({ selected }: { selected?: string }) => ({
+    sessionId: selected ?? second,
+    sessions,
+  }));
+  api['chat:projectFileSessions'] = list;
+  api['chat:sessionTitle'] = (sessionId: string) =>
+    sessions.find((entry) => entry.id === sessionId)?.title;
+  useSessions.setState({
+    chats: {
+      [first]: { ...emptyChat(first), projectId },
+      [second]: { ...emptyChat(second), projectId },
+    },
+  });
+  const { owner, root: previousRoot, documentChatSessions } = useWorkbenchLayout.getState();
+  const { pages } = useBrowser.getState();
+  useBrowser.setState({ pages: { ...pages, [id]: { scope: first } as (typeof pages)[string] } });
+  useWorkbenchLayout.setState({
+    owner: { kind: 'project', id: projectId },
+    root: { type: 'group', id: 'primary', active: tabId, tabs: [tabId] },
+  });
+  const picker = () => host.querySelector<HTMLButtonElement>('button[aria-label^="选择会话"]')!;
+  const quote = { quote: 'DOM: h2', comment: '修改字号' };
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <WorkbenchTabChat tabId={tabId} groupId="primary" showFloating>
+            {(onQuote) => (
+              <button data-test-quote="" onClick={() => onQuote(quote)}>
+                评论
+              </button>
+            )}
+          </WorkbenchTabChat>
+        </QueryClientProvider>,
+      ),
+    );
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ projectId, selected: first }));
+    expect(picker().textContent).toContain('来源会话');
+    await act(async () =>
+      picker().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
+    );
+    const item = [...document.querySelectorAll<HTMLElement>('[role=menuitemradio]')].find(
+      (entry) => entry.textContent === '目标会话',
+    )!;
+    await act(async () => item.click());
+    expect(picker().textContent).toContain('目标会话');
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-test-quote]')!.click());
+    expect(useChatDrafts.getState().drafts[second]?.comments).toEqual([quote]);
+    expect(useChatDrafts.getState().drafts[first]?.comments).toBeUndefined();
+  } finally {
+    await act(async () => root.render(null));
+    useBrowser.setState({ pages });
+    useWorkbenchLayout.setState({ owner, root: previousRoot, documentChatSessions });
+  }
 });
 
 it('starts a file conversation directly and can switch to another project session', async () => {

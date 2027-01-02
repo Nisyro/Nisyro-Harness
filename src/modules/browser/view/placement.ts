@@ -158,8 +158,13 @@ export function viewport(node: HTMLElement, id: string) {
       freezeAndDetach();
       return;
     }
-    const radius = parseFloat(getComputedStyle(node).borderBottomRightRadius) || 0;
-    const bounds = { x, y, width, height, radius };
+    const style = getComputedStyle(node);
+    const radius = parseFloat(style.borderBottomRightRadius) || 0;
+    const device =
+      node.dataset.deviceWidth && node.dataset.deviceHeight
+        ? { width: Number(node.dataset.deviceWidth), height: Number(node.dataset.deviceHeight) }
+        : undefined;
+    const bounds = { x, y, width, height, radius, ...(device && { device }) };
     if (!freezing && JSON.stringify(bounds) === previous) return;
     const current = ++generation;
     freezing = false;
@@ -211,6 +216,8 @@ export function viewport(node: HTMLElement, id: string) {
       'data-state',
       'data-sidebar',
       'data-floating-mode',
+      'data-device-width',
+      'data-device-height',
       'style',
     ],
   });

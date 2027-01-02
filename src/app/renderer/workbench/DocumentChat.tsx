@@ -3,7 +3,7 @@ import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
 import type { BrowserCommentLink, TabId } from '../../../core/protocol/workbench';
 import { errorMessage } from '../../../core/protocol/contract';
-import { browserPage, BrowserOverlay } from '../../../modules/browser/view';
+import { useBrowser, BrowserOverlay } from '../../../modules/browser/view';
 import {
   chatClient,
   ChatTab,
@@ -50,12 +50,12 @@ function resolveLinkedSession(
   path: string,
   documentSessionId: string | null | undefined,
   directory: string,
+  scope?: string,
 ) {
   if (tabId.startsWith('document:')) {
     return documentSessionId ?? (directory ? chatStorageSessionId(directory, path) : null);
   }
   if (tabId.startsWith('browser:')) {
-    const scope = browserPage(tabId)?.scope;
     if (scope && !scope.startsWith('project-')) return scope;
   }
   return null;
@@ -78,8 +78,13 @@ export function WorkbenchTabChat({
   const maximized = useWorkbenchLayout((state) => state.maximized);
   const directory = useWorkspaceStore((state) => state.workspace.directory);
   const path = useWorkspaceStore((state) => resolveTabContextKey(tabId, state.workspace.entries));
-  const linkedSession = resolveLinkedSession(tabId, path, document?.sessionId, directory);
-  const projectId = !linkedSession && owner?.kind === 'project' ? owner.id : null;
+  const browser = tabId.startsWith('browser:');
+  const scope = useBrowser((state) =>
+    browser ? state.pages[tabId.slice('browser:'.length)]?.scope : undefined,
+  );
+  const linkedSession = resolveLinkedSession(tabId, path, document?.sessionId, directory, scope);
+  const projectId = owner?.kind === 'project' && (browser || !linkedSession) ? owner.id : null;
+  const preferred = browser && projectId ? linkedSession : null;
   const opened = projectId
     ? walkGroups(root).flatMap((group) =>
         group.tabs.filter((tab) => tab.startsWith('chat:')).map((tab) => tab.slice(5)),
@@ -87,11 +92,13 @@ export function WorkbenchTabChat({
     : [];
   const key = JSON.stringify([projectId, path]);
   const selected = useWorkbenchLayout((state) => state.documentChatSessions[key]);
+  if (preferred && !opened.includes(preferred)) opened.push(preferred);
+  const requested = selected ?? preferred ?? undefined;
   const queryKey = ['chat', 'projectFileSessions', projectId, path, opened] as const;
   const options = queryOptions({
-    queryKey: [...queryKey, selected],
+    queryKey: [...queryKey, requested],
     queryFn: () =>
-      chatClient.projectFileSessions({ projectId: projectId!, path, opened, selected }),
+      chatClient.projectFileSessions({ projectId: projectId!, path, opened, selected: requested }),
     networkMode: 'always',
     gcTime: 0,
     retry: false,
@@ -122,21 +129,19 @@ export function WorkbenchTabChat({
   const visibleGroups = maximizedGroup ? [maximizedGroup] : walkGroups(root);
   const visibleChatTab = visibleGroups.find((group) => group.active?.startsWith('chat:'))?.active;
   const visibleChatSessionId = visibleChatTab ? visibleChatTab.slice(5) : null;
-  const sessionId =
-    linkedSession ??
-    (owner?.kind === 'session'
-      ? owner.id
-      : (inference.data?.sessionId ?? (needsDraft ? draft.data : undefined)));
+  const sessionId = projectId
+    ? (inference.data?.sessionId ?? (needsDraft ? draft.data : undefined))
+    : (linkedSession ?? (owner?.kind === 'session' ? owner.id : undefined));
   const [reveal, setReveal] = useState<ChatDraftComment>();
   const [bottomInset, setBottomInset] = useState(0);
   const docked = visibleChatSessionId !== null;
   const activeFloating = !docked && showFloating;
+  const quoteSession = docked ? (linkedSession ?? visibleChatSessionId) : sessionId;
 
   const quote = async (comment: TabQuoteInput, image?: ChatMediaView) => {
     try {
       const id =
-        (docked ? (linkedSession ?? visibleChatSessionId) : null) ??
-        sessionId ??
+        quoteSession ??
         (projectId
           ? ((await client.fetchQuery(options)).sessionId ??
             (await client.fetchQuery(draftOptions)))
@@ -155,8 +160,7 @@ export function WorkbenchTabChat({
   };
 
   const removeQuote = (commentId: string) => {
-    const id = (docked ? (linkedSession ?? visibleChatSessionId) : null) ?? sessionId;
-    if (id) removeChatCommentById(id, commentId);
+    if (quoteSession) removeChatCommentById(quoteSession, commentId);
   };
 
   const onQuote: TabQuote = (comment, image) => void quote(comment, image);

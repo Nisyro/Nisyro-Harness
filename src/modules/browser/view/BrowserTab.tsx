@@ -65,6 +65,7 @@ import {
 import { BrowserLibrary } from './BrowserLibrary';
 import { AgentActivity } from './AgentActivity';
 import { BrowserOverlay } from './BrowserOverlay';
+import { DeviceResize, previewSize, type PreviewSize } from './DeviceResize';
 import { BrowserCommentPopover } from './BrowserCommentPopover';
 import { ClearBrowserDataDialog } from './ClearBrowserData';
 import { ImportChromeCookiesDialog } from './ImportChromeCookies';
@@ -257,6 +258,19 @@ function Page({
   const [library, setLibrary] = useState(false);
   const [devicePreset, setDevicePreset] = useState<DevicePreset | null>(null);
   const [rotated, setRotated] = useState(false);
+  const [custom, setCustom] = useState<PreviewSize | null>(null);
+  const [area, setArea] = useState({ width: 0, height: 0 });
+  const [observeArea] = useState(() => (node: HTMLDivElement | null) => {
+    if (!node) return;
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry) {
+        const { width, height } = entry.contentRect;
+        setArea({ width, height });
+      }
+    });
+    resize.observe(node);
+    return () => resize.disconnect();
+  });
   const [commentMode, setCommentMode] = useState(false);
   const [picked, setPicked] = useState<CommentSelection | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
@@ -453,8 +467,11 @@ function Page({
     setLibrary(false);
     act({ type: 'navigate', id, address: url });
   };
-  const presetWidth = devicePreset ? (rotated ? devicePreset.height : devicePreset.width) : 0;
-  const presetHeight = devicePreset ? (rotated ? devicePreset.width : devicePreset.height) : 0;
+  const size =
+    custom ??
+    (devicePreset &&
+      (rotated ? { width: devicePreset.height, height: devicePreset.width } : devicePreset));
+  const frame = size ? previewSize(area, size) : null;
   const [attachCommentEvents] = useState(() => (node: HTMLDivElement | null) => {
     if (!node) return;
     const stopPicked = onCommentPicked((input) => {
@@ -700,6 +717,7 @@ function Page({
               onSelect={() => {
                 setDevicePreset(null);
                 setRotated(false);
+                setCustom(null);
               }}
             >
               <ComputerDesktopIcon />
@@ -718,10 +736,11 @@ function Page({
                     onSelect={() => {
                       setDevicePreset(preset);
                       setRotated(false);
+                      setCustom(null);
                     }}
                   >
                     <span>{t(preset.labelKey)}</span>
-                    <span className="ml-auto pl-3 text-ui-caption tabular-nums text-ink-2">
+                    <span className="ml-auto pl-3 text-ui-body tabular-nums text-ink-2">
                       {preset.width}×{preset.height}
                     </span>
                     {devicePreset?.id === preset.id && <CheckIcon className="size-4 text-ink" />}
@@ -790,10 +809,13 @@ function Page({
             </DropdownMenuItem>
 
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => act({ type: 'restore' })}>
+            <DropdownMenuItem
+              className="whitespace-nowrap"
+              data-browser-restore=""
+              onSelect={() => act({ type: 'restore' })}
+            >
               <ArrowUturnLeftIcon />
               {t('browser.restore')}
-              <DropdownMenuShortcut>{shortcutHint('Ctrl+Shift+T')}</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={closeAll}>
               <TrashIcon />
@@ -955,30 +977,43 @@ function Page({
           <Button onClick={() => act({ type: 'reload', id })}>{t('browser.retry')}</Button>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col',
+            devicePreset &&
+              'bg-inset in-data-wallpaper:bg-transparent in-data-wallpaper:backdrop-filter-(--wallpaper-chat-filter)',
+          )}
+        >
           {devicePreset && (
             <div
               data-browser-device-bar=""
-              className="flex shrink-0 items-center justify-center gap-2 border-y border-line bg-inset px-3 py-1 text-ui-caption text-ink-2"
+              className="flex shrink-0 items-center justify-center gap-2 border-t border-line px-3 py-1 text-ui-body text-ink-2"
             >
-              <span className="font-medium text-ink">{t(devicePreset.labelKey)}</span>
-              <span className="tabular-nums">
-                {presetWidth} × {presetHeight}
+              <span className="min-w-0 truncate font-medium text-ink">
+                {t(custom ? 'browser.device_custom' : devicePreset.labelKey)}
+              </span>
+              <span className="shrink-0 whitespace-nowrap tabular-nums">
+                {size?.width} × {size?.height}
               </span>
               <IconButton
                 size="xs"
                 aria-label={t('browser.device_rotate')}
                 title={t('browser.device_rotate')}
-                onClick={() => setRotated(!rotated)}
+                onClick={() => {
+                  setRotated(!rotated);
+                  if (custom) setCustom({ width: custom.height, height: custom.width });
+                }}
               >
                 <ArrowsRightLeftIcon />
               </IconButton>
               <Button
                 size="sm"
+                className="-mx-2 px-2 text-ui-body"
                 variant="ghost"
                 onClick={() => {
                   setDevicePreset(null);
                   setRotated(false);
+                  setCustom(null);
                 }}
               >
                 {t('browser.device_adaptive')}
@@ -986,9 +1021,11 @@ function Page({
             </div>
           )}
           <div
+            ref={devicePreset ? observeArea : undefined}
+            data-device-stage={devicePreset ? '' : undefined}
             className={cn(
               'relative flex min-h-0 min-w-0 flex-1',
-              devicePreset && 'items-start justify-center bg-inset p-3',
+              devicePreset && 'items-center justify-center p-3',
             )}
           >
             <div
@@ -996,21 +1033,28 @@ function Page({
                 'relative flex min-h-0 min-w-0 flex-col',
                 devicePreset ? 'max-h-full max-w-full shrink-0' : 'flex-1',
               )}
-              style={
-                devicePreset
-                  ? { width: `${presetWidth}px`, height: `${presetHeight}px` }
-                  : undefined
-              }
+              style={frame ? { width: frame.width, height: frame.height } : undefined}
             >
               <div
                 key={id}
                 ref={mountTab}
                 data-browser-tab={id}
+                data-device-width={size?.width}
+                data-device-height={size?.height}
                 className={cn(
                   'relative min-h-0 flex-1 overflow-hidden bg-surface',
                   devicePreset ? 'rounded-card shadow-raised ring-1 ring-line' : 'rounded-b-card',
                 )}
               />
+              {size && frame && (
+                <DeviceResize
+                  area={area}
+                  size={size}
+                  scale={frame.scale}
+                  onResize={setCustom}
+                  onReset={() => setCustom(null)}
+                />
+              )}
               {picked && (
                 <BrowserOverlay kind="comment" tab={id} anchor={picked.rect} key={picked.id}>
                   <BrowserCommentPopover

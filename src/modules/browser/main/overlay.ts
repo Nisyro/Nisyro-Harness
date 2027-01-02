@@ -1,8 +1,16 @@
-﻿import { WebContentsView, type BrowserWindow, type WindowOpenHandlerResponse } from 'electron';
-import type { Bounds } from '../contract';
+﻿import {
+  View,
+  WebContentsView,
+  type BrowserWindow,
+  type WindowOpenHandlerResponse,
+} from 'electron';
+import type { OverlayBounds } from '../contract';
 import { fitBounds } from './surfaces';
 
-const layers = new Map<string, { owner: BrowserWindow; view: WebContentsView; kind: string }>();
+const layers = new Map<
+  string,
+  { owner: BrowserWindow; view: WebContentsView; backdrop?: View; kind: string }
+>();
 
 export function openBrowserOverlay(
   owner: BrowserWindow,
@@ -31,7 +39,10 @@ export function openBrowserOverlay(
       wc.on('will-navigate', (event) => event.preventDefault());
       view.setBackgroundColor('#00000000');
       view.setVisible(false);
-      layers.set(id, { owner, view, kind });
+      const backdrop = kind === 'chat' ? new View() : undefined;
+      backdrop?.setBackgroundColor('#00000000');
+      backdrop?.setVisible(false);
+      layers.set(id, { owner, view, kind, backdrop });
       const close = () => {
         if (!wc.isDestroyed()) wc.close({ waitForBeforeUnload: false });
       };
@@ -41,6 +52,7 @@ export function openBrowserOverlay(
         if (!owner.isDestroyed()) {
           owner.webContents.off('did-start-loading', close);
           owner.contentView.removeChildView(view);
+          if (backdrop) owner.contentView.removeChildView(backdrop);
         }
       });
       const above = [...layers.values()].find(
@@ -49,15 +61,18 @@ export function openBrowserOverlay(
       if (kind === 'chat' && above)
         owner.contentView.addChildView(view, owner.contentView.children.indexOf(above.view));
       else owner.contentView.addChildView(view);
+      if (backdrop)
+        owner.contentView.addChildView(backdrop, owner.contentView.children.indexOf(view));
       return wc;
     },
   };
 }
 
-export function placeOverlay(id: string, bounds: Bounds | null) {
+export function placeOverlay(id: string, bounds: OverlayBounds | null) {
   const layer = layers.get(id);
   if (!layer || layer.owner.isDestroyed()) return;
-  const { owner, view } = layer;
+  const { owner, view, backdrop } = layer;
+  if (!bounds?.backdrop) backdrop?.setVisible(false);
   if (!bounds) {
     view.setVisible(false);
     return;
@@ -66,6 +81,19 @@ export function placeOverlay(id: string, bounds: Bounds | null) {
   const area = owner.getContentBounds();
   const rect = fitBounds(bounds, zoom, area.width, area.height);
   if (view.webContents.getZoomFactor() !== zoom) view.webContents.setZoomFactor(zoom);
+  if (backdrop && bounds.backdrop) {
+    const panel = bounds.backdrop;
+    const box = fitBounds(panel, zoom, area.width, area.height);
+    backdrop.setBounds(box);
+    backdrop.setBackgroundBlur(panel.blur * zoom);
+    backdrop.setBorderRadius(
+      Math.min(
+        Math.round((panel.radius ?? 0) * zoom),
+        Math.floor(Math.min(box.width, box.height) / 2),
+      ),
+    );
+    backdrop.setVisible(box.width > 0 && box.height > 0);
+  }
   view.setBounds(rect);
   view.setBorderRadius(Math.round((bounds.radius ?? 0) * zoom));
   view.setVisible(rect.width > 0 && rect.height > 0);
