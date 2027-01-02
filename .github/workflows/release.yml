@@ -21,8 +21,7 @@ concurrency:
 jobs:
   macos:
     needs: [prepare, helper]
-    if: needs.prepare.outputs.macos == 'true'
-    name: Sign and notarize mac-arm64
+    name: Build mac-arm64
     runs-on: macos-15
     environment: macos-release
     timeout-minutes: 90
@@ -65,7 +64,16 @@ jobs:
         run: pnpm smoke
       - name: Fetch remote rg
         run: pnpm fetch:remote-rg
+      - name: Build preview DMG and ZIP without Developer ID
+        if: needs.prepare.outputs.sign_macos != 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder --mac --arm64 --publish never -c.electronDist=node_modules/electron/dist
+      - name: Verify preview resources and archives
+        if: needs.prepare.outputs.sign_macos != 'true'
+        run: node scripts/release/verify-macos-package.ts "dist/mac-arm64/Nisyro.app"
       - name: Sign and notarize
+        if: needs.prepare.outputs.sign_macos == 'true'
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -106,11 +114,12 @@ jobs:
             sleep 30
           done
       - name: Verify signatures, notarization and archives
+        if: needs.prepare.outputs.sign_macos == 'true'
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: node scripts/release/verify-macos-package.ts "dist/mac-arm64/Nisyro.app" --signed
-      - name: Smoke test signed app
-        run: node scripts/smoke/ci-smoke.ts "Signed macOS app" "dist/mac-arm64/Nisyro.app/Contents/MacOS/Nisyro" --smoke-test
+      - name: Smoke test packaged macOS app
+        run: node scripts/smoke/ci-smoke.ts "Packaged macOS app" "dist/mac-arm64/Nisyro.app/Contents/MacOS/Nisyro" --smoke-test
       - name: Record artifact checksums and source
         run: |
           cd dist
@@ -134,7 +143,7 @@ jobs:
       contents: read
       actions: read
     outputs:
-      macos: ${{ vars.RELEASE_MACOS == 'true' && 'true' || 'false' }}
+      sign_macos: ${{ vars.RELEASE_MACOS == 'true' && 'true' || 'false' }}
       tag: ${{ steps.version.outputs.tag }}
       sha: ${{ steps.version.outputs.sha }}
     steps:
@@ -298,10 +307,6 @@ jobs:
 
   release:
     needs: [prepare, build, macos]
-    if: >-
-      !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' &&
-      ((needs.prepare.outputs.macos == 'true' && needs.macos.result == 'success') ||
-       (needs.prepare.outputs.macos == 'false' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -319,22 +324,26 @@ jobs:
           name: installer-win-x64
           path: installers
       - uses: actions/download-artifact@v8
-        if: needs.prepare.outputs.macos == 'true'
         with:
           name: installer-mac-arm64
           path: installers
       - name: Verify staged checksums and source commits
         env:
           SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
-          MACOS: ${{ needs.prepare.outputs.macos }}
+        shell: bash
         run: |
           cd installers
+          version="${RELEASE_TAG#v}"
+          test -s "Nisyro-$version-win-x64.exe"
+          sha256sum --strict --check SHA256SUMS-mac-arm64
+          for ext in dmg zip; do
+            file="Nisyro-$version-mac-arm64.$ext"
+            cut -c 67- SHA256SUMS-mac-arm64 | grep -Fxq "$file"
+            test -s "$file" || { echo "::error::Missing or empty $file"; exit 1; }
+          done
           sha256sum --check SHA256SUMS-win-x64
           test "$(cat source-commit-win-x64.txt)" = "$SOURCE_SHA"
-          if [ "$MACOS" = true ]; then
-            sha256sum --check SHA256SUMS-mac-arm64
-            test "$(cat source-commit-mac-arm64.txt)" = "$SOURCE_SHA"
-          fi
+          test "$(cat source-commit-mac-arm64.txt)" = "$SOURCE_SHA"
       - name: Create draft release
         shell: bash
         run: |
@@ -348,3 +357,10 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" installers/* \
             --verify-tag --draft --notes-file "docs/releases/${RELEASE_TAG#v}.md" --title "$RELEASE_TAG" "${prerelease[@]}"
+      - name: Verify all staged files are attached to the draft
+        shell: bash
+        run: |
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.size > 0) | .name' > uploaded.txt
+          for file in installers/*; do
+            grep -Fxq "${file##*/}" uploaded.txt || { echo "::error::Missing release asset: $file"; exit 1; }
+          done
