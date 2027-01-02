@@ -354,7 +354,7 @@ export default function commentOverlay(request) {
       badge.textContent = String(index + 1);
       badge.style.cssText =
         'position:absolute;top:-10px;left:-10px;min-width:20px;height:20px;padding:0 5px;' +
-        'border-radius:9999px;background:#1e6ef4;color:#ffffff;font:600 11px/20px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;' +
+        'border-radius:9999px;background:#1e6ef4;color:#ffffff;font:500 11px/20px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;' +
         'text-align:center;box-shadow:0 2px 6px rgba(0,0,0,0.18);';
       frame.appendChild(badge);
       state.savedLayer.appendChild(frame);

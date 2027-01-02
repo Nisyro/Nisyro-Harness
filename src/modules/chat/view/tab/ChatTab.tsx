@@ -715,12 +715,12 @@ function ChatSessionView({
       )}
       {!conversation && floatingExpanded && <div className="flex-1" />}
       {!conversation && !floating && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-app py-app">
-          <div className="mx-auto my-auto grid w-full max-w-reading shrink-0 gap-6">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-app py-app before:grow-9 after:grow-11">
+          <div className="mx-auto grid w-full max-w-reading shrink-0 gap-6">
             <div className="flex min-w-0 flex-col items-center gap-4 pb-2">
               <img
                 alt=""
-                className="h-auto w-20 select-none"
+                className="h-auto w-16 select-none"
                 draggable={false}
                 height={800}
                 src={appLogo}

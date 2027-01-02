@@ -160,6 +160,8 @@ if (!hasSingleInstanceLock && !appBoundHelper) app.quit();
 const diagnostics = hasSingleInstanceLock && !smokeTest ? startAppDiagnostics() : undefined;
 let stopModules: (() => void)[] = [];
 let stopStorage: (() => void)[] = [];
+const appIconPath = join(app.getAppPath(), 'assets', 'Nisyro.png');
+const trayIconPath = join(app.getAppPath(), 'assets', 'NisyroTray.png');
 let tray: Tray | undefined;
 let trayMenu: BrowserWindow | undefined;
 let trayMenuInset = 0;
@@ -258,7 +260,7 @@ async function createWindow(): Promise<void> {
     minHeight: 600,
     show: !smokeTest && (!startHidden || !desktopPreferences().tray),
     backgroundColor: backgroundColor(),
-    icon: nativeImage.createFromPath(join(app.getAppPath(), 'assets', 'Nisyro.png')),
+    icon: nativeImage.createFromPath(appIconPath),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     titleBarOverlay: process.platform === 'darwin',
     webPreferences: {
@@ -394,9 +396,10 @@ async function createWindow(): Promise<void> {
   }
 
   if (smokeTest && !terminalSmokeTest) {
-    const iconPath = join(app.getAppPath(), 'assets', 'Nisyro.png');
-    if (nativeImage.createFromPath(iconPath).isEmpty()) {
-      throw new Error(`Application icon failed to load: ${iconPath}`);
+    for (const iconPath of [appIconPath, trayIconPath]) {
+      if (nativeImage.createFromPath(iconPath).isEmpty()) {
+        throw new Error(`Application icon failed to load: ${iconPath}`);
+      }
     }
     const database = new Database(':memory:');
     try {
@@ -448,9 +451,7 @@ function showMainWindow(window: BrowserWindow): void {
 
 function createTray(window: BrowserWindow): void {
   tray?.destroy();
-  const icon = nativeImage
-    .createFromPath(join(app.getAppPath(), 'assets', 'Nisyro.png'))
-    .resize({ width: 16, height: 16 });
+  const icon = nativeImage.createFromPath(trayIconPath).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
   tray.setToolTip('Nisyro');
   tray.on('click', () => showMainWindow(window));

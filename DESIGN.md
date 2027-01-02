@@ -72,11 +72,11 @@ typography:
     caption: { fontSize: "13px", fontWeight: 400, lineHeight: 1.38, letterSpacing: "0", class: text-caption }
     stat:    { fontSize: "44 / 64 / 72px",   fontWeight: 300, lineHeight: 1.00, letterSpacing: "-0.04em", class: text-stat }
   product:
-    large-title: { fontSize: 26px, fontWeight: 600, lineHeight: 32px, letterSpacing: "-0.022em", class: text-ui-large-title }
-    title-1:     { fontSize: 22px, fontWeight: 600, lineHeight: 28px, letterSpacing: "-0.02em", class: text-ui-title-1 }
-    title-2:     { fontSize: 17px, fontWeight: 600, lineHeight: 24px, letterSpacing: "-0.015em", class: text-ui-title-2 }
-    title-3:     { fontSize: 15px, fontWeight: 600, lineHeight: 20px, letterSpacing: "-0.01em", class: text-ui-title-3 }
-    headline:    { fontSize: 14px, fontWeight: 600, lineHeight: 20px, letterSpacing: "-0.006em", class: text-ui-headline }
+    large-title: { fontSize: 26px, fontWeight: 500, lineHeight: 32px, letterSpacing: "-0.022em", class: text-ui-large-title }
+    title-1:     { fontSize: 22px, fontWeight: 500, lineHeight: 28px, letterSpacing: "-0.02em", class: text-ui-title-1 }
+    title-2:     { fontSize: 17px, fontWeight: 500, lineHeight: 24px, letterSpacing: "-0.015em", class: text-ui-title-2 }
+    title-3:     { fontSize: 15px, fontWeight: 500, lineHeight: 20px, letterSpacing: "-0.01em", class: text-ui-title-3 }
+    headline:    { fontSize: 14px, fontWeight: 500, lineHeight: 20px, letterSpacing: "-0.006em", class: text-ui-headline }
     body:        { fontSize: 14px, fontWeight: 400, lineHeight: 20px, letterSpacing: "-0.006em", class: text-ui-body }
     callout:     { fontSize: 13px, fontWeight: 400, lineHeight: 18px, letterSpacing: "-0.003em", class: text-ui-callout }
     subhead:     { fontSize: 12px, fontWeight: 500, lineHeight: 16px, letterSpacing: "0", class: text-ui-subhead }
@@ -222,13 +222,13 @@ All colors are RGB triplets: `rgb(var(--lg-ink))`, Tailwind classes `bg-ink`, `t
 
 **Marketing scale** (landing and content pages, sizes at 390 / 1440 / 1920 px): see front matter. Classes `text-hero`, `text-display`, `text-h1` … `text-caption`, `text-stat`.
 
-**Product scale** (inside `AppShell` or `[data-density="product"]`): classes `text-ui-large-title` (26/32 600), `text-ui-title-1` (22/28 600), `text-ui-title-2` (17/24 600, toolbar title, dialog title), `text-ui-title-3` (15/20 600, card titles), `text-ui-headline` (14/20 600), `text-ui-body` (14/20, default), `text-ui-callout` (13/18, secondary and dense tables), `text-ui-subhead` (12/16 500, column headers, meta), `text-ui-caption` (11/14 500, axis labels, badges; the minimum), `text-ui-metric` (28/32 500), `text-ui-metric-lg` (40/44 500, one hero KPI per page).
+**Product scale** (inside `AppShell` or `[data-density="product"]`): classes `text-ui-large-title` (26/32 500), `text-ui-title-1` (22/28 500), `text-ui-title-2` (17/24 500, toolbar title, dialog title), `text-ui-title-3` (15/20 500, card titles), `text-ui-headline` (14/20 500), `text-ui-body` (14/20, default), `text-ui-callout` (13/18, secondary and dense tables), `text-ui-subhead` (12/16 500, column headers, meta), `text-ui-caption` (11/14 500, axis labels, badges; the minimum), `text-ui-metric` (28/32 500), `text-ui-metric-lg` (40/44 500, one hero KPI per page).
 
 Why two scales: Apple's own body size is 17 pt on iOS and 13 pt on macOS. Marketing pages are read like iOS (17 px body); dashboards are scanned like macOS. The product scale lands at 14 px body, the common size for dense web apps, with 11 px as the floor (HIG minimum).
 
 **Rules**
 
-- Marketing headings are weight 500, never bold. Product titles are 600 (built into `text-ui-*`). Body is 400. Never use 100 to 300 except `text-stat`.
+- Marketing headings are weight 500, never bold. Product titles are 500 (built into `text-ui-*`). Body is 400. Never use 100 to 300 except `text-stat`.
 - Never combine a size class with `font-bold`, a custom `leading-*` or `tracking-*`; the classes carry line height, tracking and weight.
 - Two-tone header: statement in `ink`, continuation in `ink-2`, same size, both end with a period. `title="See every number." titleMuted="Act on the right one."` Statement up to 6 words, continuation up to 10. It renders as ONE h2.
 - Sentence case everywhere. Title Case only for table column headers and button labels in product UI (HIG). No ALL CAPS except tiny product labels inside illustrations.
