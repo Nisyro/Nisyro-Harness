@@ -147,13 +147,18 @@ export class TabCommentController {
     await this.run({ action: 'clear', revert }).catch(() => undefined);
   }
 
-  async commit(keepStyles: boolean): Promise<CommentCommitResult | null> {
+  async commit(
+    commentId: string | undefined,
+    commentText: string,
+    keepStyles: boolean,
+  ): Promise<CommentCommitResult | null> {
     const wc = this.tab.contents;
     if (wc.isDestroyed()) return null;
     const zoom = wc.getZoomFactor();
     const raw = await this.run({ action: 'inspect', zoom });
     const selection = this.parseSelection(raw);
     if (!selection) return null;
+    const resolvedId = commentId || selection.commentId || randomUUID();
     let image: CommentCommitResult['image'];
     try {
       await this.run({ action: 'hideOverlay', hidden: true });
@@ -174,10 +179,54 @@ export class TabCommentController {
       }
     } catch {
       image = undefined;
-    } finally {
-      await this.clear(!keepStyles);
     }
-    return { selection, image };
+    this.hasSelection = false;
+    if (keepStyles) {
+      await this.run({
+        action: 'commitCurrent',
+        commentId: resolvedId,
+        commentText,
+        zoom,
+      }).catch(() => undefined);
+    } else {
+      await this.clear(true);
+    }
+    return {
+      commentId: resolvedId,
+      selection: { ...selection, commentId: resolvedId, initialComment: commentText },
+      image,
+    };
+  }
+
+  async openSaved(commentId: string): Promise<CommentSnapshotResult | null> {
+    const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
+    const raw = await this.run({
+      action: 'openSaved',
+      commentId,
+      zoom,
+      selectionId: randomUUID(),
+    }).catch(() => null);
+    const selection = this.parseSelection(raw);
+    if (!selection) return null;
+    await this.waitPaint();
+    const snapshot = await this.tab.snapshot();
+    this.hasSelection = true;
+    emit(browserContract, 'commentPicked', { id: this.tab.id, selection, snapshot });
+    return { selection, snapshot };
+  }
+
+  async removeSaved(commentId: string, revert: boolean): Promise<void> {
+    this.hasSelection = false;
+    await this.run({ action: 'removeSaved', commentId, revert }).catch(() => undefined);
+    emit(browserContract, 'commentRemoved', { id: this.tab.id, commentId });
+  }
+
+  async hoverSaved(commentId: string | null): Promise<void> {
+    await this.run({ action: 'hoverSaved', commentId }).catch(() => undefined);
+  }
+
+  async clearAllSaved(): Promise<void> {
+    await this.run({ action: 'clearSavedMarkers' }).catch(() => undefined);
   }
 
   dispose() {

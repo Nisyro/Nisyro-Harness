@@ -7,7 +7,7 @@ import {
   DocumentTextIcon as FileText,
 } from '@heroicons/react/24/outline';
 import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
-import type { TabId, TabKind } from '../../../core/protocol/workbench';
+import type { BrowserCommentLink, TabId, TabKind } from '../../../core/protocol/workbench';
 import { ChatTab, useSessions } from '../../../modules/chat/view';
 import {
   ReviewTab,
@@ -29,7 +29,11 @@ import { t } from '../../../core/protocol/i18n';
 export interface TabComponentProps {
   tabId: TabId;
   groupId: string;
-  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
+  onQuote?: (
+    comment: ChatComment & { id?: string; preview?: string; source?: BrowserCommentLink },
+    image?: ChatMediaView,
+  ) => void;
+  onRemoveQuote?: (commentId: string) => void;
   bottomInset?: number;
 }
 

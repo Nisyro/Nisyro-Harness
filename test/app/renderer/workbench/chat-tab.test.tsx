@@ -37,6 +37,8 @@ import { useWorkspaceStore } from '../../../../src/modules/workspace/view';
 import {
   ChatTab,
   ChatTabSourceProvider,
+  removeChatCommentById,
+  upsertChatComment,
   useChatDrafts,
   useSessions,
 } from '../../../../src/modules/chat/view';
@@ -711,4 +713,38 @@ it('shows floating chat on non-document tabs when no chat tab is visible and hid
     await act(async () => root.render(null));
     useWorkbenchLayout.setState({ owner, root: previousRoot, maximized: previousMaximized });
   }
+});
+
+it('upserts and removes linked browser comment cards in chat drafts by id', () => {
+  upsertChatComment('first', {
+    id: 'c-1',
+    quote: 'Page element: p.hero',
+    comment: '初始评论',
+    source: {
+      kind: 'browser',
+      tabId: 'browser:tab-1',
+      commentId: 'c-1',
+      selector: 'p.hero',
+      styleCount: 0,
+    },
+  });
+  expect(useChatDrafts.getState().drafts.first?.comments).toHaveLength(1);
+
+  upsertChatComment('first', {
+    id: 'c-1',
+    quote: 'Page element: p.hero',
+    comment: '修改后的评论',
+    source: {
+      kind: 'browser',
+      tabId: 'browser:tab-1',
+      commentId: 'c-1',
+      selector: 'p.hero',
+      styleCount: 2,
+    },
+  });
+  expect(useChatDrafts.getState().drafts.first?.comments).toHaveLength(1);
+  expect(useChatDrafts.getState().drafts.first?.comments?.[0]?.comment).toBe('修改后的评论');
+
+  removeChatCommentById('first', 'c-1');
+  expect(useChatDrafts.getState().drafts.first?.comments).toEqual([]);
 });

@@ -220,6 +220,7 @@ export const messages: Record<string, string> = {
   'browser.comment_image_name': '网页选区.png',
   'browser.comment_quote_header': '网页元素：{value0}',
   'browser.comment_style_changes': '样式调整：',
+  'browser.comment_style_count': '{value0} 项样式',
   'browser.style_typography': '排版',
   'browser.style_appearance': '外观',
   'browser.style_color': '文本颜色',

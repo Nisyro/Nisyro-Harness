@@ -209,6 +209,8 @@ export const commentStyleDiffItemSchema = z.object({
 });
 export const commentSelectionSchema = z.object({
   id: z.string().max(64),
+  commentId: z.string().max(64).optional(),
+  initialComment: z.string().max(20000).optional(),
   selector: z.string().max(256),
   tag: z.string().max(64),
   text: z.string().max(1000),
@@ -225,6 +227,7 @@ export const commentSnapshotResultSchema = z.object({
   snapshot: z.string().nullable(),
 });
 export const commentCommitResultSchema = z.object({
+  commentId: z.string().max(64),
   selection: commentSelectionSchema,
   image: chatMediaViewSchema.optional(),
 });
@@ -245,6 +248,7 @@ export const boundsSchema = z.object({
   width: coordinate,
   height: coordinate,
   radius: z.number().min(0).max(128).optional(),
+  bottomCut: z.number().min(0).max(4096).optional(),
 });
 export type Bounds = z.output<typeof boundsSchema>;
 export type PreviewSource = z.output<typeof preview>;
@@ -256,6 +260,16 @@ export const browserContract = defineContract(
     action: { input: z.object({ scope: scopeSchema, action: browserAction }), output: z.void() },
     placement: {
       input: z.object({ id, lease: id, bounds: boundsSchema.nullable() }),
+      output: z.void(),
+    },
+    wheel: {
+      input: z.object({
+        id,
+        x: coordinate,
+        y: coordinate,
+        deltaX: coordinate,
+        deltaY: coordinate,
+      }),
       output: z.void(),
     },
     snapshot: { input: id, output: z.string().nullable() },
@@ -270,9 +284,27 @@ export const browserContract = defineContract(
     },
     commentClear: { input: z.object({ id, revert: z.boolean() }), output: z.void() },
     commentCommit: {
-      input: z.object({ id, keepStyles: z.boolean() }),
+      input: z.object({
+        id,
+        commentId: z.string().max(64).optional(),
+        commentText: z.string().max(20000),
+        keepStyles: z.boolean(),
+      }),
       output: commentCommitResultSchema.nullable(),
     },
+    commentOpen: {
+      input: z.object({ id, commentId: z.string().max(64) }),
+      output: commentSnapshotResultSchema.nullable(),
+    },
+    commentRemove: {
+      input: z.object({ id, commentId: z.string().max(64), revert: z.boolean() }),
+      output: z.void(),
+    },
+    commentHover: {
+      input: z.object({ id, commentId: z.string().max(64).nullable() }),
+      output: z.void(),
+    },
+    commentClearAll: { input: z.object({ id }), output: z.void() },
     mount: {
       input: z.object({ id, source: preview, top: z.number().nonnegative() }),
       output: z.void(),
@@ -311,6 +343,15 @@ export const browserContract = defineContract(
     commentDismissed: z.object({
       id,
       exitMode: z.boolean().optional(),
+    }),
+    commentRemoved: z.object({
+      id,
+      commentId: z.string().max(64),
+    }),
+    bottomStrip: z.object({
+      id,
+      dataUrl: z.string(),
+      height: z.number().nonnegative(),
     }),
   },
 );

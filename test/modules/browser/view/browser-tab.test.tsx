@@ -97,11 +97,15 @@ beforeEach(() => {
     snapshot: 'data:image/png;base64,BBBB',
   }));
   api['browser:commentCommit'] = vi.fn(async () => ({
+    commentId: 'c-1',
     selection: {
       ...sampleSelection(),
+      commentId: 'c-1',
       diff: [{ property: 'font-size', before: '14px', after: '18px' }],
     },
   }));
+  api['browser:commentRemove'] = vi.fn(async () => undefined);
+  api['browser:wheel'] = vi.fn(async () => undefined);
   vi.stubGlobal('nisyro', nisyro);
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const state: BrowserState = {
@@ -185,15 +189,55 @@ describe('viewport snapshot backing', () => {
     stop();
     node.remove();
   });
+
+  it('sends bottomCut without freezing the page when compact floating chat sits over the bottom', async () => {
+    const placements: unknown[] = [];
+    api['browser:placement'] = vi.fn(async ({ bounds }: { bounds: unknown }) => {
+      placements.push(bounds);
+    });
+    const node = document.createElement('div');
+    node.getBoundingClientRect = () => new DOMRect(0, 40, 800, 600);
+    Object.defineProperty(node, 'checkVisibility', { value: () => true });
+    document.body.appendChild(node);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => node,
+    });
+
+    const pill = document.createElement('div');
+    pill.setAttribute('data-floating-chat', '');
+    pill.setAttribute('data-floating-mode', 'compact');
+    pill.getBoundingClientRect = () => new DOMRect(120, 584, 560, 48);
+    document.body.appendChild(pill);
+
+    const stop = viewport(node, tabId);
+    expect(placements.at(-1)).toMatchObject({
+      x: 0,
+      y: 40,
+      width: 800,
+      height: 600,
+      bottomCut: 56,
+    });
+    expect(api['browser:snapshot']).not.toHaveBeenCalled();
+
+    stop();
+    pill.remove();
+    node.remove();
+  });
 });
 
 describe('BrowserTabView comment mode and menu', () => {
   it('toggles comment mode, opens comment popover on pick, and submits quote to chat', async () => {
     const onQuote = vi.fn();
+    const onRemoveQuote = vi.fn();
     await act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <BrowserTabView tabId={`browser:${tabId}`} onQuote={onQuote} bottomInset={56} />
+          <BrowserTabView
+            tabId={`browser:${tabId}`}
+            onQuote={onQuote}
+            onRemoveQuote={onRemoveQuote}
+          />
         </QueryClientProvider>,
       );
     });
@@ -233,15 +277,48 @@ describe('BrowserTabView comment mode and menu', () => {
     expect(submit.disabled).toBe(false);
     await act(async () => submit.click());
 
-    expect(api['browser:commentCommit']).toHaveBeenCalledWith({ id: tabId, keepStyles: true });
+    expect(api['browser:commentCommit']).toHaveBeenCalledWith({
+      id: tabId,
+      commentId: undefined,
+      commentText: '把这里字号改大一点',
+      keepStyles: true,
+    });
     expect(onQuote).toHaveBeenCalledWith(
       expect.objectContaining({
+        id: 'c-1',
         comment: '把这里字号改大一点',
         quote: expect.stringContaining('textarea.Input__tQsThG'),
+        source: {
+          kind: 'browser',
+          tabId: `browser:${tabId}`,
+          commentId: 'c-1',
+          selector: 'textarea.Input__tQsThG',
+          styleCount: 1,
+        },
       }),
       undefined,
     );
     expect(host.querySelector('[data-browser-comment-popover]')).toBeNull();
+
+    await act(async () => {
+      emitEvent('browser:commentPicked', {
+        id: tabId,
+        selection: { ...sampleSelection(), commentId: 'c-1', initialComment: '把这里字号改大一点' },
+        snapshot: 'data:image/png;base64,REOPEN',
+      });
+    });
+    const reopened = host.querySelector('[data-browser-comment-popover]')!;
+    expect(reopened.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe(
+      '把这里字号改大一点',
+    );
+    const discard = reopened.querySelector<HTMLButtonElement>('button[aria-label="放弃评论"]')!;
+    await act(async () => discard.click());
+    expect(api['browser:commentRemove']).toHaveBeenCalledWith({
+      id: tabId,
+      commentId: 'c-1',
+      revert: true,
+    });
+    expect(onRemoveQuote).toHaveBeenCalledWith('c-1');
   });
 
   it('renders reorganized menu groups with history, export, hard reload, and data actions', async () => {

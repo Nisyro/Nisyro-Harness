@@ -101,12 +101,7 @@ export function ReviewTab({
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
       style={
-        bottomInset
-          ? ({
-              paddingBottom: bottomInset,
-              '--document-chat-inset': `${bottomInset}px`,
-            } as CSSProperties)
-          : undefined
+        bottomInset ? ({ '--document-chat-inset': `${bottomInset}px` } as CSSProperties) : undefined
       }
     >
       {content}

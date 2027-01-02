@@ -1,15 +1,16 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
-import type { TabId } from '../../../core/protocol/workbench';
+import type { BrowserCommentLink, TabId } from '../../../core/protocol/workbench';
 import { errorMessage } from '../../../core/protocol/contract';
 import { browserPage } from '../../../modules/browser/view';
 import {
-  appendChatComment,
-  appendChatImage,
   chatClient,
   ChatTab,
+  removeChatCommentById,
+  upsertChatComment,
   useChatTabSource,
+  type ChatDraftComment,
 } from '../../../modules/chat/view';
 import { chatStorageSessionId, useWorkspaceStore } from '../../../modules/workspace/view';
 import { Spinner } from '../../../ui/Spinner';
@@ -19,10 +20,18 @@ import { findGroup, walkGroups } from './layout-schema';
 import { useWorkbenchLayout } from './layout-store';
 import { t } from '../../../core/protocol/i18n';
 
-export type TabQuote = (comment: ChatComment, image?: ChatMediaView) => void;
+export type TabQuoteInput = ChatComment & {
+  id?: string;
+  preview?: string;
+  source?: BrowserCommentLink;
+};
+
+export type TabQuote = (comment: TabQuoteInput, image?: ChatMediaView) => void;
+export type TabRemoveQuote = (commentId: string) => void;
 
 type TabChatContextValue = {
   onQuote: TabQuote;
+  onRemoveQuote: TabRemoveQuote;
   bottomInset: number;
 };
 
@@ -65,7 +74,7 @@ export function WorkbenchTabChat({
   showFloating: boolean;
   minimized?: boolean;
   onMinimizedChange?: (minimized: boolean) => void;
-  children: (onQuote: TabQuote, bottomInset: number) => ReactNode;
+  children: (onQuote: TabQuote, bottomInset: number, onRemoveQuote: TabRemoveQuote) => ReactNode;
 }) {
   const owner = useWorkbenchLayout((state) => state.owner);
   const { document } = useChatTabSource();
@@ -122,12 +131,12 @@ export function WorkbenchTabChat({
     (owner?.kind === 'session'
       ? owner.id
       : (inference.data?.sessionId ?? (needsDraft ? draft.data : undefined)));
-  const [reveal, setReveal] = useState<ChatComment>();
+  const [reveal, setReveal] = useState<ChatDraftComment>();
   const [bottomInset, setBottomInset] = useState(0);
   const docked = visibleChatSessionId !== null;
   const activeFloating = !docked && showFloating;
 
-  const quote = async (comment: ChatComment, image?: ChatMediaView) => {
+  const quote = async (comment: TabQuoteInput, image?: ChatMediaView) => {
     try {
       const id =
         (docked ? (linkedSession ?? visibleChatSessionId) : null) ??
@@ -137,11 +146,7 @@ export function WorkbenchTabChat({
             (await client.fetchQuery(draftOptions)))
           : null);
       if (id) {
-        if (image) appendChatImage(id, image);
-        appendChatComment(
-          id,
-          image ? { ...comment, image: { id: image.id, name: image.name } } : comment,
-        );
+        upsertChatComment(id, comment, image);
         if (minimized) onMinimizedChange?.(false);
         setReveal(comment);
       }
@@ -154,12 +159,19 @@ export function WorkbenchTabChat({
     }
   };
 
+  const removeQuote = (commentId: string) => {
+    const id = (docked ? (linkedSession ?? visibleChatSessionId) : null) ?? sessionId;
+    if (id) removeChatCommentById(id, commentId);
+  };
+
   const onQuote: TabQuote = (comment, image) => void quote(comment, image);
   const effectiveInset = activeFloating && !minimized ? bottomInset : 0;
 
   return (
-    <TabChatContext.Provider value={{ onQuote, bottomInset: effectiveInset }}>
-      {children(onQuote, effectiveInset)}
+    <TabChatContext.Provider
+      value={{ onQuote, onRemoveQuote: removeQuote, bottomInset: effectiveInset }}
+    >
+      {children(onQuote, effectiveInset, removeQuote)}
       {activeFloating &&
         (sessionId ? (
           <ErrorBoundary key={sessionId} title={t('shell.floating_chat_error')}>

@@ -113,7 +113,7 @@ export function useChatDraft(sessionId: string) {
 
 export function useChat(sessionId: string, referenceSource?: ReferenceSource) {
   const queryClient = useQueryClient();
-  const { navigate, document } = useChatTabSource();
+  const { navigate, document, onSendComments } = useChatTabSource();
   const storedChat = useSessions((state) => state.chats[sessionId] ?? null);
   const [sent, setSent] = useState<SentTurn | null>(null);
   const chat = showSentMessage(storedChat, sent);
@@ -201,13 +201,19 @@ export function useChat(sessionId: string, referenceSource?: ReferenceSource) {
       ref.session ? [{ id: ref.key, title: ref.title }] : [],
     );
     const sentAttachments = attachments;
+    const sentCommentSources = comments.flatMap((item) => (item.source ? [item.source] : []));
+    const wireComments: ChatComment[] = comments.map(({ quote, comment, file }) => ({
+      quote,
+      comment,
+      ...(file ? { file } : {}),
+    }));
     const input: ChatAskInput = {
       text,
       tokens,
       attachments: sentAttachments.map((item) => item.id),
       context: sentReferences.map((ref) => ref.key),
       ...(sentSessions.length ? { sessions: sentSessions } : {}),
-      comments,
+      comments: wireComments,
     };
     const flush = async () => {
       if (!flushReference) return;
@@ -220,6 +226,7 @@ export function useChat(sessionId: string, referenceSource?: ReferenceSource) {
       if (result.sessionId) useSessions.getState().putChat(result.sessionId, result);
     };
     onSending?.();
+    if (sentCommentSources.length) onSendComments?.(sentCommentSources);
     setError(null);
     if (busy && draft.referenceFolders?.length)
       updateDraft(requested, { prompt: '', tokens: [], comments: [] });

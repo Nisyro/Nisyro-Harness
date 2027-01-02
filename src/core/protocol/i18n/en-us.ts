@@ -226,6 +226,7 @@ export const messages: Record<string, string> = {
   'browser.comment_image_name': 'browser-selection.png',
   'browser.comment_quote_header': 'Page element: {value0}',
   'browser.comment_style_changes': 'Style adjustments:',
+  'browser.comment_style_count': '{value0} styles',
   'browser.style_typography': 'Typography',
   'browser.style_appearance': 'Appearance',
   'browser.style_color': 'Text color',

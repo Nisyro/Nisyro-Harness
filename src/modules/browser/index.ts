@@ -16,7 +16,7 @@ import {
   unmountDocument,
   updatePreferences,
 } from './main/browser';
-import { place, detachSurfaces, snapshotSurface } from './main/surfaces';
+import { place, detachSurfaces, forwardWheel, snapshotSurface } from './main/surfaces';
 import { collectChromeCookies, listChromeAccounts, progressReporter } from './main/chrome-cookies';
 import { emit } from '../../core/ports';
 import { webProfile } from './main/profile';
@@ -41,6 +41,7 @@ export const browserModule = defineModule({
     state: (scope) => browser(scope).state(),
     action: ({ scope, action }) => browser(scope).act(action),
     placement: ({ id, lease, bounds }) => place(id, lease, bounds),
+    wheel: ({ id, x, y, deltaX, deltaY }) => forwardWheel(id, x, y, deltaX, deltaY),
     snapshot: snapshotSurface,
     commentMode: async ({ id, enabled }) => {
       await findTab(id)?.comment.setEnabled(enabled);
@@ -52,8 +53,19 @@ export const browserModule = defineModule({
     commentClear: async ({ id, revert }) => {
       await findTab(id)?.comment.clear(revert);
     },
-    commentCommit: ({ id, keepStyles }) =>
-      findTab(id)?.comment.commit(keepStyles) ?? Promise.resolve(null),
+    commentCommit: ({ id, commentId, commentText, keepStyles }) =>
+      findTab(id)?.comment.commit(commentId, commentText, keepStyles) ?? Promise.resolve(null),
+    commentOpen: ({ id, commentId }) =>
+      findTab(id)?.comment.openSaved(commentId) ?? Promise.resolve(null),
+    commentRemove: async ({ id, commentId, revert }) => {
+      await findTab(id)?.comment.removeSaved(commentId, revert);
+    },
+    commentHover: async ({ id, commentId }) => {
+      await findTab(id)?.comment.hoverSaved(commentId);
+    },
+    commentClearAll: async ({ id }) => {
+      await findTab(id)?.comment.clearAllSaved();
+    },
     mount: ({ id, source, top }) => mountDocument(id, source, top),
     unmount: unmountDocument,
     preferences,

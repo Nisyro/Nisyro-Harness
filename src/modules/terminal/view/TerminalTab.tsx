@@ -48,7 +48,7 @@ function terminalTheme(style: CSSStyleDeclaration): ITheme {
 
 const noTabs: never[] = [];
 
-export function TerminalTab({ tabId, bottomInset = 0 }: { tabId: string; bottomInset?: number }) {
+export function TerminalTab({ tabId }: { tabId: string }) {
   const desktop = Boolean(window.nisyro);
   const projectId = tabId.slice('terminal:'.length);
   const tabs = useTerminalStore((state) => state.tabs[projectId]) ?? noTabs;
@@ -229,10 +229,7 @@ export function TerminalTab({ tabId, bottomInset = 0 }: { tabId: string; bottomI
   };
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      style={bottomInset ? { paddingBottom: bottomInset } : undefined}
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1">
         <div
           aria-label={i18nT('terminal.terminal_session')}

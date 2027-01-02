@@ -99,4 +99,34 @@ describe('commentOverlay', () => {
     runOverlay({ action: 'disable', revert: true });
     expect(document.getElementById('__nisyro-comment-overlay')).toBeNull();
   });
+
+  it('persists committed comments with markers, reopens saved comments, and reverts on removal', () => {
+    runOverlay({ action: 'enable' });
+    runOverlay({ action: 'pick', x: 10, y: 10, zoom: 1, selectionId: 'sel-a' });
+    runOverlay({ action: 'applyStyle', zoom: 1, patch: { fontSize: 20 } });
+
+    const committed = runOverlay({
+      action: 'commitCurrent',
+      commentId: 'c-1',
+      commentText: '放大标题字号',
+      zoom: 1,
+    }) as { commentId: string };
+    expect(committed.commentId).toBe('c-1');
+    const child = container.querySelector('p')!;
+    expect(child.style.fontSize).toBe('20px');
+
+    runOverlay({ action: 'hoverSaved', commentId: 'c-1' });
+    const reopened = commentSelectionSchema.parse(
+      runOverlay({ action: 'openSaved', commentId: 'c-1', zoom: 1 }),
+    );
+    expect(reopened.commentId).toBe('c-1');
+    expect(reopened.initialComment).toBe('放大标题字号');
+    expect(reopened.styles.fontSize).toBe(20);
+
+    runOverlay({ action: 'removeSaved', commentId: 'c-1', revert: true });
+    expect(child.style.fontSize).toBe('14px');
+
+    runOverlay({ action: 'clearSavedMarkers' });
+    runOverlay({ action: 'disable', revert: true });
+  });
 });

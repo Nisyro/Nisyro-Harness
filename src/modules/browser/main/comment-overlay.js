@@ -186,6 +186,8 @@ export default function commentOverlay(request) {
         locked: false,
         hoverEl: null,
         pickedEl: null,
+        editingCommentId: null,
+        initialComment: '',
         ancestors: [],
         selectedIndex: 0,
         selectionId: '',
@@ -195,6 +197,9 @@ export default function commentOverlay(request) {
         lastPointer: null,
         overlay: null,
         box: null,
+        savedLayer: null,
+        saved: [],
+        hoveredSavedId: null,
         onMove: null,
         onLeave: null,
         onScroll: null,
@@ -212,22 +217,65 @@ export default function commentOverlay(request) {
     overlay.id = overlayId;
     overlay.style.cssText =
       'position:fixed;inset:0;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;';
+    const savedLayer = document.createElement('div');
+    savedLayer.style.cssText = 'position:fixed;inset:0;pointer-events:none;';
     const box = document.createElement('div');
     box.style.cssText =
       'position:fixed;display:none;box-sizing:border-box;border:2px solid #1e6ef4;border-radius:4px;background:rgba(30,110,244,0.08);pointer-events:none;';
+    overlay.appendChild(savedLayer);
     overlay.appendChild(box);
     (document.documentElement || document.body).appendChild(overlay);
     state.overlay = overlay;
+    state.savedLayer = savedLayer;
     state.box = box;
   }
 
-  function revertInline(state) {
-    if (!state.pickedEl) return;
+  function renderSavedMarkers(state) {
+    if (!state.savedLayer) return;
+    state.savedLayer.innerHTML = '';
+    state.saved.forEach((entry, index) => {
+      if (!entry.el || !entry.el.isConnected) return;
+      const rect = entry.el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const emphasized = state.hoveredSavedId === entry.id;
+      const frame = document.createElement('div');
+      frame.style.cssText =
+        'position:fixed;box-sizing:border-box;pointer-events:none;border-radius:4px;' +
+        'left:' +
+        rect.left +
+        'px;top:' +
+        rect.top +
+        'px;width:' +
+        rect.width +
+        'px;height:' +
+        rect.height +
+        'px;' +
+        'border:' +
+        (emphasized ? '3px solid #1e6ef4;' : '1.5px solid #1e6ef4;') +
+        'background:' +
+        (emphasized ? 'rgba(30,110,244,0.18);' : 'rgba(30,110,244,0.05);');
+      const badge = document.createElement('div');
+      badge.textContent = String(index + 1);
+      badge.style.cssText =
+        'position:absolute;top:-10px;left:-10px;min-width:20px;height:20px;padding:0 5px;' +
+        'border-radius:9999px;background:#1e6ef4;color:#ffffff;font:600 11px/20px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;' +
+        'text-align:center;box-shadow:0 2px 6px rgba(0,0,0,0.18);';
+      frame.appendChild(badge);
+      state.savedLayer.appendChild(frame);
+    });
+  }
+
+  function restoreInline(el, originalInline) {
+    if (!el || !originalInline) return;
     for (const prop of styleProps) {
-      const original = state.originalInline[prop];
-      if (original) state.pickedEl.style[prop] = original;
-      else state.pickedEl.style[prop] = '';
+      const original = originalInline[prop];
+      if (original) el.style[prop] = original;
+      else el.style[prop] = '';
     }
+  }
+
+  function revertInline(state) {
+    restoreInline(state.pickedEl, state.originalInline);
   }
 
   function buildSelection(state, zoom) {
@@ -237,7 +285,7 @@ export default function commentOverlay(request) {
     const scale = zoom && zoom > 0 ? zoom : 1;
     const styles = readStyles(el, state.lineHeightUnit);
     const diff = state.baselineStyles ? computeDiff(state.baselineStyles, styles) : [];
-    return {
+    const result = {
       id: state.selectionId,
       selector: compactSelector(el),
       tag: el.tagName ? el.tagName.toLowerCase() : 'div',
@@ -259,23 +307,47 @@ export default function commentOverlay(request) {
       styles,
       diff,
     };
+    if (state.editingCommentId) result.commentId = state.editingCommentId;
+    if (state.initialComment) result.initialComment = state.initialComment;
+    return result;
   }
 
-  function lockElement(state, index, zoom) {
+  function collectAncestors(el) {
+    const ancestors = [];
+    let cursor = el;
+    while (cursor && cursor !== document.documentElement && ancestors.length < 8) {
+      ancestors.push(cursor);
+      cursor = cursor.parentElement;
+    }
+    return ancestors;
+  }
+
+  function lockElement(state, index, zoom, savedEntry) {
     const el = state.ancestors[index];
     if (!el || !el.isConnected) return null;
     state.selectedIndex = index;
     state.pickedEl = el;
     state.locked = true;
-    state.lineHeightUnit = 'px';
-    state.originalInline = {};
-    for (const prop of styleProps) {
-      state.originalInline[prop] = el.style ? el.style[prop] || '' : '';
+    if (savedEntry) {
+      state.editingCommentId = savedEntry.id;
+      state.initialComment = savedEntry.commentText || '';
+      state.lineHeightUnit = savedEntry.lineHeightUnit || 'px';
+      state.originalInline = { ...savedEntry.originalInline };
+      state.baselineStyles = { ...savedEntry.baselineStyles };
+    } else {
+      state.editingCommentId = null;
+      state.initialComment = '';
+      state.lineHeightUnit = 'px';
+      state.originalInline = {};
+      for (const prop of styleProps) {
+        state.originalInline[prop] = el.style ? el.style[prop] || '' : '';
+      }
+      state.baselineStyles = readStyles(el, 'px');
     }
-    state.baselineStyles = readStyles(el, 'px');
     mountOverlay(state);
     state.overlay.style.display = '';
     positionBox(state.box, el, true);
+    renderSavedMarkers(state);
     return buildSelection(state, zoom);
   }
 
@@ -284,6 +356,7 @@ export default function commentOverlay(request) {
 
   if (action === 'enable') {
     mountOverlay(state);
+    renderSavedMarkers(state);
     if (!state.enabled) {
       state.enabled = true;
       state.onMove = (event) => {
@@ -305,32 +378,43 @@ export default function commentOverlay(request) {
         }
       };
       state.onScroll = () => {
+        renderSavedMarkers(state);
         if (state.locked && state.pickedEl) positionBox(state.box, state.pickedEl, true);
         else if (state.hoverEl) positionBox(state.box, state.hoverEl, false);
       };
       window.addEventListener('mousemove', state.onMove, true);
       document.addEventListener('mouseleave', state.onLeave, true);
       window.addEventListener('scroll', state.onScroll, true);
+      window.addEventListener('resize', state.onScroll, true);
     }
     return { ok: true };
   }
 
   if (action === 'disable') {
-    if (request.revert) revertInline(state);
+    if (request.revert && !state.editingCommentId) revertInline(state);
     state.enabled = false;
     state.locked = false;
     state.hoverEl = null;
     state.pickedEl = null;
+    state.editingCommentId = null;
+    state.initialComment = '';
     state.ancestors = [];
     if (state.onMove) window.removeEventListener('mousemove', state.onMove, true);
     if (state.onLeave) document.removeEventListener('mouseleave', state.onLeave, true);
-    if (state.onScroll) window.removeEventListener('scroll', state.onScroll, true);
+    if (state.onScroll) {
+      window.removeEventListener('scroll', state.onScroll, true);
+      window.removeEventListener('resize', state.onScroll, true);
+    }
     state.onMove = null;
     state.onLeave = null;
     state.onScroll = null;
-    if (state.overlay) state.overlay.remove();
-    state.overlay = null;
-    state.box = null;
+    if (state.box) state.box.style.display = 'none';
+    if (!state.saved.length && state.overlay) {
+      state.overlay.remove();
+      state.overlay = null;
+      state.savedLayer = null;
+      state.box = null;
+    }
     return { ok: true };
   }
 
@@ -352,22 +436,17 @@ export default function commentOverlay(request) {
       target = document.body;
     }
     if (!target) return null;
-    const ancestors = [];
-    let cursor = target;
-    while (cursor && cursor !== document.documentElement && ancestors.length < 8) {
-      ancestors.push(cursor);
-      cursor = cursor.parentElement;
-    }
-    state.ancestors = ancestors;
+    const matchedSaved = state.saved.find((entry) => entry.el === target);
+    state.ancestors = collectAncestors(target);
     state.selectionId = request.selectionId || String(Date.now());
-    return lockElement(state, 0, scale);
+    return lockElement(state, 0, scale, matchedSaved || null);
   }
 
   if (action === 'selectAncestor') {
     if (!state.ancestors.length) return null;
     const index = Math.max(0, Math.min(state.ancestors.length - 1, Number(request.index) || 0));
-    revertInline(state);
-    return lockElement(state, index, request.zoom);
+    if (!state.editingCommentId) revertInline(state);
+    return lockElement(state, index, request.zoom, null);
   }
 
   if (action === 'applyStyle') {
@@ -396,6 +475,7 @@ export default function commentOverlay(request) {
       el.style.borderRadius = Math.max(0, patch.borderRadius) + 'px';
     }
     positionBox(state.box, el, true);
+    renderSavedMarkers(state);
     return buildSelection(state, request.zoom);
   }
 
@@ -404,19 +484,114 @@ export default function commentOverlay(request) {
     return buildSelection(state, request.zoom);
   }
 
+  if (action === 'commitCurrent') {
+    const el = state.pickedEl;
+    if (!el || !el.isConnected) return null;
+    const commentId = request.commentId || state.editingCommentId || state.selectionId;
+    const existing = state.saved.find((entry) => entry.id === commentId);
+    if (existing) {
+      existing.el = el;
+      existing.commentText = request.commentText || '';
+      existing.lineHeightUnit = state.lineHeightUnit;
+      existing.originalInline = { ...state.originalInline };
+      existing.baselineStyles = { ...state.baselineStyles };
+    } else {
+      state.saved.push({
+        id: commentId,
+        el,
+        commentText: request.commentText || '',
+        lineHeightUnit: state.lineHeightUnit,
+        originalInline: { ...state.originalInline },
+        baselineStyles: { ...state.baselineStyles },
+      });
+    }
+    state.editingCommentId = commentId;
+    state.initialComment = request.commentText || '';
+    const selection = buildSelection(state, request.zoom);
+    mountOverlay(state);
+    state.overlay.style.display = '';
+    state.locked = false;
+    state.pickedEl = null;
+    state.editingCommentId = null;
+    state.initialComment = '';
+    positionBox(state.box, null, false);
+    renderSavedMarkers(state);
+    return { commentId, selection };
+  }
+
+  if (action === 'openSaved') {
+    const entry = state.saved.find((item) => item.id === request.commentId);
+    if (!entry || !entry.el || !entry.el.isConnected) return null;
+    if (typeof entry.el.scrollIntoView === 'function') {
+      entry.el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    }
+    state.ancestors = collectAncestors(entry.el);
+    state.selectionId = request.selectionId || entry.id;
+    return lockElement(state, 0, request.zoom, entry);
+  }
+
+  if (action === 'hoverSaved') {
+    state.hoveredSavedId = request.commentId || null;
+    if (state.saved.length) {
+      mountOverlay(state);
+      renderSavedMarkers(state);
+    }
+    return { ok: true };
+  }
+
+  if (action === 'removeSaved') {
+    const index = state.saved.findIndex((item) => item.id === request.commentId);
+    if (index >= 0) {
+      const [removed] = state.saved.splice(index, 1);
+      if (request.revert && removed) restoreInline(removed.el, removed.originalInline);
+    }
+    if (state.editingCommentId === request.commentId) {
+      state.locked = false;
+      state.pickedEl = null;
+      state.editingCommentId = null;
+      state.initialComment = '';
+      positionBox(state.box, null, false);
+    }
+    if (state.hoveredSavedId === request.commentId) state.hoveredSavedId = null;
+    renderSavedMarkers(state);
+    if (!state.enabled && !state.saved.length && state.overlay) {
+      state.overlay.remove();
+      state.overlay = null;
+      state.savedLayer = null;
+      state.box = null;
+    }
+    return { ok: true };
+  }
+
+  if (action === 'clearSavedMarkers') {
+    state.saved = [];
+    state.hoveredSavedId = null;
+    renderSavedMarkers(state);
+    if (!state.enabled && state.overlay) {
+      state.overlay.remove();
+      state.overlay = null;
+      state.savedLayer = null;
+      state.box = null;
+    }
+    return { ok: true };
+  }
+
   if (action === 'hideOverlay') {
     if (state.overlay) state.overlay.style.display = request.hidden ? 'none' : '';
     return { ok: true };
   }
 
   if (action === 'clear') {
-    if (request.revert) revertInline(state);
+    if (request.revert && !state.editingCommentId) revertInline(state);
     state.locked = false;
     state.pickedEl = null;
+    state.editingCommentId = null;
+    state.initialComment = '';
     state.ancestors = [];
     state.baselineStyles = null;
     if (state.overlay) state.overlay.style.display = '';
     positionBox(state.box, null, false);
+    renderSavedMarkers(state);
     return { ok: true };
   }
 

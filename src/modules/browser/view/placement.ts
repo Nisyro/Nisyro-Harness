@@ -1,4 +1,4 @@
-import { client, failure } from './store';
+import { client, failure, onBottomStrip } from './store';
 import type { Bounds } from '../contract';
 
 export interface ViewportController {
@@ -11,10 +11,13 @@ const overlaySelector = [
   '[role="tooltip"]',
   '[role="menu"]',
   '[role="listbox"]',
-  '[data-floating-chat]:not(.hidden)',
+  '[data-floating-chat][data-floating-mode="expanded"]',
   '[data-browser-comment-popover]',
   '[data-prompt-menu]',
 ].join(', ');
+
+const compactFloatingSelector =
+  '[data-floating-chat][data-floating-mode="compact"], [data-floating-chat]:not([data-floating-mode]):not(.hidden)';
 
 export function viewport(
   node: HTMLElement,
@@ -31,6 +34,27 @@ export function viewport(
     'pointer-events-none block size-full object-cover object-left-top select-none';
   node.append(backing);
 
+  const bottomStrip = document.createElement('img');
+  bottomStrip.alt = '';
+  bottomStrip.draggable = false;
+  bottomStrip.hidden = true;
+  bottomStrip.dataset.browserBottomStrip = '';
+  bottomStrip.className = 'absolute inset-x-0 bottom-0 block w-full object-fill select-none';
+  const onStripWheel = (event: WheelEvent) => {
+    const rect = node.getBoundingClientRect();
+    void client
+      .wheel({
+        id,
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+      })
+      .catch(() => undefined);
+  };
+  bottomStrip.addEventListener('wheel', onStripWheel, { passive: true });
+  node.append(bottomStrip);
+
   let previous = '';
   let placed = false;
   let freezing = false;
@@ -39,6 +63,7 @@ export function viewport(
   let dragging = false;
   let externalFrozen = false;
   let externalSnapshot: string | null = null;
+  let currentBottomCut = 0;
 
   function hideBacking() {
     backing.hidden = true;
@@ -48,7 +73,21 @@ export function viewport(
   function showBacking(url: string) {
     if (backing.src !== url) backing.src = url;
     backing.hidden = false;
+    bottomStrip.hidden = true;
   }
+
+  function hideBottomStrip() {
+    bottomStrip.hidden = true;
+    bottomStrip.removeAttribute('src');
+    bottomStrip.style.height = '';
+  }
+
+  const stopStrip = onBottomStrip((input) => {
+    if (disposed || input.id !== id || currentBottomCut <= 0 || !backing.hidden) return;
+    bottomStrip.src = input.dataUrl;
+    bottomStrip.style.height = `${Math.max(1, Math.round(input.height))}px`;
+    bottomStrip.hidden = false;
+  });
 
   function send(bounds: Bounds | null) {
     const token = JSON.stringify(bounds);
@@ -116,6 +155,26 @@ export function viewport(
     measure();
   }
 
+  function measureBottomCut(x: number, y: number, width: number, height: number) {
+    let cut = 0;
+    for (const element of document.querySelectorAll(compactFloatingSelector)) {
+      if (node.contains(element)) continue;
+      const rect = element.getBoundingClientRect();
+      if (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.left < x + width - 1 &&
+        rect.right > x + 1 &&
+        rect.top < y + height - 1 &&
+        rect.bottom > y + 1
+      ) {
+        const candidate = Math.ceil(y + height - rect.top);
+        if (candidate > cut && candidate < height - 2) cut = candidate;
+      }
+    }
+    return cut;
+  }
+
   function measure() {
     if (disposed) return;
     const { x, y, width, height } = node.getBoundingClientRect();
@@ -128,7 +187,9 @@ export function viewport(
     if (!visible) {
       generation++;
       freezing = false;
+      currentBottomCut = 0;
       hideBacking();
+      hideBottomStrip();
       void send(null);
       return;
     }
@@ -146,21 +207,28 @@ export function viewport(
           rect.bottom > y + 1
         );
       });
+    const bottomCut = measureBottomCut(x, y, width, height);
+    const probeY = bottomCut > 0 ? y + (height - bottomCut) / 2 : y + height / 2;
     const center =
       typeof document.elementFromPoint === 'function'
-        ? document.elementFromPoint(x + width / 2, y + height / 2)
+        ? document.elementFromPoint(x + width / 2, probeY)
         : node;
     const occluded =
       dragging || externalFrozen || Boolean(modal) || overlapping() || !node.contains(center);
     if (occluded) {
+      currentBottomCut = 0;
       if (externalSnapshot) showBacking(externalSnapshot);
       freezeAndDetach();
       return;
     }
     const current = ++generation;
     freezing = false;
+    currentBottomCut = bottomCut;
+    if (bottomCut <= 0) hideBottomStrip();
     const radius = parseFloat(getComputedStyle(node).borderBottomRightRadius) || 0;
-    void send({ x, y, width, height, radius }).then(() => {
+    const bounds: Bounds =
+      bottomCut > 0 ? { x, y, width, height, radius, bottomCut } : { x, y, width, height, radius };
+    void send(bounds).then(() => {
       if (disposed || generation !== current) return;
       if (!externalSnapshot) hideBacking();
     });
@@ -183,7 +251,8 @@ export function viewport(
   const resize = new ResizeObserver(measure);
   resize.observe(node);
   const changes = new MutationObserver((records) => {
-    if (records.every((record) => record.target === backing)) return;
+    if (records.every((record) => record.target === backing || record.target === bottomStrip))
+      return;
     measure();
   });
   changes.observe(document.body, {
@@ -211,7 +280,9 @@ export function viewport(
   return () => {
     disposed = true;
     generation++;
+    currentBottomCut = 0;
     options?.register?.(null);
+    stopStrip();
     resize.disconnect();
     changes.disconnect();
     window.removeEventListener('dragstart', onStart, true);
@@ -221,7 +292,9 @@ export function viewport(
     document.removeEventListener('visibilitychange', measure);
     document.removeEventListener('transitionend', measure);
     document.removeEventListener('scroll', measure, true);
+    bottomStrip.removeEventListener('wheel', onStripWheel);
     backing.remove();
+    bottomStrip.remove();
     void send(null);
   };
 }

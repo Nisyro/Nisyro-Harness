@@ -60,6 +60,30 @@ export function onCommentPicked(
 export function onCommentDismissed(listener: (input: { id: string; exitMode?: boolean }) => void) {
   return subscribe(browserContract, bridge, 'commentDismissed', listener);
 }
+export function onCommentRemoved(listener: (input: { id: string; commentId: string }) => void) {
+  return subscribe(browserContract, bridge, 'commentRemoved', listener);
+}
+export function onBottomStrip(
+  listener: (input: { id: string; dataUrl: string; height: number }) => void,
+) {
+  return subscribe(browserContract, bridge, 'bottomStrip', listener);
+}
+export function browserOpenComment(tab: TabId, commentId: string) {
+  const id = tab.slice('browser:'.length);
+  void client.commentOpen({ id, commentId }).catch(failure);
+}
+export function browserRemoveComment(tab: TabId, commentId: string, revert = true) {
+  const id = tab.slice('browser:'.length);
+  void client.commentRemove({ id, commentId, revert }).catch(failure);
+}
+export function browserHoverComment(tab: TabId, commentId: string | null) {
+  const id = tab.slice('browser:'.length);
+  void client.commentHover({ id, commentId }).catch(() => undefined);
+}
+export function browserClearAllComments(tab: TabId) {
+  const id = tab.slice('browser:'.length);
+  void client.commentClearAll({ id }).catch(() => undefined);
+}
 function changed(state: BrowserState) {
   const { pages, host } = useBrowser.getState();
   const next = { ...pages };

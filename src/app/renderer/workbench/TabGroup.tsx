@@ -1,7 +1,7 @@
 import { Suspense, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
-import type { GroupNode, TabId } from '../../../core/protocol/workbench';
+import type { BrowserCommentLink, GroupNode, TabId } from '../../../core/protocol/workbench';
 import { ErrorBoundary } from '../shell/ErrorBoundary';
 import { cn } from '../../../ui/cn';
 import { WorkbenchTabChat } from './DocumentChat';
@@ -29,11 +29,16 @@ function GroupTabContent({
   groupId,
   tabId,
   onQuote,
+  onRemoveQuote,
   bottomInset,
 }: {
   groupId: string;
   tabId: TabId;
-  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
+  onQuote?: (
+    comment: ChatComment & { id?: string; preview?: string; source?: BrowserCommentLink },
+    image?: ChatMediaView,
+  ) => void;
+  onRemoveQuote?: (commentId: string) => void;
   bottomInset?: number;
 }) {
   const Component = registry[kindOf(tabId)].component;
@@ -44,6 +49,7 @@ function GroupTabContent({
         groupId={groupId}
         tabId={tabId}
         onQuote={onQuote}
+        onRemoveQuote={onRemoveQuote}
         bottomInset={bottomInset}
       />
     </Suspense>
@@ -210,7 +216,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
                   minimized={browserFloating ? floatingMinimized : undefined}
                   onMinimizedChange={browserFloating ? setFloatingMinimized : undefined}
                 >
-                  {(onQuote, bottomInset) => (
+                  {(onQuote, bottomInset, onRemoveQuote) => (
                     <div
                       className="flex min-h-0 min-w-0 flex-1 flex-col"
                       style={{ '--tab-chat-inset': `${bottomInset}px` } as CSSProperties}
@@ -219,6 +225,7 @@ export function TabGroup({ group }: { group: GroupNode }) {
                         groupId={group.id}
                         tabId={active}
                         onQuote={onQuote}
+                        onRemoveQuote={onRemoveQuote}
                         bottomInset={bottomInset}
                       />
                     </div>

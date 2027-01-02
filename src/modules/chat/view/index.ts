@@ -13,9 +13,12 @@ export {
   appendChatImage,
   removeChatUpload,
   appendChatComment,
+  upsertChatComment,
+  removeChatCommentById,
   registerChatAttachmentCheck,
   saveChatDrafts,
   useChatDrafts,
+  type ChatDraftComment,
 } from './composer/drafts';
 export { referenceEntryCandidates } from './composer/reference-tokens';
 export { useChatDisplay } from './display-settings';

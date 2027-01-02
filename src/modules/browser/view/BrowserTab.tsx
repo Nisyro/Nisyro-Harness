@@ -38,7 +38,7 @@ import { Button } from '../../../ui/Button';
 import { cn } from '../../../ui/cn';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
-import type { TabId } from '../../../core/protocol/workbench';
+import type { BrowserCommentLink, TabId } from '../../../core/protocol/workbench';
 import { Spinner } from '../../../ui/Spinner';
 import { ConfirmDialog } from '../../../ui/Dialog';
 import {
@@ -75,6 +75,7 @@ import {
   shortcut,
   onCommentPicked,
   onCommentDismissed,
+  onCommentRemoved,
   failure,
   browserTitle,
 } from './store';
@@ -168,10 +169,14 @@ export function BrowserLabel({ tabId, className }: { tabId: TabId; className: st
 export function BrowserTabView({
   tabId,
   onQuote,
-  bottomInset = 0,
+  onRemoveQuote,
 }: {
   tabId: TabId;
-  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
+  onQuote?: (
+    comment: ChatComment & { id?: string; preview?: string; source?: BrowserCommentLink },
+    image?: ChatMediaView,
+  ) => void;
+  onRemoveQuote?: (commentId: string) => void;
   bottomInset?: number;
 }) {
   const id = tabId.slice('browser:'.length);
@@ -185,10 +190,11 @@ export function BrowserTabView({
     <>
       <Page
         key={tab.id}
+        tabId={tabId}
         tab={tab}
         state={state}
-        bottomInset={bottomInset}
         onQuote={onQuote}
+        onRemoveQuote={onRemoveQuote}
         closeAll={() => setConfirm(true)}
         openImportCookies={() => setImportCookiesOpen(true)}
         openClearData={() => setClearDataOpen(true)}
@@ -209,18 +215,23 @@ export function BrowserTabView({
 }
 
 function Page({
+  tabId,
   tab,
   state,
-  bottomInset,
   onQuote,
+  onRemoveQuote,
   closeAll,
   openImportCookies,
   openClearData,
 }: {
+  tabId: TabId;
   tab: BrowserTab;
   state: BrowserState;
-  bottomInset: number;
-  onQuote?: (comment: ChatComment, image?: ChatMediaView) => void;
+  onQuote?: (
+    comment: ChatComment & { id?: string; preview?: string; source?: BrowserCommentLink },
+    image?: ChatMediaView,
+  ) => void;
+  onRemoveQuote?: (commentId: string) => void;
   closeAll: () => void;
   openImportCookies: () => void;
   openClearData: () => void;
@@ -255,9 +266,15 @@ function Page({
     setFind('');
   };
   const clearPicked = (revert: boolean) => {
+    const existingId = picked?.commentId;
     setPicked(null);
     viewportController.current?.setExternalFrozen(false);
-    void client.commentClear({ id, revert }).catch(failure);
+    if (existingId && revert) {
+      void client.commentRemove({ id, commentId: existingId, revert: true }).catch(failure);
+      onRemoveQuote?.(existingId);
+    } else {
+      void client.commentClear({ id, revert }).catch(failure);
+    }
   };
   const setCommentEnabled = (enabled: boolean) => {
     if (enabled && (empty || Boolean(tab.error))) return;
@@ -296,19 +313,33 @@ function Page({
   const submitComment = (text: string) => {
     if (!picked || commentBusy) return;
     setCommentBusy(true);
+    const trimmed = text.trim();
+    const fallbackText = picked.diff.length > 0 ? t('browser.comment_default_style_prompt') : '';
+    const commentText = trimmed || fallbackText;
     void client
-      .commentCommit({ id, keepStyles: true })
+      .commentCommit({
+        id,
+        commentId: picked.commentId,
+        commentText,
+        keepStyles: true,
+      })
       .then((result) => {
         const finalSelection = result?.selection ?? picked;
-        const trimmed = text.trim();
-        const commentText =
-          trimmed ||
-          (finalSelection.diff.length > 0 ? t('browser.comment_default_style_prompt') : '');
+        const resolvedId = result?.commentId ?? picked.commentId ?? picked.id;
         if (commentText || finalSelection.diff.length > 0) {
           onQuote?.(
             {
+              id: resolvedId,
               quote: formatCommentQuote(finalSelection),
               comment: commentText,
+              preview: finalSelection.text || finalSelection.selector,
+              source: {
+                kind: 'browser',
+                tabId,
+                commentId: resolvedId,
+                selector: finalSelection.selector,
+                styleCount: finalSelection.diff.length,
+              },
             },
             result?.image,
           );
@@ -416,9 +447,18 @@ function Page({
       viewportController.current?.setExternalFrozen(false);
       if (input.exitMode) setCommentMode(false);
     });
+    const stopRemoved = onCommentRemoved((input) => {
+      if (input.id !== id) return;
+      setPicked((current) => {
+        if (current?.commentId !== input.commentId) return current;
+        viewportController.current?.setExternalFrozen(false);
+        return null;
+      });
+    });
     return () => {
       stopPicked();
       stopDismissed();
+      stopRemoved();
       void client.commentMode({ id, enabled: false }).catch(() => undefined);
     };
   });
@@ -904,10 +944,7 @@ function Page({
         </div>
       )}
       {library || empty ? (
-        <div
-          className="flex min-h-0 flex-1 flex-col"
-          style={bottomInset ? { paddingBottom: bottomInset } : undefined}
-        >
+        <div className="flex min-h-0 flex-1 flex-col">
           <BrowserLibrary
             state={state}
             open={open}
@@ -915,20 +952,14 @@ function Page({
           />
         </div>
       ) : tab.error ? (
-        <div
-          className="grid flex-1 place-content-center justify-items-center gap-3 p-4"
-          style={bottomInset ? { paddingBottom: bottomInset } : undefined}
-        >
+        <div className="grid flex-1 place-content-center justify-items-center gap-3 p-4">
           <ExclamationCircleIcon className="size-8 text-ink-2" />
           <h3 className="text-ui-body">{t('browser.failed')}</h3>
           <p className="break-all text-ui-callout text-ink-2">{tab.error}</p>
           <Button onClick={() => act({ type: 'reload', id })}>{t('browser.retry')}</Button>
         </div>
       ) : (
-        <div
-          className="flex min-h-0 flex-1 flex-col"
-          style={bottomInset ? { paddingBottom: bottomInset } : undefined}
-        >
+        <div className="flex min-h-0 flex-1 flex-col">
           {devicePreset && (
             <div
               data-browser-device-bar=""
@@ -980,7 +1011,7 @@ function Page({
                 ref={attachViewport}
                 data-browser-tab={id}
                 className={cn(
-                  'min-h-0 flex-1 overflow-hidden bg-surface',
+                  'relative min-h-0 flex-1 overflow-hidden bg-surface',
                   devicePreset ? 'rounded-card shadow-raised ring-1 ring-line' : 'rounded-b-card',
                 )}
               />

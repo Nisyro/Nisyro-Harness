@@ -32,7 +32,7 @@ import { GoalBar } from '../composer/GoalBar';
 import { TodoBar } from '../composer/TodoBar';
 import { sessionTodos } from './session-todos';
 import { MessageQueue } from '../composer/MessageQueue';
-import { addChatReferenceFolder, useChatDrafts } from '../composer/drafts';
+import { addChatReferenceFolder, useChatDrafts, type ChatDraftComment } from '../composer/drafts';
 import { ChatPermissionRequest } from '../permission/ChatPermissionRequest';
 import { AskCard } from '../../../../ui/agent/AskCard';
 import { formatAskAnswer, pendingAsk } from '../thread/ask-card';
@@ -92,7 +92,7 @@ export function ChatTab({
   tabId: TabId;
   groupId: string;
   floating?: boolean;
-  reveal?: ChatComment;
+  reveal?: ChatDraftComment;
   sessionPicker?: SessionPicker;
   initiallyExpanded?: boolean;
   minimized?: boolean;
@@ -156,7 +156,8 @@ function ChatComposerArea({
   embedded?: boolean;
   onSending?: () => void;
 }) {
-  const { navigate, workbench } = useChatTabSource();
+  const { navigate, workbench, onOpenCommentSource, onRemoveCommentSource, onHoverCommentSource } =
+    useChatTabSource();
   const { prompt, tokens, referenceFolders, comments = noComments } = useChatDraft(sessionId);
   const pushed = useSessions((state) => state.permissions[sessionId]);
   const { data: initialRequests } = useQuery({
@@ -250,6 +251,9 @@ function ChatComposerArea({
         attachments={chatState.attachments}
         comments={comments}
         onCommentsChange={chatState.setComments}
+        onOpenCommentSource={onOpenCommentSource}
+        onRemoveCommentSource={onRemoveCommentSource}
+        onHoverCommentSource={onHoverCommentSource}
         busy={chatState.busy}
         configured={Boolean(chat?.configured)}
         context={context}
@@ -310,7 +314,7 @@ function ChatSessionView({
 }: {
   active: string;
   floating: boolean;
-  reveal?: ChatComment;
+  reveal?: ChatDraftComment;
   sessionPicker?: SessionPicker;
   initiallyExpanded: boolean;
   minimized?: boolean;
@@ -404,9 +408,17 @@ function ChatSessionView({
     (busy || chat.messages.length > 0 || commandReplies?.length || chat.running || subagent);
   if (reveal !== lastInput.reveal || cardCount !== lastInput.cardCount) {
     setLastInput({ reveal, cardCount });
+    const browserReveal = Boolean(
+      reveal && reveal !== lastInput.reveal && reveal.source?.kind === 'browser',
+    );
     if (floating && (cardCount > lastInput.cardCount || (reveal && reveal !== lastInput.reveal))) {
-      if (conversation) setFloatingMode('expanded');
-      else if (floatingMode === 'minimized') setFloatingMode('compact');
+      if (browserReveal) {
+        if (floatingMode === 'minimized') setFloatingMode('compact');
+      } else if (conversation) {
+        setFloatingMode('expanded');
+      } else if (floatingMode === 'minimized') {
+        setFloatingMode('compact');
+      }
     }
   }
   const floatingTitle =

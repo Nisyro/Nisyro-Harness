@@ -6,6 +6,10 @@ export {
   browserTitle,
   closeBrowserTab,
   duplicateBrowser,
+  browserOpenComment,
+  browserRemoveComment,
+  browserHoverComment,
+  browserClearAllComments,
   act as browserAction,
   useBrowser,
 } from './store';
