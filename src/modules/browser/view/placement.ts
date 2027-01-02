@@ -30,6 +30,25 @@ function isBrowserOverlayNode(target: Node) {
   );
 }
 
+function isClosingOverlay(element: Element) {
+  if (element.getAttribute('data-state') === 'closed') return true;
+  if (
+    element.matches('[data-radix-popper-content-wrapper]') &&
+    element.querySelector('[data-state="closed"]') !== null &&
+    element.querySelector('[data-state="open"]') === null
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function nextTwoFrames(): Promise<void> {
+  if (typeof requestAnimationFrame !== 'function') return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 export function viewport(
   node: HTMLElement,
   id: string,
@@ -74,17 +93,28 @@ export function viewport(
   let dragging = false;
   let externalFrozen = false;
   let externalSnapshot: string | null = null;
+  let lastSnapshot: string | null = null;
   let currentBottomCut = 0;
   let scheduled = false;
   let measureFrame: number | null = null;
   let measureTimer: ReturnType<typeof setTimeout> | null = null;
+  let hideBackingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelPendingHideBacking() {
+    if (hideBackingTimer !== null) {
+      clearTimeout(hideBackingTimer);
+      hideBackingTimer = null;
+    }
+  }
 
   function hideBacking() {
+    cancelPendingHideBacking();
     if (!backing.hidden) backing.hidden = true;
     if (backing.hasAttribute('src')) backing.removeAttribute('src');
   }
 
   function showBacking(url: string) {
+    cancelPendingHideBacking();
     if (backing.getAttribute('src') !== url) backing.src = url;
     if (backing.hidden) backing.hidden = false;
     if (!bottomStrip.hidden) bottomStrip.hidden = true;
@@ -114,6 +144,7 @@ export function viewport(
 
   function freezeAndDetach() {
     if (freezing) return;
+    cancelPendingHideBacking();
     const current = ++generation;
     const preset = externalSnapshot;
     if (preset) {
@@ -121,14 +152,7 @@ export function viewport(
       showBacking(preset);
       void Promise.resolve()
         .then(() => backing.decode().catch(() => undefined))
-        .then(
-          () =>
-            new Promise<void>((resolve) => {
-              if (typeof requestAnimationFrame === 'function')
-                requestAnimationFrame(() => resolve());
-              else resolve();
-            }),
-        )
+        .then(() => nextTwoFrames())
         .then(() => {
           if (disposed || generation !== current) return;
           freezing = false;
@@ -137,6 +161,7 @@ export function viewport(
       return;
     }
     if (!placed) {
+      if (backing.hidden && lastSnapshot) showBacking(lastSnapshot);
       void send(null);
       return;
     }
@@ -146,14 +171,12 @@ export function viewport(
       .catch(() => null)
       .then(async (dataUrl) => {
         if (disposed || generation !== current) return;
-        const resolved = externalSnapshot ?? dataUrl;
+        if (dataUrl) lastSnapshot = dataUrl;
+        const resolved = externalSnapshot ?? dataUrl ?? lastSnapshot;
         if (resolved) {
           showBacking(resolved);
           await backing.decode().catch(() => undefined);
-          await new Promise<void>((resolve) => {
-            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
-            else resolve();
-          });
+          await nextTwoFrames();
         }
         if (disposed || generation !== current) return;
         freezing = false;
@@ -209,27 +232,38 @@ export function viewport(
       return;
     }
     const modal = document.querySelector('[aria-modal="true"],[data-slot="dialog-overlay"]');
+    const bottomCut = measureBottomCut(x, y, width, height);
+    const visibleBottom = y + height - bottomCut;
     const overlapping = () =>
       Array.from(document.querySelectorAll(overlaySelector)).some((element) => {
-        if (node.contains(element)) return false;
+        if (node.contains(element) || isClosingOverlay(element)) return false;
         const rect = element.getBoundingClientRect();
         return (
           rect.width > 0 &&
           rect.height > 0 &&
           rect.left < x + width - 1 &&
           rect.right > x + 1 &&
-          rect.top < y + height - 1 &&
+          rect.top < visibleBottom - 1 &&
           rect.bottom > y + 1
         );
       });
-    const bottomCut = measureBottomCut(x, y, width, height);
-    const probeY = bottomCut > 0 ? y + (height - bottomCut) / 2 : y + height / 2;
+    const maxX = Math.max(0, window.innerWidth - 1);
+    const maxY = Math.max(0, window.innerHeight - 1);
+    const probeX = Math.max(0, Math.min(maxX, x + width / 2));
+    const probeY = Math.max(
+      0,
+      Math.min(maxY, bottomCut > 0 ? y + (height - bottomCut) / 2 : y + height / 2),
+    );
     const center =
       typeof document.elementFromPoint === 'function'
-        ? document.elementFromPoint(x + width / 2, probeY)
+        ? document.elementFromPoint(probeX, probeY)
         : node;
     const occluded =
-      dragging || externalFrozen || Boolean(modal) || overlapping() || !node.contains(center);
+      dragging ||
+      externalFrozen ||
+      Boolean(modal) ||
+      overlapping() ||
+      (center !== null && !node.contains(center));
     if (occluded) {
       currentBottomCut = 0;
       if (externalSnapshot) showBacking(externalSnapshot);
@@ -237,6 +271,7 @@ export function viewport(
       return;
     }
     const current = ++generation;
+    cancelPendingHideBacking();
     freezing = false;
     currentBottomCut = bottomCut;
     if (bottomCut <= 0) hideBottomStrip();
@@ -244,8 +279,22 @@ export function viewport(
     const bounds: Bounds =
       bottomCut > 0 ? { x, y, width, height, radius, bottomCut } : { x, y, width, height, radius };
     void send(bounds).then(() => {
-      if (disposed || generation !== current) return;
-      if (!externalSnapshot) hideBacking();
+      if (disposed || generation !== current || externalSnapshot) return;
+      if (backing.hidden) {
+        if (bottomCut > 0 && bottomStrip.hasAttribute('src') && bottomStrip.hidden)
+          bottomStrip.hidden = false;
+        return;
+      }
+      void nextTwoFrames().then(() => {
+        if (disposed || generation !== current || externalSnapshot) return;
+        hideBackingTimer = setTimeout(() => {
+          hideBackingTimer = null;
+          if (disposed || generation !== current || externalSnapshot) return;
+          hideBacking();
+          if (currentBottomCut > 0 && bottomStrip.hasAttribute('src') && bottomStrip.hidden)
+            bottomStrip.hidden = false;
+        }, 120);
+      });
     });
   }
 
@@ -312,6 +361,8 @@ export function viewport(
   return () => {
     disposed = true;
     scheduled = false;
+    lastSnapshot = null;
+    cancelPendingHideBacking();
     if (measureFrame !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(measureFrame);
       measureFrame = null;

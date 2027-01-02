@@ -185,7 +185,9 @@ describe('viewport snapshot backing', () => {
     await vi.waitFor(() => {
       expect(order).toEqual(['attach', 'snapshot', 'detach', 'attach']);
     });
-    expect(img.hidden).toBe(true);
+    await vi.waitFor(() => {
+      expect(img.hidden).toBe(true);
+    });
     stop();
     node.remove();
   });
@@ -301,6 +303,87 @@ describe('viewport snapshot backing', () => {
     pill.remove();
     left.remove();
     right.remove();
+  });
+
+  it('ignores tooltips inside the bottomCut strip so hovering floating chat controls does not detach the page', async () => {
+    const node = document.createElement('div');
+    node.getBoundingClientRect = () => new DOMRect(0, 40, 800, 600);
+    Object.defineProperty(node, 'checkVisibility', { value: () => true });
+    document.body.appendChild(node);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => node,
+    });
+
+    const pill = document.createElement('div');
+    pill.setAttribute('data-floating-chat', '');
+    pill.setAttribute('data-floating-mode', 'compact');
+    pill.getBoundingClientRect = () => new DOMRect(120, 560, 560, 68);
+    document.body.appendChild(pill);
+
+    const stop = viewport(node, tabId);
+    const tooltip = document.createElement('div');
+    tooltip.setAttribute('role', 'tooltip');
+    tooltip.getBoundingClientRect = () => new DOMRect(200, 565, 120, 28);
+    document.body.appendChild(tooltip);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(api['browser:snapshot']).not.toHaveBeenCalled();
+
+    stop();
+    tooltip.remove();
+    pill.remove();
+    node.remove();
+  });
+
+  it('reuses the last cached snapshot if a subsequent snapshot capture returns null', async () => {
+    let call = 0;
+    api['browser:snapshot'] = vi.fn(async () =>
+      ++call === 1 ? 'data:image/jpeg;base64,CACHED' : null,
+    );
+    const node = document.createElement('div');
+    node.getBoundingClientRect = () => new DOMRect(0, 40, 800, 600);
+    Object.defineProperty(node, 'checkVisibility', { value: () => true });
+    document.body.appendChild(node);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => node,
+    });
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    HTMLImageElement.prototype.decode = vi.fn(async () => undefined);
+
+    const stop = viewport(node, tabId);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.getBoundingClientRect = () => new DOMRect(500, 45, 240, 300);
+    document.body.appendChild(menu);
+
+    const img = node.querySelector<HTMLImageElement>('img[data-browser-snapshot]')!;
+    await vi.waitFor(() => {
+      expect(img.hidden).toBe(false);
+      expect(img.src).toContain('CACHED');
+    });
+
+    menu.remove();
+    await vi.waitFor(() => {
+      expect(img.hidden).toBe(true);
+    });
+
+    document.body.appendChild(menu);
+    await vi.waitFor(() => {
+      expect(call).toBe(2);
+      expect(img.hidden).toBe(false);
+      expect(img.src).toContain('CACHED');
+    });
+
+    stop();
+    menu.remove();
+    node.remove();
   });
 });
 

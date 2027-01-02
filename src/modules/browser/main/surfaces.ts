@@ -37,6 +37,7 @@ export class Surface {
   private bottomCut = 0;
   private bottomCutPx = 0;
   private stripInFlight = false;
+  private snapshotInFlight = false;
   private stripTimer: ReturnType<typeof setTimeout> | null = null;
   private stripInterval: ReturnType<typeof setInterval> | null = null;
   private lastStripBuffer: Buffer | null = null;
@@ -112,12 +113,8 @@ export class Surface {
       return;
     }
     this.lease = lease;
-    if (parent !== this.parent) {
-      this.detach();
-      this.parent = parent;
-      parent.contentView.addChildView(this.frame);
-      this.view.setVisible(true);
-    }
+    const reattach = parent !== this.parent;
+    if (reattach) this.detach();
     const { width, height } = rect;
     const cutPx = bounds.bottomCut
       ? Math.max(0, Math.min(height - 2, Math.round(bounds.bottomCut * zoom)))
@@ -144,6 +141,11 @@ export class Surface {
       this.clip.setBorderRadius(radius);
       this.view.setBounds({ x: 0, y: radius, width, height });
     }
+    if (reattach) {
+      this.parent = parent;
+      parent.contentView.addChildView(this.frame);
+      this.view.setVisible(true);
+    }
     if (cutPx > 0) {
       this.startStripPolling();
       if (previousCut !== this.bottomCut || boundsChanged) {
@@ -154,16 +156,11 @@ export class Surface {
       this.stopStripPolling();
     }
   }
-  private async captureWithTimeout(
-    rect?: Electron.Rectangle,
-    timeoutMs = 450,
-  ): Promise<Electron.NativeImage | null> {
+  private async captureWithTimeout(timeoutMs = 500): Promise<Electron.NativeImage | null> {
     if (this.contents.isDestroyed()) return null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
-      const capture = this.contents
-        .capturePage(rect, { stayHidden: true, stayAwake: true })
-        .catch(() => null);
+      const capture = this.contents.capturePage().catch(() => null);
       const timeout = new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), timeoutMs);
         timer.unref();
@@ -174,7 +171,14 @@ export class Surface {
     }
   }
   private async captureBottomStrip() {
-    if (!this.bottomCut || !this.parent || this.stripInFlight || this.contents.isDestroyed())
+    if (
+      !this.bottomCut ||
+      !this.parent ||
+      this.stripInFlight ||
+      this.snapshotInFlight ||
+      this.contents.isDestroyed() ||
+      this.contents.isLoadingMainFrame()
+    )
       return;
     this.stripInFlight = true;
     try {
@@ -184,14 +188,21 @@ export class Surface {
         1,
         Math.min(viewBounds.height, this.bottomCutPx || Math.round(this.bottomCut)),
       );
-      const rect: Electron.Rectangle = {
+      const image = await this.captureWithTimeout(450);
+      if (!image || image.isEmpty() || !this.bottomCut || !this.parent) return;
+      const size = image.getSize();
+      if (size.width <= 0 || size.height <= 0) return;
+      const cropHeight = Math.max(
+        1,
+        Math.min(size.height, Math.round((cutDip / viewBounds.height) * size.height)),
+      );
+      const strip = image.crop({
         x: 0,
-        y: Math.max(0, viewBounds.height - cutDip),
-        width: viewBounds.width,
-        height: cutDip,
-      };
-      const strip = await this.captureWithTimeout(rect, 350);
-      if (!strip || strip.isEmpty() || !this.bottomCut || !this.parent) return;
+        y: Math.max(0, size.height - cropHeight),
+        width: size.width,
+        height: cropHeight,
+      });
+      if (strip.isEmpty()) return;
       const jpeg = strip.toJPEG(85);
       if (this.lastStripBuffer && jpeg.equals(this.lastStripBuffer)) return;
       this.lastStripBuffer = jpeg;
@@ -216,7 +227,7 @@ export class Surface {
     if (this.stripInterval) return;
     this.stripInterval = setInterval(() => {
       void this.captureBottomStrip();
-    }, 350);
+    }, 750);
     this.stripInterval.unref();
   }
   private stopStripPolling() {
@@ -243,8 +254,15 @@ export class Surface {
     if (this.bottomCut > 0 && this.parent) this.scheduleStripRefresh(120);
   }
   async snapshot(): Promise<string | null> {
-    const image = await this.captureWithTimeout(undefined, 500);
-    return image && !image.isEmpty() ? image.toDataURL() : null;
+    if (this.contents.isDestroyed()) return null;
+    this.snapshotInFlight = true;
+    try {
+      const image = await this.captureWithTimeout(900);
+      if (!image || image.isEmpty()) return null;
+      return 'data:image/jpeg;base64,' + image.toJPEG(90).toString('base64');
+    } finally {
+      this.snapshotInFlight = false;
+    }
   }
   detach() {
     this.stopStripPolling();
