@@ -679,6 +679,26 @@ svg[viewBox='0 0 24 24'][data-slot='icon']:is(.size-5, .size-6, .size-nav-icon),
   }
 }
 
+.app-update-button {
+  border-radius: var(--radius-inline-control);
+  background-color: var(--accent-fill);
+  color: var(--color-on-accent);
+  line-height: 1;
+}
+
+@media (forced-colors: none) {
+  .app-update-button {
+    background-image: linear-gradient(
+      to right,
+      var(--accent-fill),
+      light-dark(
+        color-mix(in srgb, var(--accent-ink) 72%, var(--ink)),
+        color-mix(in srgb, var(--accent-fill) 52%, var(--accent-ink))
+      )
+    );
+  }
+}
+
 .app-rail {
   display: flex;
   width: 100%;

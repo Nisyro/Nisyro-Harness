@@ -6,6 +6,12 @@ export interface ReleaseNote {
   items: string[];
 }
 
+export interface PostUpdateInfo {
+  show: boolean;
+  version: string;
+  notes: ReleaseNote[];
+}
+
 const lastSeenKey = 'nisyro.release-notes.last-seen';
 
 export function parseReleaseNotes(markdown: string): ReleaseNote[] {
@@ -48,4 +54,16 @@ export function takePendingReleaseNotes(current: string): ReleaseNote[] {
   if (lastSeen === null) return [];
   const notes = parseReleaseNotes(changelog);
   return notesBetween(notes, lastSeen, current);
+}
+
+export function takePostUpdateInfo(current: string, updatedOnLaunch: boolean): PostUpdateInfo {
+  const pending = takePendingReleaseNotes(current);
+  if (pending.length > 0) {
+    return { show: true, version: pending[0]!.version, notes: pending };
+  }
+  if (updatedOnLaunch) {
+    const matching = parseReleaseNotes(changelog).filter((note) => note.version === current);
+    return { show: true, version: current, notes: matching };
+  }
+  return { show: false, version: current, notes: [] };
 }

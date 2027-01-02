@@ -4,6 +4,7 @@ import {
   notesBetween,
   parseReleaseNotes,
   takePendingReleaseNotes,
+  takePostUpdateInfo,
 } from '../../../../src/modules/update/view/notes';
 
 const sample = `# Changelog
@@ -49,4 +50,21 @@ it('首次安装只记录版本不弹，同版本再次启动也不弹', () => {
   expect(takePendingReleaseNotes('1.0.4')).toEqual([]);
   expect(localStorage.getItem('nisyro.release-notes.last-seen')).toBe('1.0.4');
   expect(takePendingReleaseNotes('1.0.4')).toEqual([]);
+});
+
+it('更新后首次启动无论是否有历史记录都会弹出新版本弹窗', () => {
+  expect(takePostUpdateInfo('1.0.1', true)).toMatchObject({
+    show: true,
+    version: '1.0.1',
+  });
+  expect(takePostUpdateInfo('1.0.1', false)).toEqual({
+    show: false,
+    version: '1.0.1',
+    notes: [],
+  });
+  expect(takePostUpdateInfo('9.9.9', true)).toEqual({
+    show: true,
+    version: '9.9.9',
+    notes: [],
+  });
 });

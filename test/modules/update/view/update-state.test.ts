@@ -37,6 +37,9 @@ const harness = vi.hoisted(() => {
 });
 
 import {
+  checkForUpdatesManually,
+  hasAvailableUpdate,
+  openDownloadDialog,
   runUpdateAction,
   startUpdateMirror,
   useUpdateState,
@@ -57,9 +60,17 @@ beforeEach(() => {
     'update:check': async () => base,
     'update:download': async () => base,
     'update:install': async () => base,
+    'update:deferInstall': async () => undefined,
   };
   window.nisyro = { bridge: harness.bridge } as unknown as NonNullable<typeof window.nisyro>;
-  useUpdateState.setState({ snapshot: null, preparingInstall: false, dismissedVersion: null });
+  useUpdateState.setState({
+    snapshot: null,
+    preparingInstall: false,
+    checkDialogOpen: false,
+    checkError: null,
+    downloadDialogOpen: false,
+    dismissedReminderVersion: null,
+  });
 });
 
 describe('useUpdateState', () => {
@@ -76,6 +87,7 @@ describe('useUpdateState', () => {
     resolve({ ...available, phase: 'downloading', progress: 1 });
     await Promise.resolve();
     expect(useUpdateState.getState().snapshot).toEqual(ready);
+    expect(useUpdateState.getState().downloadDialogOpen).toBe(true);
   });
 
   it('漏掉 ready 广播时使用下载回执补齐，随后能显示安装入口', async () => {
@@ -84,6 +96,7 @@ describe('useUpdateState', () => {
     useUpdateState.setState({ snapshot: { ...available, phase: 'downloading', progress: 1 } });
     expect(await runUpdateAction('download')).toBe(true);
     expect(useUpdateState.getState().snapshot).toEqual(ready);
+    expect(useUpdateState.getState().downloadDialogOpen).toBe(true);
     useUpdateState.setState({ snapshot: { ...ready, phase: 'installing' } });
     await runUpdateAction('download');
     expect(useUpdateState.getState().snapshot?.phase).toBe('installing');
@@ -102,5 +115,55 @@ describe('useUpdateState', () => {
     push({ ...failure });
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast.mock.calls[0]?.[0].description).toContain('手动安装');
+  });
+
+  it('更新重启后不再重复弹成功 toast', () => {
+    Object.assign(window.nisyro!, { version: '1.0.1', updatedOnLaunch: true });
+    startUpdateMirror();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('手动检查发现新版本后关闭检查弹窗并允许提醒弹窗出现', async () => {
+    useUpdateState.setState({ dismissedReminderVersion: '1.0.1' });
+    harness.state.procedures['update:check'] = async () => available;
+    await checkForUpdatesManually();
+    expect(useUpdateState.getState().checkDialogOpen).toBe(false);
+    expect(useUpdateState.getState().dismissedReminderVersion).toBeNull();
+    expect(useUpdateState.getState().snapshot).toEqual(available);
+  });
+
+  it('手动检查已是最新时保持检查结果弹窗打开', async () => {
+    const upToDate: UpdateSnapshot = { ...base, phase: 'up-to-date' };
+    harness.state.procedures['update:check'] = async () => upToDate;
+    await checkForUpdatesManually();
+    expect(useUpdateState.getState().checkDialogOpen).toBe(true);
+    expect(useUpdateState.getState().snapshot).toEqual(upToDate);
+  });
+
+  it('打开下载弹窗在 available 时自动开始下载，downloading/ready 时不重复触发', () => {
+    const downloadSpy = vi.fn(async () => ({ ...available, phase: 'downloading' as const }));
+    harness.state.procedures['update:download'] = downloadSpy;
+    useUpdateState.setState({ snapshot: available });
+    openDownloadDialog();
+    expect(useUpdateState.getState().downloadDialogOpen).toBe(true);
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+
+    useUpdateState.setState({
+      snapshot: { ...available, phase: 'ready', progress: 1 },
+      downloadDialogOpen: false,
+    });
+    openDownloadDialog();
+    expect(useUpdateState.getState().downloadDialogOpen).toBe(true);
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hasAvailableUpdate 仅在存在目标版本且处于更新流程时返回 true', () => {
+    expect(hasAvailableUpdate(base)).toBe(false);
+    expect(hasAvailableUpdate({ ...base, phase: 'up-to-date' })).toBe(false);
+    expect(hasAvailableUpdate({ ...base, phase: 'error', failedAt: 'check' })).toBe(false);
+    expect(hasAvailableUpdate(available)).toBe(true);
+    expect(hasAvailableUpdate({ ...available, phase: 'downloading' })).toBe(true);
+    expect(hasAvailableUpdate({ ...available, phase: 'ready' })).toBe(true);
+    expect(hasAvailableUpdate({ ...available, phase: 'error', failedAt: 'download' })).toBe(true);
   });
 });

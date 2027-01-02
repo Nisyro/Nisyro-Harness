@@ -178,7 +178,7 @@ it('推迟只在 ready 落盘，安装先清标记且只启动一次，不提前
   expect((await invoke('install')).phase).toBe('installing');
   expect(mocks.setPendingInstall).toHaveBeenLastCalledWith(false);
   await invoke('install');
-  expect(mocks.quitAndInstall).toHaveBeenCalledExactlyOnceWith(false, true);
+  expect(mocks.quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true);
 });
 
 it('安装器异步启动失败会解除安装中状态', async () => {

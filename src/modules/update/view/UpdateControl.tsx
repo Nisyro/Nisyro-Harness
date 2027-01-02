@@ -1,50 +1,43 @@
 import { t as i18nT } from '../../../core/protocol/i18n';
 import { Button } from '../../../ui/Button';
-import { DownloadProgressRow } from '../../../ui/DownloadProgress';
 import { SettingRow } from '../../../ui/SettingRow';
-import { useUpdateState, runUpdateAction, updateView } from './update';
+import {
+  checkForUpdatesManually,
+  hasAvailableUpdate,
+  openDownloadDialog,
+  useUpdateState,
+} from './update';
 
 export function UpdateControl() {
   const state = useUpdateState((snapshot) => snapshot.snapshot);
 
   if (!state) return null;
-  const view = updateView(state);
-  const action = view.action;
+  const updateAvailable = hasAvailableUpdate(state);
 
   return (
     <SettingRow
       description={
-        <span className="grid gap-0.5">
-          <span>
-            {i18nT('update.current_version')} {state.currentVersion}
-          </span>
-          {view.status ? <span role="status">{view.status}</span> : null}
-        </span>
+        updateAvailable && state.version
+          ? i18nT('update.update_to_version', { value0: state.version })
+          : state.currentVersion
       }
       settingId="check-update"
       title={i18nT('update.application_version')}
     >
-      {view.progress !== null ? (
-        <DownloadProgressRow
-          barClassName="w-16 md:w-40"
-          label={i18nT('update.update_download_progress')}
-          received={state.transferred}
-          total={state.total}
-        />
-      ) : null}
-      {action && view.label ? (
-        <Button
-          onClick={() => {
-            if (action === 'install' && state.phase === 'ready')
-              useUpdateState.setState({ dismissedVersion: null });
-            else void runUpdateAction(action);
-          }}
-          size="sm"
-          variant={action === 'download' || action === 'install' ? 'default' : 'secondary'}
-        >
-          {view.label}
+      {updateAvailable ? (
+        <Button onClick={openDownloadDialog} size="sm" variant="accent">
+          {i18nT('update.update_now_short')}
         </Button>
-      ) : null}
+      ) : (
+        <Button
+          disabled={state.phase === 'checking'}
+          onClick={() => void checkForUpdatesManually()}
+          size="sm"
+          variant="secondary"
+        >
+          {i18nT('update.check_for_updates')}
+        </Button>
+      )}
     </SettingRow>
   );
 }

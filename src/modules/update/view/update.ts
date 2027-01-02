@@ -7,13 +7,6 @@ import { onUpdateEvent, updateClient } from './client';
 
 export type UpdateAction = UpdateStep;
 
-export interface UpdateView {
-  status: string | null;
-  action: UpdateAction | null;
-  label: string | null;
-  progress: number | null;
-}
-
 const REASON_STATUS: Record<UpdateReason, string> = {
   'not-packaged': 'update.development_runs_do_not',
   'platform-unsupported': 'update.the_current_platform_does',
@@ -24,119 +17,49 @@ const REASON_STATUS: Record<UpdateReason, string> = {
   failed: 'update.update_failed',
 };
 
-function failureAction(
-  reason: UpdateReason,
-  failedAt: UpdateStep | null,
-): { action: UpdateAction | null; label: string | null } {
-  if (
-    reason === 'not-packaged' ||
-    reason === 'platform-unsupported' ||
-    reason === 'feed-not-configured'
-  )
-    return { action: null, label: null };
-  return { action: failedAt ?? 'check', label: i18nT('update.retry') };
+export function hasAvailableUpdate(state: UpdateSnapshot): boolean {
+  if (!state.version) return false;
+  return (
+    state.phase === 'available' ||
+    state.phase === 'downloading' ||
+    state.phase === 'ready' ||
+    state.phase === 'installing' ||
+    (state.phase === 'error' && (state.failedAt === 'download' || state.failedAt === 'install'))
+  );
 }
 
-export function updateView(state: UpdateSnapshot): UpdateView {
-  switch (state.phase) {
-    case 'idle':
-      return {
-        status: null,
-        action: 'check',
-        label: i18nT('update.check_for_updates'),
-        progress: null,
-      };
-    case 'checking':
-      return {
-        status: i18nT('update.checking'),
-        action: null,
-        label: null,
-        progress: null,
-      };
-    case 'up-to-date':
-      return {
-        status: i18nT('update.already_the_latest_version'),
-        action: 'check',
-        label: i18nT('update.check_again'),
-        progress: null,
-      };
-    case 'available':
-      return {
-        status: state.version
-          ? i18nT('update.there_is_a_new_2', { value0: state.version })
-          : i18nT('update.there_is_a_new'),
-        action: 'download',
-        label: i18nT('update.download_updates'),
-        progress: null,
-      };
-    case 'downloading':
-      return {
-        status:
-          state.progress >= 1
-            ? i18nT('update.the_download_has_been')
-            : i18nT('update.downloading_updates'),
-        action: null,
-        label: null,
-        progress: state.progress,
-      };
-    case 'ready':
-      return {
-        status: i18nT('update.the_update_has_been'),
-        action: 'install',
-        label: i18nT('update.install_updates'),
-        progress: null,
-      };
-    case 'installing':
-      return {
-        status: i18nT('update.the_installation_wizard_is'),
-        action: null,
-        label: null,
-        progress: null,
-      };
-    case 'unsupported':
-    case 'error': {
-      const reason = state.reason ?? 'failed';
-      return {
-        status:
-          state.failedAt === 'install'
-            ? i18nT('update.the_installation_wizard_cannot')
-            : i18nT(REASON_STATUS[reason]),
-        ...failureAction(reason, state.failedAt),
-        progress: null,
-      };
-    }
-  }
-}
-
-export function pendingUpdate(state: UpdateSnapshot): boolean {
-  return state.phase === 'available' || state.phase === 'downloading' || state.phase === 'ready';
+export function updateErrorMessage(state: UpdateSnapshot): string {
+  if (state.failedAt === 'install') return i18nT('update.the_installation_wizard_cannot');
+  return i18nT(REASON_STATUS[state.reason ?? 'failed']);
 }
 
 interface UpdateState {
   snapshot: UpdateSnapshot | null;
   preparingInstall: boolean;
-  dismissedVersion: string | null;
+  checkDialogOpen: boolean;
+  checkError: string | null;
+  downloadDialogOpen: boolean;
+  dismissedReminderVersion: string | null;
   beforeInstall: (() => Promise<void>) | null;
 }
 
 export const useUpdateState = create<UpdateState>(() => ({
   snapshot: null,
   preparingInstall: false,
-  dismissedVersion: null,
+  checkDialogOpen: false,
+  checkError: null,
+  downloadDialogOpen: false,
+  dismissedReminderVersion: null,
   beforeInstall: null,
 }));
 
 export function startUpdateMirror() {
   if (!window.nisyro) return;
-  if (window.nisyro.updatedOnLaunch) {
-    showToast({
-      variant: 'success',
-      title: i18nT('update.updated_to_nisyro', { value0: window.nisyro.version }),
-    });
-  }
   const receive = (snapshot: UpdateSnapshot) => {
-    const previous = useUpdateState.getState().snapshot;
-    useUpdateState.setState({ snapshot });
+    const { snapshot: previous } = useUpdateState.getState();
+    const openReady =
+      snapshot.phase === 'ready' && (previous === null || previous.phase === 'downloading');
+    useUpdateState.setState(openReady ? { snapshot, downloadDialogOpen: true } : { snapshot });
     if (
       snapshot.phase === 'error' &&
       snapshot.failedAt === 'install' &&
@@ -146,7 +69,7 @@ export function startUpdateMirror() {
         variant: 'error',
         title: i18nT('update.unable_to_start_installation'),
         description:
-          updateView(snapshot).status ?? i18nT('update.please_download_the_installation'),
+          updateErrorMessage(snapshot) || i18nT('update.please_download_the_installation'),
       });
     }
   };
@@ -161,6 +84,60 @@ export function startUpdateMirror() {
     },
     () => {},
   );
+}
+
+export async function checkForUpdatesManually(): Promise<void> {
+  if (!window.nisyro) return;
+  useUpdateState.setState({ checkDialogOpen: true, checkError: null });
+  try {
+    const result = await updateClient.check();
+    if (result.phase === 'available') {
+      useUpdateState.setState({
+        snapshot: result,
+        checkDialogOpen: false,
+        checkError: null,
+        dismissedReminderVersion: null,
+      });
+      return;
+    }
+    useUpdateState.setState({ snapshot: result, checkError: null });
+  } catch (error) {
+    console.error('Update check failed', error);
+    useUpdateState.setState({ checkError: errorMessage(error) });
+  }
+}
+
+export function closeCheckDialog(): void {
+  useUpdateState.setState({ checkDialogOpen: false, checkError: null });
+}
+
+export function dismissUpdateReminder(): void {
+  useUpdateState.setState({
+    dismissedReminderVersion: useUpdateState.getState().snapshot?.version ?? null,
+  });
+}
+
+export function openDownloadDialog(): void {
+  const { snapshot } = useUpdateState.getState();
+  if (!snapshot || !hasAvailableUpdate(snapshot)) return;
+  useUpdateState.setState({
+    downloadDialogOpen: true,
+    checkDialogOpen: false,
+    dismissedReminderVersion: snapshot.version,
+  });
+  if (
+    snapshot.phase === 'available' ||
+    (snapshot.phase === 'error' && snapshot.failedAt === 'download')
+  ) {
+    void runUpdateAction('download');
+  }
+}
+
+export function closeDownloadDialog(): void {
+  const { snapshot, preparingInstall } = useUpdateState.getState();
+  if (preparingInstall || snapshot?.phase === 'installing') return;
+  useUpdateState.setState({ downloadDialogOpen: false });
+  if (snapshot?.phase === 'ready') void deferInstall();
 }
 
 export async function runUpdateAction(action: UpdateAction): Promise<boolean> {
@@ -190,7 +167,7 @@ export async function runUpdateAction(action: UpdateAction): Promise<boolean> {
       current?.phase === 'downloading' &&
       current.version === result.version
     ) {
-      useUpdateState.setState({ snapshot: result });
+      useUpdateState.setState({ snapshot: result, downloadDialogOpen: true });
     }
     if (result.phase === 'error' || result.phase === 'unsupported') {
       return false;

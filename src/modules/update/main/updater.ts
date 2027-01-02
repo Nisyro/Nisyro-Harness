@@ -139,7 +139,7 @@ export async function beginInstall(): Promise<UpdateSnapshot> {
   if (started === previous) return started;
   try {
     setPendingInstall(false);
-    autoUpdater.quitAndInstall(false, true);
+    autoUpdater.quitAndInstall(true, true);
     return currentState();
   } catch (error) {
     return fail('install', error);

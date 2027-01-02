@@ -426,7 +426,6 @@ export function AppShell({
             </IconButton>
           </div>
           <div className="flex h-full shrink-0 items-center">
-            <UpdateBadge onOpen={() => useNavigationStore.getState().openSettings('general')} />
             {narrow && (
               <IconButton
                 aria-label={t('shell.global_search')}
@@ -519,14 +518,15 @@ export function AppShell({
             <>
               <div className="flex h-toolbar shrink-0 items-center gap-0.5 px-1">
                 <div className="flex min-w-0 items-center gap-2 px-1">
-                  <NisyroBrand alt="" className="-ml-0.5 size-6 shrink-0" />
-                  <span className="app-wordmark truncate text-ui-body font-wordmark font-bold tracking-normal">
+                  <NisyroBrand alt="" className="-ml-0.5 size-6 shrink-0 translate-y-0" />
+                  <span className="app-wordmark truncate text-ui-body font-wordmark font-bold leading-none tracking-normal">
                     N<span className="ms-wordmark-ni">I</span>
                     <span className="ms-wordmark-is">S</span>
                     <span className="ms-wordmark-sy">Y</span>
                     <span className="ms-wordmark-yr">R</span>
                     <span className="ms-wordmark-ro">O</span>
                   </span>
+                  <UpdateBadge />
                 </div>
                 <div className="flex-1" />
                 {navItems([notificationsItem, searchItem], 'header')}
