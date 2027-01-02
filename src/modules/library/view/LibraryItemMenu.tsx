@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { t as i18nT } from '../../../core/protocol/i18n';
 import {
   ArrowDownTrayIcon,
@@ -30,6 +31,7 @@ function runFileAction(title: string, action: () => Promise<unknown>) {
 }
 
 export interface LibraryItemActions {
+  shareItem?: (id: string, name: string) => ReactNode;
   open: (item: LibraryItem) => void;
   openChat: (item: LibraryItem) => void;
   toggleFavorite: (item: LibraryItem) => void;
@@ -83,6 +85,7 @@ export function LibraryItemMenu({
           <ArrowTopRightOnSquareIcon />
           {i18nT('library.open_with_system_app')}
         </DropdownMenuItem>
+        {actions.shareItem?.(item.path, item.name)}
         <DropdownMenuItem
           onSelect={() =>
             runFileAction(i18nT('library.unable_to_display_file'), () =>

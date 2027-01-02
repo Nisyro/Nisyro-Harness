@@ -15,7 +15,7 @@ import { CHAT_TOKEN_CHARACTER } from '../../../core/protocol/chat-input';
 import { agentClient, removeChatUpload, useChatDrafts, useSessions } from '../../chat/view';
 import { useSites } from '../../deploy/view';
 import { siteTitle, type DeployedSite } from '../../deploy/contract';
-import { documentClient } from '../../document/view';
+import { documentClient, useOfficeShare } from '../../document/view';
 import type { OfficeDocumentFormat } from '../../document/contract';
 import { CreateFileMenu } from './CreateFileMenu';
 import {
@@ -227,6 +227,7 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
     useLibraryPreferences.setState({ sidebarWidth: width }),
   );
   const narrow = useMediaQuery(NARROW_WINDOW_QUERY);
+  const officeShare = useOfficeShare();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const sidebarVisible = narrow ? drawerOpen : !sidebarCollapsed;
   const paneBackground = cn(
@@ -333,6 +334,7 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
   });
 
   const actions: LibraryItemActions = {
+    shareItem: officeShare.menuItem,
     open: (item) => openFile(item.path, item.sessionId),
     openChat: (item) => host.openChat(item.sessionId),
     toggleFavorite: (item) => toggleFavorite(item.path),
@@ -630,6 +632,7 @@ export function LibraryPage({ host }: { host: LibraryHost }) {
         onSubmit={(name) => renaming && rename.mutate({ item: renaming.item, name })}
         request={renaming?.request ?? null}
       />
+      {officeShare.dialog}
       <ConfirmDialog
         busy={remove.isPending}
         confirmLabel={i18nT('library.move_to_trash')}

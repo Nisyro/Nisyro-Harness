@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
   ArrowDownTrayIcon,
@@ -37,6 +37,7 @@ export function SessionAttachments({
   onSelect,
   onActivate,
   onOpenToSide,
+  shareItem,
   onAddedToChat,
 }: {
   directory: string;
@@ -45,6 +46,7 @@ export function SessionAttachments({
   selected: string | null;
   onSelect: (key: string) => void;
   onActivate: (key: string) => void;
+  shareItem?: (id: string, name: string) => ReactNode;
   onOpenToSide: (key: string) => void;
   onAddedToChat: () => void;
 }) {
@@ -191,6 +193,7 @@ export function SessionAttachments({
                   <ArrowTopRightOnSquareIcon />
                   {t('shell.open_with_default_app')}
                 </DropdownMenuItem>
+                {shareItem?.(item.id, item.name)}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   disabled={addToChat.isPending}

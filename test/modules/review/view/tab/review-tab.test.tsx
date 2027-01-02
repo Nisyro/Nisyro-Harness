@@ -11,6 +11,8 @@ import { DocumentHostProvider, type DocumentHost } from '../../../../../src/modu
 import { useWorkspaceStore } from '../../../../../src/modules/workspace/view';
 import { EditorView } from '@codemirror/view';
 
+vi.mock('office-lite', () => ({ renderOffice: vi.fn() }));
+
 vi.mock('../../../../../src/modules/review/view/diff/MergeDiff', () => ({
   MergeDiff: ({ after }: { after: string }) => <code>{after}</code>,
 }));
@@ -215,3 +217,51 @@ it('会话 Markdown 差异可引用选中文本，切换源码保留分栏宽度
     vi.unstubAllGlobals();
   }
 });
+
+it.each(['docx', 'pptx', 'xlsx'])(
+  'renders the stored %s version instead of opening the current file',
+  async (format) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient();
+    const target = {
+      kind: 'project-snapshot',
+      projectId: '00000000-0000-0000-0000-000000000001',
+      eventId: 'a'.repeat(40),
+      path: `/repo/report.${format}`,
+    } as const;
+    const bytes = new Uint8Array([80, 75, 3, 4]);
+    client.setQueryData(['review', 'project-review', target], { bytes, exists: true });
+    const engine = await import('office-lite');
+    const render = vi
+      .mocked(engine.renderOffice)
+      .mockResolvedValue({ warnings: [], destroy: vi.fn() });
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <ReviewTab groupId="primary" tabId={reviewTabId(target)} />
+          </QueryClientProvider>,
+        ),
+      );
+      expect(render).toHaveBeenCalledWith(expect.any(HTMLElement), bytes, expect.anything());
+      expect(host.querySelector('[data-office-editor]')).toBeNull();
+      expect(host.querySelector('button[aria-label="分享"]')).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      client.clear();
+      render.mockReset();
+      vi.unstubAllGlobals();
+    }
+  },
+);
