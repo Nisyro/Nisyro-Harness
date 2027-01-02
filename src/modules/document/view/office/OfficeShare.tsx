@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
-  ShareIcon,
   DocumentDuplicateIcon,
   PhotoIcon,
   DocumentArrowDownIcon,
@@ -17,7 +16,6 @@ import {
   DialogTitle,
   DialogDescription,
 } from '../../../../ui/Dialog';
-import { DocumentToolbarButton } from '../../../../ui/DocumentToolbar';
 import { FileIcon } from '../../../../ui/FileIcon';
 import { formatBytes } from '../../../../ui/format-bytes';
 import { Button } from '../../../../ui/Button';
@@ -80,15 +78,20 @@ export function OfficeShare(props: ShareProps) {
   const ready = !!file.data && !action.isPending;
   return (
     <>
-      <DocumentToolbarButton
-        label={t('document.office_share')}
+      <Button
+        size="sm"
+        variant="ghost"
+        className="text-ink"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={t('document.office_share')}
         onClick={() => {
           setOpen(true);
           file.mutate();
         }}
       >
-        <ShareIcon />
-      </DocumentToolbarButton>
+        {t('document.office_share')}
+      </Button>
       <Dialog
         open={open}
         onOpenChange={(value) => {
@@ -97,7 +100,7 @@ export function OfficeShare(props: ShareProps) {
         }}
       >
         <DialogContent width="narrow">
-          <DialogHeader>
+          <DialogHeader className="pl-4">
             <DialogTitle>{t('document.office_send')}</DialogTitle>
             <DialogClose />
           </DialogHeader>
@@ -108,7 +111,7 @@ export function OfficeShare(props: ShareProps) {
               event.preventDefault();
               if (ready) action.mutate('drag');
             }}
-            className="mt-4 flex select-none items-center gap-2 rounded-panel border border-line bg-inset p-3 aria-disabled:opacity-60 [&[draggable=true]]:cursor-grab"
+            className="mt-3 flex select-none items-center gap-3 rounded-panel border border-line bg-inset p-3 aria-disabled:opacity-60 [&[draggable=true]]:cursor-grab"
             aria-disabled={!ready}
           >
             <div className="flex shrink-0 -space-x-3 text-ink-3">
@@ -131,16 +134,20 @@ export function OfficeShare(props: ShareProps) {
               {errorMessage(file.error)}
             </p>
           )}
-          <div className="mt-2 grid gap-1" aria-busy={action.isPending}>
+          <div
+            className="mt-3 grid gap-1 rounded-panel border border-line p-1"
+            aria-busy={action.isPending}
+          >
             {actions.map(([kind, Icon, label]) => (
               <Button
                 key={kind}
                 variant="ghost"
-                className="w-full justify-start gap-3"
+                size="lg"
+                className="w-full justify-start gap-3 rounded-control text-ink"
                 disabled={!ready}
                 onClick={() => action.mutate(kind)}
               >
-                <Icon />
+                <Icon className="size-5 text-ink-2" />
                 {t(label)}
               </Button>
             ))}

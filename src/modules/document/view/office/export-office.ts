@@ -1,16 +1,11 @@
 import { DocumentClient } from '@p10node/office-engine';
-import { zipSync } from 'fflate';
+import { fromPortable, pageToSvg, type Page } from '@p10node/office-engine/core';
 import { t } from '../../../../core/protocol/i18n';
 import { documentClient } from '../client';
 
-interface Page {
-  w: number;
-  h: number;
-  svg: string;
-}
-
 function imageSource(page: Page) {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(page.svg)}`;
+  const svg = pageToSvg(page, { words: true });
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 async function png(page: Page) {
@@ -50,10 +45,8 @@ export async function exportOffice(name: string, bytes: Uint8Array, kind: 'pdf' 
     worker: false,
   });
   try {
-    const result = await client.call('pages.svg');
-    if (!('pages' in result) || !result.pages.length) throw new Error(t('document.office_invalid'));
-    if (result.total !== result.pages.length) throw new Error(t('document.office_export_limit'));
-    const { pages } = result;
+    const pages = await fromPortable(await client.call('pages'));
+    if (!pages.length) throw new Error(t('document.office_invalid'));
     if (kind === 'pdf')
       return await documentClient.exportDocument({ format: 'pdf', title, html: printable(pages) });
     if (pages.length === 1)
@@ -62,14 +55,9 @@ export async function exportOffice(name: string, bytes: Uint8Array, kind: 'pdf' 
         title,
         bytes: await png(pages[0]!),
       });
-    const images: Record<string, Uint8Array> = {};
-    for (const [i, page] of pages.entries())
-      images[`${String(i + 1).padStart(3, '0')}.png`] = await png(page);
-    return await documentClient.exportDocument({
-      format: 'zip',
-      title,
-      bytes: zipSync(images, { level: 0 }),
-    });
+    const images: Uint8Array<ArrayBuffer>[] = [];
+    for (const page of pages) images.push(await png(page));
+    return await documentClient.exportDocument({ format: 'images', title, images });
   } finally {
     client.destroy();
   }

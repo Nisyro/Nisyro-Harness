@@ -2469,7 +2469,6 @@ export const messages: Record<string, string> = {
   'document.office_image': 'Export as image',
   'document.office_pdf': 'Export as PDF',
   'document.office_share_failed': 'Could not share file',
-  'document.office_export_limit': 'The document is too large to export in full.',
   'document.office_present': 'Present slides',
   'document.office_present_end': 'End of slide show',
   'document.office_present_exit': 'Click to exit',

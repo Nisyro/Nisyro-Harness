@@ -2226,7 +2226,6 @@ export const messages: Record<string, string> = {
   'document.office_image': '导出为图片',
   'document.office_pdf': '导出为 PDF',
   'document.office_share_failed': '无法分享文件',
-  'document.office_export_limit': '文档过大，无法完整导出。',
   'document.office_present': '演示幻灯片',
   'document.office_present_end': '放映结束',
   'document.office_present_exit': '单击退出放映',

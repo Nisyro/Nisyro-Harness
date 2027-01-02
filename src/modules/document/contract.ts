@@ -92,9 +92,14 @@ export const documentContract = defineContract(
     exportDocument: {
       input: z.discriminatedUnion('format', [
         z.object({ format: z.literal('pdf'), title, html: z.string().max(200_000_000) }),
+        z.object({
+          format: z.literal('images'),
+          title: title.regex(/^[^<>:"/\\|?*\p{Cc}]+$/u),
+          images: z.array(z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength > 0)).min(2),
+        }),
         z.object({ format: z.literal('md'), title, text: z.string().max(200_000_000) }),
         z.object({
-          format: z.enum(['docx', 'png', 'zip']),
+          format: z.enum(['docx', 'png']),
           title,
           bytes: z.instanceof(Uint8Array).refine((value) => value.byteLength > 0),
         }),
