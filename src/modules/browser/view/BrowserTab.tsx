@@ -978,6 +978,7 @@ function Page({
         </div>
       ) : (
         <div
+          data-browser-adaptive={devicePreset ? undefined : ''}
           className={cn(
             'flex min-h-0 flex-1 flex-col',
             devicePreset &&
@@ -1025,7 +1026,7 @@ function Page({
             data-device-stage={devicePreset ? '' : undefined}
             className={cn(
               'relative flex min-h-0 min-w-0 flex-1',
-              devicePreset && 'items-center justify-center p-3',
+              devicePreset && 'mb-(--browser-chat-inset) items-center justify-center p-3',
             )}
           >
             <div

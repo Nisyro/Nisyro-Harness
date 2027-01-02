@@ -280,7 +280,7 @@
   background-color: var(--wallpaper-reply);
   backdrop-filter: var(--wallpaper-filter);
 }
-:root[data-wallpaper] [data-browser-toolbar='page'] {
+:root[data-wallpaper] [data-browser-toolbar='page']:has(+ [data-browser-adaptive]) {
   background-color: var(--wallpaper-glass);
   backdrop-filter: var(--glass-filter);
 }

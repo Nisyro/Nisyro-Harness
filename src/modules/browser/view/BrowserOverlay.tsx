@@ -42,7 +42,7 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
       setContainer(null);
       return;
     }
-    const pane = marker.closest('[role=tabpanel]');
+    const pane = marker.closest<HTMLElement>('[role=tabpanel]');
     const host = kind === 'comment' ? marker.parentElement : pane;
     if (!host || !pane) {
       setContainer(null);
@@ -63,6 +63,12 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
     let last = '';
     let panel: HTMLElement | null = null;
     let previewNode: HTMLElement | null = null;
+    let composer: HTMLElement | null = null;
+    const setInset = (value: number) => {
+      const inset = value > 0 ? Math.ceil(value) + 'px' : '';
+      if (pane.style.getPropertyValue('--browser-chat-inset') !== inset)
+        pane.style.setProperty('--browser-chat-inset', inset);
+    };
     let target = anchor;
     let manual: Pick<CommentRect, 'x' | 'y'> | undefined;
     let position = { x: 0, y: 0 };
@@ -91,6 +97,15 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
         panel = next;
         if (panel) resize.observe(panel);
       }
+      if (kind === 'chat') {
+        const nextComposer = panel?.querySelector<HTMLElement>('[data-floating-composer]') ?? null;
+        if (composer !== nextComposer) {
+          if (composer) resize.unobserve(composer);
+          composer = nextComposer;
+          if (composer) resize.observe(composer);
+        }
+        if (!panel || panel.hasAttribute('data-floating-chat-toggle')) setInset(0);
+      }
       if (
         !panel ||
         !rect.width ||
@@ -107,6 +122,17 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
         root.style.width = rect.width + 'px';
         root.style.height = rect.height + 'px';
         const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = panel;
+        if (!panel.hasAttribute('data-floating-chat-toggle')) {
+          const header = panel.querySelector('header');
+          const history =
+            panel.dataset.floatingMode === 'expanded' && header && composer
+              ? Math.max(
+                  0,
+                  composer.getBoundingClientRect().top - header.getBoundingClientRect().bottom,
+                )
+              : 0;
+          setInset(rect.height - y - history);
+        }
         const blur =
           style.backdropFilter === 'none'
             ? 0
@@ -340,7 +366,10 @@ export function BrowserOverlay({ kind, tab, anchor, children }: Props) {
       resize.disconnect();
       pane.removeEventListener('browser-chat-size', measure);
       document.removeEventListener('visibilitychange', measure);
-      if (kind === 'chat') chats.delete(pane);
+      if (kind === 'chat') {
+        chats.delete(pane);
+        setInset(0);
+      }
       if (!child.closed) child.close();
     };
   });

@@ -741,6 +741,7 @@ function ChatSessionView({
       {!subagent &&
         (floating ? (
           <div
+            data-floating-composer=""
             className="flex min-h-floating-chat-row shrink-0 flex-col justify-center"
             onFocus={(event) => {
               if (conversation && event.target.matches('[contenteditable="true"]'))

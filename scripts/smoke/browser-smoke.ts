@@ -243,6 +243,43 @@ async function run(window: BrowserWindow) {
       await wc.executeJavaScript('document.documentElement.style.cssText=""');
     }
   }
+  const floating = '[data-floating-chat]';
+  const editor = '[data-browser-comment-popover]';
+  const layer = async (kind: string) => {
+    for (const { child } of children(window.contentView)) {
+      if (
+        child.webContents.getURL() === 'about:blank' &&
+        (await child.webContents.executeJavaScript(
+          'window.name.startsWith(' + JSON.stringify('nisyro-' + kind + '-') + ')',
+        ))
+      )
+        return child;
+    }
+    return null;
+  };
+  const inLayer = async (kind: string, code: string) =>
+    (await layer(kind))?.webContents.executeJavaScript(code);
+  const click = (selector: string) => {
+    const code = 'document.querySelector(' + JSON.stringify(selector) + ').click()';
+    return selector.startsWith(floating)
+      ? inLayer('chat', code)
+      : selector.startsWith(editor)
+        ? inLayer('comment', code)
+        : js(code);
+  };
+  const clearToolbar = () =>
+    js(`(() => {
+    const style=getComputedStyle(document.querySelector('[data-browser-toolbar]'));
+    return style.backgroundColor==='rgba(0, 0, 0, 0)' && style.backdropFilter==='none';
+  })()`);
+  const glassToolbar = () =>
+    js(`(() => {
+    const toolbar=getComputedStyle(document.querySelector('[data-browser-toolbar=page]'));
+    const sidebar=getComputedStyle(document.querySelector('.app-sidebar'));
+    return toolbar.backgroundColor===sidebar.backgroundColor &&
+      toolbar.backdropFilter.includes('blur('+toolbar.getPropertyValue('--glass-blur').trim()+')');
+  })()`);
+  await wait(glassToolbar, 'glass toolbar next to web content');
   const deviceBar = '[data-browser-device-bar]';
   await js(
     `document.querySelector('button[aria-label="更多浏览器操作"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}))`,
@@ -303,15 +340,63 @@ async function run(window: BrowserWindow) {
       js(`(() => {
     const surface=document.querySelector('[data-device-stage]').parentElement;
     const preview=getComputedStyle(surface);
-    const toolbar=getComputedStyle(document.querySelector('[data-browser-toolbar=page]'));
-    const sidebar=getComputedStyle(document.querySelector('.app-sidebar'));
     return preview.backgroundColor==='rgba(0, 0, 0, 0)' &&
-      preview.backdropFilter===preview.getPropertyValue('--wallpaper-chat-filter').trim() &&
-      toolbar.backgroundColor===sidebar.backgroundColor &&
-      toolbar.backdropFilter.includes('blur('+toolbar.getPropertyValue('--glass-blur').trim()+')');
+      preview.backdropFilter===preview.getPropertyValue('--wallpaper-chat-filter').trim();
   })()`),
-    'light chat blur on preview and glass on browser toolbar',
+    'light chat blur on preview',
   );
+  await wait(clearToolbar, 'transparent toolbar above device controls');
+  const stageBottom = () =>
+    js('document.querySelector("[data-device-stage]").getBoundingClientRect().bottom');
+  const paneBottom = () =>
+    js(
+      'document.querySelector("[data-device-stage]").closest("[role=tabpanel]").getBoundingClientRect().bottom',
+    );
+  const compactFits = async () => {
+    const chat = await layer('chat');
+    const top = await inLayer(
+      'chat',
+      'document.querySelector("[data-floating-mode=compact]")?.getBoundingClientRect().top',
+    );
+    return (
+      chat &&
+      Math.abs(
+        chat.getBounds().y / window.webContents.getZoomFactor() + top - (await stageBottom()),
+      ) <= 1 &&
+      (await previewFits(375, 667))
+    );
+  };
+  await wait(compactFits, 'device preview above compact chat');
+  const compactBottom = await stageBottom();
+  const expandButton = floating + ' header button[aria-expanded]';
+  await click(expandButton);
+  await wait(
+    async () =>
+      (await inLayer('chat', '!!document.querySelector("[data-floating-mode=expanded]")')) &&
+      Math.abs((await stageBottom()) - compactBottom) <= 1 &&
+      (await previewFits(375, 667)),
+    'expanded history keeps compact inset',
+  );
+  await capture('browser-device-expanded');
+  await click(expandButton);
+  await wait(compactFits, 'restore compact inset');
+  await inLayer(
+    'chat',
+    `document.querySelector('[data-floating-options]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`,
+  );
+  await wait(
+    () => inLayer('chat', '!!document.querySelector("[role=menuitem]")'),
+    'minimize preview chat menu',
+  );
+  await inLayer('chat', 'document.querySelector("[role=menuitem]").click()');
+  await wait(
+    async () =>
+      Math.abs((await stageBottom()) - (await paneBottom())) <= 1 && (await previewFits(375, 667)),
+    'minimized chat frees device preview',
+  );
+  await capture('browser-device-minimized');
+  await inLayer('chat', 'document.querySelector("[data-floating-chat-toggle]").click()');
+  await wait(compactFits, 'restored chat reserves compact inset');
   await capture('browser-device-portrait');
   const handle = await js(
     `(() => {const r=document.querySelector('[data-device-resize=right]').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`,
@@ -353,30 +438,6 @@ async function run(window: BrowserWindow) {
     () => embedded.getBounds().y > 0 && views().some(({ child }) => child === embedded),
     'adaptive preview restores square top',
   );
-  const floating = '[data-floating-chat]';
-  const editor = '[data-browser-comment-popover]';
-  const layer = async (kind: string) => {
-    for (const { child } of children(window.contentView)) {
-      if (
-        child.webContents.getURL() === 'about:blank' &&
-        (await child.webContents.executeJavaScript(
-          'window.name.startsWith(' + JSON.stringify('nisyro-' + kind + '-') + ')',
-        ))
-      )
-        return child;
-    }
-    return null;
-  };
-  const inLayer = async (kind: string, code: string) =>
-    (await layer(kind))?.webContents.executeJavaScript(code);
-  const click = (selector: string) => {
-    const code = 'document.querySelector(' + JSON.stringify(selector) + ').click()';
-    return selector.startsWith(floating)
-      ? inLayer('chat', code)
-      : selector.startsWith(editor)
-        ? inLayer('comment', code)
-        : js(code);
-  };
   const livePage = async () => {
     const rect = await js(
       'document.querySelector("[data-browser-tab]").getBoundingClientRect().toJSON()',
@@ -394,6 +455,7 @@ async function run(window: BrowserWindow) {
     () => inLayer('chat', '!!document.querySelector("[data-floating-mode=compact]")'),
     'compact browser chat',
   );
+  await wait(glassToolbar, 'restore glass above adaptive web content');
   await wait(livePage, 'compact live viewport');
   const compactHeight = embedded.getBounds().height;
   const chatLayer = await layer('chat');
@@ -909,6 +971,7 @@ async function run(window: BrowserWindow) {
       ),
     'bookmarks and recent pages',
   );
+  await wait(clearToolbar, 'transparent toolbar above history');
   await capture('browser-library');
   assert.equal(
     await js(
@@ -1330,9 +1393,12 @@ async function run(window: BrowserWindow) {
     'agent page beside chat',
   );
   assert.equal((await state()).tabs.length, 2);
-  assert.equal(
-    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
-    'Agent draft',
+  await wait(
+    async () =>
+      (await view()?.webContents.executeJavaScript(
+        'document.querySelector("output")?.textContent',
+      )) === 'Agent draft',
+    'live browser view with submitted agent draft',
   );
   await capture('browser-agent');
   await js('document.querySelector("[data-activity-toggle]").click()');
@@ -1369,9 +1435,12 @@ async function run(window: BrowserWindow) {
     () => js('!document.querySelector("[data-browser-activity]")'),
     'dismiss agent activity',
   );
-  assert.equal(
-    await view()?.webContents.executeJavaScript('document.querySelector("output").textContent'),
-    'Agent draft',
+  await wait(
+    async () =>
+      (await view()?.webContents.executeJavaScript(
+        'document.querySelector("output")?.textContent',
+      )) === 'Agent draft',
+    'live browser view with submitted agent draft',
   );
   const beforeProgress = await state();
   const targetTab = beforeProgress.active;
