@@ -401,7 +401,6 @@ CI 在 PR 创建、提交更新、重新打开和推送到 `main` 时运行。
 - 分流按改动路径：纯文档不构建应用，workflow 改动额外跑 zizmor 与 actionlint，应用源码与内置 Markdown 资源触发完整检查。精确规则以 `ci.yml` 的 filters 为准。
 - 类型检查由 quality 执行一次；Windows 与 macOS 用 `build:bundle` 构建并分别运行测试，Windows 打包复用 test 的 out 产物。本地 `build`、`check` 与打包命令仍包含类型检查。
 - 普通 CI 缓存 pnpm store，依赖安装仍使用 `--frozen-lockfile`；发布任务不使用依赖缓存。
-- [发布工作流](../.github/workflows/release.yml) 按同一标签提交构建 Windows x64 和 Apple Silicon 包。默认复用 macOS 验证任务生成预览版。开启 `RELEASE_MACOS=true` 后必须签名和公证，失败即停止。两个平台的校验均通过才创建发布草稿。详见[发布流程](RELEASE.md)。
 - helper 被选中时平台任务必须等它成功并下载当次产物；**不能因为 helper 合理跳过就跳过平台任务**。
 - `CI required` 始终汇总：被选中的必须成功，未选中的必须 skipped。入口不使用顶层路径过滤，否则文档 PR 的必需检查会一直 Pending。
 - 路径分流可能遗漏隐含的平台依赖——新增运行时入口或资源目录时同步更新 filters。
@@ -441,7 +440,7 @@ CI 在 PR 创建、提交更新、重新打开和推送到 `main` 时运行。
 | Shell 与环境   | 终端用用户的登录 shell；Agent 用 Mac 系统 Bash、SSH、Git，不执行登录 shell      | 只写在 Zsh 初始化里的 SDK 环境终端可见、Agent 不一定可见；暂不随包引入另一套 Bash/GNU 工具链 |
 | PPTX 预览      | Mac 仅系统默认应用打开                                                          | Mac 不显示导出按钮，主进程提前拒绝转换                                                       |
 | Agent 文档读取 | 两端共用内置本地引擎（`@p10node/office-engine` + `pdfjs-dist`），不装本机运行时 | 离线可用，无需 Token 或上传原文件；升级时自动清理旧版残留                                    |
-| 分发与凭据     | Windows x64 安装包未签名；macOS arm64 默认未签名，签名模式须公证                | Gatekeeper 首启与两版升级未验收                                                              |
+| 分发与凭据     | Windows x64 安装包未签名；macOS arm64 预览产物需签名并公证                      | Gatekeeper 首启与两版升级未验收                                                              |
 
 **未验收**：Mac 的实际登录启动、系统级键位冲突、多显示器与动画表现；Windows 实机、真实 SSH 与 VS Code Remote-SSH 链路。模拟的平台分支测试不能替代实机回归。
 

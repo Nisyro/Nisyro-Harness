@@ -32,7 +32,7 @@ _示例：新同事照着 README 启动项目，第一条命令就报错。把�
 
 安装包未签名，Windows 可能显示安全提示。请从同一发布页下载 `Nisyro-1.1.0-win-x64.exe` 和 `SHA256SUMS-win-x64`。在下载目录用 PowerShell 运行 `Get-FileHash .\Nisyro-1.1.0-win-x64.exe -Algorithm SHA256`，与校验文件中的值比对，一致后再安装。
 
-Apple Silicon Mac 用户可[从官网下载预览版](https://nisyro.com/#download)，也可[从源码运行](#从源码运行)。1.1.0 的 DMG 和 ZIP 未使用 Apple Developer ID 签名，也未经 Apple 公证。macOS 可能阻止首次打开。请用同一版本中的 `SHA256SUMS-mac-arm64` 核对下载文件。
+Apple Silicon Mac 用户可以[从源码运行预览版](#从源码运行)。1.1.0 不提供 macOS 安装包。
 
 首版使用独立的应用数据目录和工作目录，不导入 Dela 或旧版数据。从 1.0.0 升级时，请先从 [OpenList](https://openlist.frameneo.com/@s/nisyro) 或 [GitHub Releases](https://github.com/Nisyro/Nisyro-Harness/releases/latest) 手动安装 1.1.0。从 1.0.1 开始，Windows 正式版会检查更新，由你选择何时下载和安装。暂不提供 Intel Mac 和 Linux 桌面版。
 
