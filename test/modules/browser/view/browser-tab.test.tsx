@@ -67,6 +67,19 @@ function sampleSelection(): CommentSelection {
       backgroundAlpha: 0,
       opacity: 100,
       borderRadius: 12,
+      borderColor: '#000000',
+      borderWidth: 0,
+      visible: true,
+      width: 256.2,
+      height: 41,
+      paddingTop: 16,
+      paddingRight: 12,
+      paddingBottom: 0,
+      paddingLeft: 16,
+      marginTop: 0,
+      marginRight: 0,
+      marginBottom: 0,
+      marginLeft: 0,
     },
     diff: [],
   };
@@ -89,12 +102,9 @@ beforeEach(() => {
   api['browser:commentMode'] = vi.fn(async () => undefined);
   api['browser:commentClear'] = vi.fn(async () => undefined);
   api['browser:commentApplyStyle'] = vi.fn(async () => ({
-    selection: {
-      ...sampleSelection(),
-      styles: { ...sampleSelection().styles, fontSize: 18 },
-      diff: [{ property: 'font-size', before: '14px', after: '18px' }],
-    },
-    snapshot: 'data:image/png;base64,BBBB',
+    ...sampleSelection(),
+    styles: { ...sampleSelection().styles, fontSize: 18 },
+    diff: [{ property: 'font-size', before: '14px', after: '18px' }],
   }));
   api['browser:commentCommit'] = vi.fn(async () => ({
     commentId: 'c-1',
@@ -105,7 +115,6 @@ beforeEach(() => {
     },
   }));
   api['browser:commentRemove'] = vi.fn(async () => undefined);
-  api['browser:wheel'] = vi.fn(async () => undefined);
   vi.stubGlobal('nisyro', nisyro);
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const state: BrowserState = {
@@ -192,7 +201,7 @@ describe('viewport snapshot backing', () => {
     node.remove();
   });
 
-  it('sends bottomCut without freezing the page when compact floating chat sits over the bottom', async () => {
+  it('keeps the full viewport for compact and expanded floating chat', async () => {
     const placements: unknown[] = [];
     api['browser:placement'] = vi.fn(async ({ bounds }: { bounds: unknown }) => {
       placements.push(bounds);
@@ -218,8 +227,15 @@ describe('viewport snapshot backing', () => {
       y: 40,
       width: 800,
       height: 600,
-      bottomCut: 56,
     });
+    pill.getBoundingClientRect = () => new DOMRect(120, 230, 560, 402);
+    pill.setAttribute('data-floating-mode', 'expanded');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(placements).toHaveLength(1);
+    pill.remove();
+    await vi.waitFor(() => expect(placements.at(-1)).toMatchObject({ height: 600 }));
+    expect(placements).not.toContain(null);
+    expect(node.querySelector('[data-browser-bottom-strip]')).toBeNull();
     expect(api['browser:snapshot']).not.toHaveBeenCalled();
 
     stop();
@@ -227,7 +243,7 @@ describe('viewport snapshot backing', () => {
     node.remove();
   });
 
-  it('sends bottomCut without freezing when the minimized bottom-right floating chat toggle sits over the page', async () => {
+  it('does not crop the viewport for the minimized chat toggle', async () => {
     const placements: unknown[] = [];
     api['browser:placement'] = vi.fn(async ({ bounds }: { bounds: unknown }) => {
       placements.push(bounds);
@@ -252,7 +268,6 @@ describe('viewport snapshot backing', () => {
       y: 40,
       width: 800,
       height: 600,
-      bottomCut: 52,
     });
     expect(api['browser:snapshot']).not.toHaveBeenCalled();
 
@@ -287,11 +302,7 @@ describe('viewport snapshot backing', () => {
     const stopLeft = viewport(left, 'split-left');
     const stopRight = viewport(right, 'split-right');
     await act(async () => {
-      emitEvent('browser:bottomStrip', {
-        id: 'split-right',
-        dataUrl: 'data:image/jpeg;base64,STRIP',
-        height: 56,
-      });
+      pill.appendChild(document.createElement('span'));
       await new Promise((resolve) => setTimeout(resolve, 40));
     });
 
@@ -305,7 +316,7 @@ describe('viewport snapshot backing', () => {
     right.remove();
   });
 
-  it('ignores tooltips inside the bottomCut strip so hovering floating chat controls does not detach the page', async () => {
+  it('ignores tooltips belonging to floating chat so hovering floating chat controls does not detach the page', async () => {
     const node = document.createElement('div');
     node.getBoundingClientRect = () => new DOMRect(0, 40, 800, 600);
     Object.defineProperty(node, 'checkVisibility', { value: () => true });
@@ -325,7 +336,7 @@ describe('viewport snapshot backing', () => {
     const tooltip = document.createElement('div');
     tooltip.setAttribute('role', 'tooltip');
     tooltip.getBoundingClientRect = () => new DOMRect(200, 565, 120, 28);
-    document.body.appendChild(tooltip);
+    pill.appendChild(tooltip);
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -413,7 +424,6 @@ describe('BrowserTabView comment mode and menu', () => {
       emitEvent('browser:commentPicked', {
         id: tabId,
         selection: sampleSelection(),
-        snapshot: 'data:image/png;base64,PICKED',
       });
     });
 
@@ -425,6 +435,18 @@ describe('BrowserTabView comment mode and menu', () => {
     expect(styleToggle.getAttribute('aria-pressed')).toBe('true');
     expect(popover.textContent).toContain('textarea.Input__tQsThG');
 
+    const size = popover.querySelector<HTMLInputElement>('input[inputmode=decimal]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(size, '18');
+      size.dispatchEvent(new Event('input', { bubbles: true }));
+      popover.querySelector<HTMLButtonElement>('section button[aria-pressed=false]')!.click();
+    });
+    expect(api['browser:commentApplyStyle']).toHaveBeenCalledWith({
+      id: tabId,
+      patch: { fontSize: 18 },
+    });
+    expect(api['browser:commentApplyStyle']).toHaveBeenCalledTimes(2);
+    expect(api['browser:snapshot']).not.toHaveBeenCalled();
     const textarea = popover.querySelector<HTMLTextAreaElement>('textarea')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
@@ -465,7 +487,6 @@ describe('BrowserTabView comment mode and menu', () => {
       emitEvent('browser:commentPicked', {
         id: tabId,
         selection: { ...sampleSelection(), commentId: 'c-1', initialComment: '把这里字号改大一点' },
-        snapshot: 'data:image/png;base64,REOPEN',
       });
     });
     const reopened = host.querySelector('[data-browser-comment-popover]')!;

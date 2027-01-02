@@ -100,6 +100,79 @@ describe('commentOverlay', () => {
     expect(document.getElementById('__nisyro-comment-overlay')).toBeNull();
   });
 
+  it('previews zero values and restores the exact inline priority on cancel', () => {
+    const child = container.querySelector('p')!;
+    child.style.setProperty('font-size', '16px', 'important');
+    child.style.borderRadius = '9999px';
+    runOverlay({ action: 'enable' });
+    commentSelectionSchema.parse(runOverlay({ action: 'pick', x: 1, y: 1 }));
+    const result = commentSelectionSchema.parse(
+      runOverlay({ action: 'applyStyle', patch: { opacity: 0, lineHeight: 0, fontSize: 24 } }),
+    );
+    expect(result.styles).toMatchObject({ opacity: 0, lineHeight: 0, fontSize: 24 });
+    expect(result.diff.map((item) => item.property)).toEqual(
+      expect.arrayContaining(['opacity', 'line-height', 'font-size']),
+    );
+    runOverlay({ action: 'clear', revert: true });
+    expect(child.style.fontSize).toBe('16px');
+    expect(child.style.getPropertyPriority('font-size')).toBe('important');
+    expect(child.style.borderRadius).toBe('9999px');
+  });
+
+  it('records box styles, preserves mixed edges and restores the original inline CSS', () => {
+    const child = container.querySelector('p')!;
+    child.style.cssText =
+      'width:256.2px;height:41px;padding:16px 12px 0 16px;margin:0;border:0 solid black';
+    runOverlay({ action: 'enable' });
+    const pick = commentSelectionSchema.parse(runOverlay({ action: 'pick', x: 5, y: 5 }));
+    expect(pick.styles).toMatchObject({
+      width: 256.2,
+      height: 41,
+      paddingTop: 16,
+      paddingRight: 12,
+      paddingBottom: 0,
+      paddingLeft: 16,
+      visible: true,
+    });
+    const patch = {
+      width: 213.5,
+      height: 71,
+      paddingTop: 5,
+      paddingRight: 6,
+      paddingLeft: 7,
+      paddingBottom: 8,
+      marginTop: -10,
+      marginLeft: 9,
+      marginBottom: 4,
+      marginRight: 7,
+      borderWidth: 3,
+      borderColor: '#123456',
+      visible: false,
+    };
+    const updated = commentSelectionSchema.parse(runOverlay({ action: 'applyStyle', patch }));
+    expect(updated.styles).toMatchObject(patch);
+    expect(updated.diff.map((item) => item.property)).toEqual(
+      expect.arrayContaining([
+        'width',
+        'height',
+        'border-width',
+        'border-color',
+        'visibility',
+        'padding-top',
+        'padding-right',
+        'padding-bottom',
+        'padding-left',
+        'margin-top',
+        'margin-right',
+        'margin-bottom',
+        'margin-left',
+      ]),
+    );
+    runOverlay({ action: 'clear', revert: true });
+    const again = commentSelectionSchema.parse(runOverlay({ action: 'pick', x: 5, y: 5 }));
+    expect(again.styles).toEqual(pick.styles);
+  });
+
   it('persists committed comments with markers, reopens saved comments, and reverts on removal', () => {
     runOverlay({ action: 'enable' });
     runOverlay({ action: 'pick', x: 10, y: 10, zoom: 1, selectionId: 'sel-a' });
@@ -122,6 +195,9 @@ describe('commentOverlay', () => {
     expect(reopened.commentId).toBe('c-1');
     expect(reopened.initialComment).toBe('放大标题字号');
     expect(reopened.styles.fontSize).toBe(20);
+    runOverlay({ action: 'applyStyle', patch: { fontSize: 30 } });
+    runOverlay({ action: 'clear', revert: true });
+    expect(child.style.fontSize).toBe('20px');
 
     runOverlay({ action: 'removeSaved', commentId: 'c-1', revert: true });
     expect(child.style.fontSize).toBe('14px');

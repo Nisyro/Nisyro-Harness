@@ -101,7 +101,10 @@ async function run(window: BrowserWindow) {
     }
     return result;
   }
-  const views = () => children(window.contentView);
+  const views = () =>
+    children(window.contentView).filter(
+      ({ child }) => child.webContents.getURL() !== 'about:blank',
+    );
   const nativeFrame = async (width: number, height: number) => {
     const sources = await desktopCapturer.getSources({
       types: ['window'],
@@ -216,7 +219,9 @@ async function run(window: BrowserWindow) {
     );
     const inset = Math.floor((radius * window.webContents.getZoomFactor()) / 6);
     assert.ok(inset > 0);
-    await wc.executeJavaScript('document.documentElement.style.background = "rgb(240,20,30)"');
+    await wc.executeJavaScript(
+      'document.documentElement.style.cssText = "background:rgb(240,20,30);scrollbar-width:none"',
+    );
     try {
       await wait(async () => {
         const frame = await nativeFrame(width, height);
@@ -235,9 +240,220 @@ async function run(window: BrowserWindow) {
         );
       }, 'native web content square at the top and clipped at both bottom corners');
     } finally {
-      await wc.executeJavaScript('document.documentElement.style.removeProperty("background")');
+      await wc.executeJavaScript('document.documentElement.style.cssText=""');
     }
   }
+  const floating = '[data-floating-chat]';
+  const editor = '[data-browser-comment-popover]';
+  const layer = async (kind: string) => {
+    for (const { child } of children(window.contentView)) {
+      if (
+        child.webContents.getURL() === 'about:blank' &&
+        (await child.webContents.executeJavaScript(
+          'window.name.startsWith(' + JSON.stringify('nisyro-' + kind + '-') + ')',
+        ))
+      )
+        return child;
+    }
+    return null;
+  };
+  const inLayer = async (kind: string, code: string) =>
+    (await layer(kind))?.webContents.executeJavaScript(code);
+  const click = (selector: string) => {
+    const code = 'document.querySelector(' + JSON.stringify(selector) + ').click()';
+    return selector.startsWith(floating)
+      ? inLayer('chat', code)
+      : selector.startsWith(editor)
+        ? inLayer('comment', code)
+        : js(code);
+  };
+  const livePage = async () => {
+    const rect = await js(
+      'document.querySelector("[data-browser-tab]").getBoundingClientRect().toJSON()',
+    );
+    const bounds = views().find(({ child }) => child === embedded)?.bounds;
+    const zoom = window.webContents.getZoomFactor();
+    return (
+      bounds &&
+      bounds.height > 0 &&
+      Math.abs(rect.height * zoom - bounds.height) <= 1 &&
+      Math.abs(rect.width * zoom - bounds.width) <= 1
+    );
+  };
+  await wait(
+    () => inLayer('chat', '!!document.querySelector("[data-floating-mode=compact]")'),
+    'compact browser chat',
+  );
+  await wait(livePage, 'compact live viewport');
+  const compactHeight = embedded.getBounds().height;
+  await click(floating + ' header button[aria-expanded]');
+  await wait(
+    async () =>
+      embedded.getBounds().height === compactHeight &&
+      (await livePage()) &&
+      (await inLayer('chat', '!!document.querySelector("[data-floating-mode=expanded]")')),
+    'expanded live viewport',
+  );
+  await wc.executeJavaScript(
+    `const bottom=document.createElement('button');bottom.textContent='bottom';bottom.style.cssText='position:fixed;bottom:0;left:0;height:32px;margin:0';bottom.onclick=()=>bottom.dataset.clicked='yes';document.body.append(bottom);document.body.style.minHeight="160vh";true`,
+  );
+  const clickPage = async (selector: string) => {
+    const { x, y } = await wc.executeJavaScript(
+      '(() => {const r=document.querySelector(' +
+        JSON.stringify(selector) +
+        ').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()',
+    );
+    wc.focus();
+    for (const type of ['mouseDown', 'mouseUp'] as const)
+      wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+  };
+  await clickPage('body > button:last-child');
+  await wait(
+    () => wc.executeJavaScript('bottom.dataset.clicked === "yes"'),
+    'clickable page bottom',
+  );
+  await wc.executeJavaScript('bottom.remove()');
+  await wait(
+    () => wc.executeJavaScript('document.documentElement.scrollHeight > innerHeight'),
+    'scrollable fixture',
+  );
+  await wait(async () => {
+    if (await wc.executeJavaScript('scrollY > 0')) return true;
+    wc.focus();
+    wc.sendInputEvent({ type: 'mouseMove', x: 40, y: 40 });
+    wc.sendInputEvent({
+      type: 'mouseWheel',
+      x: 40,
+      y: 40,
+      deltaY: -160,
+      deltaX: 0,
+      canScroll: true,
+    });
+    return false;
+  }, 'scrolling with expanded chat');
+  await wc.executeJavaScript('scrollTo(0,0);document.body.style.minHeight=""');
+  await wait(() => wc.executeJavaScript('scrollY === 0'), 'restore scroll');
+  await click(floating + ' header button[aria-expanded]');
+  await wait(
+    async () => embedded.getBounds().height === compactHeight && (await livePage()),
+    'restored live viewport',
+  );
+  await click('[data-browser-comment-toggle]');
+  await wait(
+    () => wc.executeJavaScript('!!document.getElementById("__nisyro-comment-overlay")'),
+    'comment overlay',
+  );
+  await clickPage('h2');
+  await wait(
+    () => inLayer('comment', '!!document.querySelector("[data-browser-comment-popover]")'),
+    'comment editor',
+  );
+  await click(editor + ' button[aria-pressed]');
+  assert.equal(embedded.getBounds().height, compactHeight);
+  await wait(livePage, 'live comment preview');
+  const panelFits = async () => {
+    const panel = (await layer('comment'))?.getBounds();
+    const page = views().find(({ child }) => child === embedded)?.bounds;
+    if (!panel || !page || panel.height < 100) return false;
+    const target = await wc.executeJavaScript(
+      'document.querySelector("h2").getBoundingClientRect().toJSON()',
+    );
+    return (
+      panel.x >= page.x &&
+      panel.x + panel.width <= page.x + page.width + 1 &&
+      (panel.y >= page.y + target.bottom ||
+        panel.x >= page.x + target.right ||
+        panel.x + panel.width <= page.x + target.left ||
+        panel.y + panel.height <= page.y + target.top) &&
+      panel.y + panel.height <= page.y + page.height + 1 &&
+      (await inLayer(
+        'comment',
+        `(() => {
+      const panel=document.querySelector('[data-browser-comment-popover]');
+      return panel.scrollWidth===panel.clientWidth && panel.children[1].scrollWidth===panel.children[1].clientWidth && panel.lastElementChild.getBoundingClientRect().bottom<=innerHeight+1;
+    })()`,
+      ))
+    );
+  };
+  await wait(panelFits, 'anchored comment panel');
+  await inLayer(
+    'comment',
+    `(() => {
+    const input=document.querySelector('[data-browser-comment-popover] input[inputmode=decimal]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'32');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`,
+  );
+  await wait(
+    () =>
+      wc.executeJavaScript('getComputedStyle(document.querySelector("h2")).fontSize === "32px"'),
+    'live style edit',
+  );
+  await capture('browser-comment-preview');
+  const changeBox = async (values: Record<string, string>) =>
+    inLayer(
+      'comment',
+      `(() => {
+    const groups=document.querySelectorAll('[data-browser-comment-popover] section');
+    const fields=[groups[1].querySelector('input[type=color]'),...Array.from(groups[1].querySelectorAll('input[inputmode=decimal]')).slice(-1),...groups[2].querySelectorAll('input')];
+    const names=['color','border','width','height','padding','paddingTop','paddingRight','paddingBottom','paddingLeft','margin','marginTop','marginRight','marginBottom','marginLeft'];
+    for(const [key,value] of Object.entries(${JSON.stringify(values)})) {
+      const input=fields[names.indexOf(key)];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    groups[2].scrollIntoView({block:'end'});
+  })()`,
+    );
+  await changeBox({ border: '3', width: '256.2', height: '41', padding: '16', margin: '4' });
+  await wait(
+    () => wc.executeJavaScript('document.querySelector("h2").style.paddingLeft==="16px"'),
+    'uniform padding',
+  );
+  await changeBox({ paddingRight: '12', paddingBottom: '0', marginLeft: '-5' });
+  await wait(
+    () =>
+      wc.executeJavaScript(
+        `(() => {const s=document.querySelector('h2').style;return s.width==='256.2px'&&s.height==='41px'&&s.borderTopWidth==='3px'&&s.paddingTop==='16px'&&s.paddingRight==='12px'&&s.paddingBottom==='0px'&&s.marginLeft==='-5px'&&s.marginRight==='4px'})()`,
+      ),
+    'mixed box attributes',
+  );
+  await click(editor + ' [role=switch]');
+  await wait(
+    () =>
+      wc.executeJavaScript('getComputedStyle(document.querySelector("h2")).visibility==="hidden"'),
+    'visibility switch',
+  );
+  await click(editor + ' [role=switch]');
+  await wait(
+    () =>
+      wc.executeJavaScript('getComputedStyle(document.querySelector("h2")).visibility==="visible"'),
+    'restore visibility',
+  );
+  await capture('browser-comment-spacing');
+  await js(
+    `document.querySelector('[data-browser-tab]').closest('[role=tabpanel]').style.maxWidth='410px'`,
+  );
+  await wait(
+    async () => embedded.getBounds().width <= 410 && (await livePage()) && (await panelFits()),
+    'narrow comment layout',
+  );
+  await capture('browser-comment-narrow');
+  await js(
+    `document.querySelector('[data-browser-tab]').closest('[role=tabpanel]').style.removeProperty('max-width')`,
+  );
+  await wait(livePage, 'wide comment layout');
+  await inLayer(
+    'comment',
+    `document.querySelector('[data-browser-comment-popover] textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
+  );
+  await wait(
+    () => wc.executeJavaScript('document.querySelector("h2").style.length === 0'),
+    'discard style',
+  );
+  await click('[data-browser-comment-toggle]');
+  await wait(livePage, 'restored after comment');
   const decision = wc.executeJavaScript(`confirm('Cancel this edit?')`);
   await wait(
     () =>

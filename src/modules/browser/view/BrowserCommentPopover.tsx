@@ -1,5 +1,4 @@
 import { useState, type KeyboardEvent } from 'react';
-import { useDebouncedCallback } from 'use-debounce';
 import {
   AdjustmentsHorizontalIcon,
   CheckIcon,
@@ -11,7 +10,7 @@ import { t } from '../../../core/protocol/i18n';
 import { cn } from '../../../ui/cn';
 import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../ui/Select';
+import { Switch } from '../../../ui/Switch';
 import type {
   CommentLineHeightUnit,
   CommentSelection,
@@ -104,10 +103,152 @@ function normalizeHex(input: string, fallback: string) {
   return fallback;
 }
 
+function NumberField({
+  label,
+  value,
+  onChange,
+  min = 0,
+  max = 65536,
+  prefix,
+}: {
+  label: string;
+  value: number | undefined;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  prefix?: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <div
+      className={cn(
+        'flex h-control-sm min-w-0 max-w-full items-center gap-1 rounded-control border border-line bg-surface px-2 text-ui-caption text-ink-3',
+        !prefix && 'w-20 justify-self-end',
+      )}
+    >
+      {prefix && <span>{prefix}</span>}
+      <Input
+        variant="ghost"
+        inputMode="decimal"
+        aria-label={label}
+        placeholder={t('browser.style_mixed')}
+        value={draft ?? value ?? ''}
+        onBlur={() => setDraft(null)}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          const next = Number(raw);
+          if (raw.trim() && Number.isFinite(next) && next >= min && next <= max) onChange(next);
+        }}
+        className="h-control-xs min-w-0 flex-1 px-0 text-ui-callout text-ink tabular-nums"
+      />
+      <span>px</span>
+    </div>
+  );
+}
+const sides = ['Top', 'Right', 'Bottom', 'Left'] as const;
+function Spacing({
+  kind,
+  styles,
+  patch,
+}: {
+  kind: 'padding' | 'margin';
+  styles: CommentStyles;
+  patch: (value: CommentStylePatch) => void;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const label = t('browser.style_' + kind);
+  const fields = sides.map((side) => ({
+    key: `${kind}${side}` as const,
+    label: t('browser.style_' + side.toLowerCase()),
+  }));
+  const first = styles[fields[0]!.key];
+  const min = kind === 'margin' ? -65536 : 0;
+  return (
+    <>
+      <button
+        type="button"
+        className="flex items-center gap-1 text-ui-callout text-ink-2"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {label}
+        {expanded ? (
+          <ChevronDownIcon className="size-3" />
+        ) : (
+          <ChevronRightIcon className="size-3" />
+        )}
+      </button>
+      <NumberField
+        label={label}
+        value={fields.every(({ key }) => styles[key] === first) ? first : undefined}
+        min={min}
+        onChange={(value) => patch(Object.fromEntries(fields.map(({ key }) => [key, value])))}
+      />
+      {expanded && (
+        <div className="col-start-2 grid grid-cols-2 gap-1.5">
+          {fields.map(({ key, label: side }) => (
+            <NumberField
+              key={key}
+              prefix={side}
+              label={label + ' ' + side}
+              min={min}
+              value={styles[key]}
+              onChange={(value) => patch({ [key]: value })}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+function ColorField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <div className="flex h-control-sm min-w-0 items-center gap-2 rounded-control border border-line bg-surface px-2">
+      <label
+        className="relative size-5 shrink-0 cursor-pointer overflow-hidden rounded-inline-control border border-line"
+        style={{ backgroundColor: value }}
+      >
+        <input
+          type="color"
+          aria-label={label}
+          value={value}
+          onChange={(event) => onChange(event.target.value.toUpperCase())}
+          className="absolute inset-0 cursor-pointer opacity-0"
+        />
+      </label>
+      <Input
+        variant="ghost"
+        aria-label={label}
+        value={draft ?? value}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          if (/^#[a-f0-9]{6}$/i.test(raw)) onChange(raw.toUpperCase());
+        }}
+        onBlur={() => {
+          const hex = normalizeHex(draft ?? value, value);
+          if (hex !== value) onChange(hex);
+          setDraft(null);
+        }}
+        className="h-control-xs min-w-0 flex-1 px-0 font-mono text-ui-callout"
+      />
+    </div>
+  );
+}
 export function BrowserCommentPopover({
   selection,
-  viewportWidth,
-  viewportHeight,
+  applying,
+  onCancel,
   busy,
   onSelectAncestor,
   onApplyStyle,
@@ -115,8 +256,8 @@ export function BrowserCommentPopover({
   onSubmit,
 }: {
   selection: CommentSelection;
-  viewportWidth: number;
-  viewportHeight: number;
+  applying: boolean;
+  onCancel: () => void;
   busy: boolean;
   onSelectAncestor: (index: number) => void;
   onApplyStyle: (patch: CommentStylePatch) => void;
@@ -131,71 +272,46 @@ export function BrowserCommentPopover({
   const [selectionKey, setSelectionKey] = useState(
     `${selection.id}:${selection.commentId ?? ''}:${selection.selectedIndex}`,
   );
-  const [colorDraft, setColorDraft] = useState(selection.styles.color);
-  const [fontSizeDraft, setFontSizeDraft] = useState(String(selection.styles.fontSize));
+  const [dimensionsOpen, setDimensionsOpen] = useState(true);
   const [lineHeightDraft, setLineHeightDraft] = useState(String(selection.styles.lineHeight));
   const [bgDraft, setBgDraft] = useState(
     `${selection.styles.backgroundColor} ${selection.styles.backgroundAlpha}%`,
   );
   const [opacityDraft, setOpacityDraft] = useState(String(selection.styles.opacity));
-  const [radiusDraft, setRadiusDraft] = useState(String(selection.styles.borderRadius));
 
   const currentKey = `${selection.id}:${selection.commentId ?? ''}:${selection.selectedIndex}`;
   if (currentKey !== selectionKey) {
     setSelectionKey(currentKey);
-    if (selection.initialComment !== undefined) setComment(selection.initialComment);
     setLocalStyles(selection.styles);
-    setColorDraft(selection.styles.color);
-    setFontSizeDraft(String(selection.styles.fontSize));
+
     setLineHeightDraft(String(selection.styles.lineHeight));
     setBgDraft(`${selection.styles.backgroundColor} ${selection.styles.backgroundAlpha}%`);
     setOpacityDraft(String(selection.styles.opacity));
-    setRadiusDraft(String(selection.styles.borderRadius));
+  } else if (!applying && localStyles !== selection.styles) {
+    if (localStyles.lineHeight !== selection.styles.lineHeight)
+      setLineHeightDraft(String(selection.styles.lineHeight));
+    setLocalStyles(selection.styles);
   }
 
-  const debouncedApply = useDebouncedCallback((patch: CommentStylePatch) => {
-    onApplyStyle(patch);
-  }, 60);
-
-  const patchStyle = (patch: CommentStylePatch, immediate = false) => {
+  const patchStyle = (patch: CommentStylePatch) => {
     setLocalStyles((prev) => ({ ...prev, ...patch }));
-    if (immediate) {
-      debouncedApply.cancel();
-      onApplyStyle(patch);
-    } else {
-      debouncedApply(patch);
-    }
+    onApplyStyle(patch);
   };
 
-  const canSubmit = !busy && (comment.trim().length > 0 || selection.diff.length > 0);
-  const popoverWidth = 320;
-  const estimatedHeight = styleOpen ? 460 : 108;
-  const pad = 12;
-  const safeBottom = Math.max(estimatedHeight + pad * 2, viewportHeight - 68);
-  const maxLeft = Math.max(pad, viewportWidth - popoverWidth - pad);
-  const rawLeft = selection.rect.x + selection.rect.width / 2 - popoverWidth / 2;
-  const left = Math.max(pad, Math.min(maxLeft, rawLeft));
-  const belowTop = selection.rect.y + selection.rect.height + 10;
-  const aboveTop = selection.rect.y - estimatedHeight - 10;
-  const fitsBelow = belowTop + estimatedHeight <= safeBottom;
-  const top = fitsBelow
-    ? belowTop
-    : aboveTop >= pad
-      ? aboveTop
-      : Math.max(pad, Math.min(safeBottom - estimatedHeight, belowTop));
-
+  const canSubmit = !busy && !applying && (comment.trim().length > 0 || selection.diff.length > 0);
   const fonts = FONT_PRESETS.includes(localStyles.fontFamily)
     ? FONT_PRESETS
     : [localStyles.fontFamily, ...FONT_PRESETS];
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onDiscard();
+      onCancel();
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (canSubmit) onSubmit(comment);
     }
@@ -205,11 +321,11 @@ export function BrowserCommentPopover({
     <div
       data-browser-comment-popover=""
       role="dialog"
+      inert={busy}
       aria-label={t('browser.comment')}
-      style={{ left, top }}
-      className="absolute z-popover flex w-80 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-raised in-data-wallpaper:glass-thick"
+      className="flex max-h-full w-full min-w-0 flex-col overflow-x-hidden overflow-y-auto rounded-panel border border-line bg-surface shadow-raised"
     >
-      <div className="flex items-start gap-2 px-3 pt-2.5 pb-1.5">
+      <div className="flex shrink-0 items-start gap-2 px-3 pt-2.5 pb-1.5">
         <IconButton
           size="xs"
           aria-pressed={styleOpen}
@@ -236,34 +352,33 @@ export function BrowserCommentPopover({
           onKeyDown={onInputKeyDown}
           placeholder={t('browser.comment_placeholder')}
           aria-label={t('browser.comment_placeholder')}
-          className="min-h-control-xs max-h-24 flex-1 resize-none bg-transparent py-1 text-ui-body leading-5 text-ink placeholder:text-ink-3 outline-none"
+          maxLength={20000}
+          className="min-h-8 max-h-24 min-w-0 flex-1 resize-none overflow-x-hidden bg-transparent py-1 text-ui-body leading-5 text-ink placeholder:text-ink-3 outline-none"
         />
       </div>
 
       {styleOpen && (
-        <div className="flex min-h-0 flex-col">
-          <div className="border-y border-line bg-inset px-3 py-1.5">
-            <Select
-              value={String(selection.selectedIndex)}
-              onValueChange={(value) => onSelectAncestor(Number(value))}
+        <div
+          className="min-h-0 min-w-0 overflow-x-hidden overflow-y-auto"
+          key={selection.selectedIndex}
+        >
+          <div className="min-w-0 border-y border-line bg-inset px-3 py-1.5">
+            <select
+              className="h-control-xs w-full min-w-0 truncate bg-transparent font-mono text-ui-callout"
+              disabled={busy}
+              aria-label={t('browser.comment_selector')}
+              value={selection.selectedIndex}
+              onChange={(event) => onSelectAncestor(Number(event.target.value))}
             >
-              <SelectTrigger
-                aria-label={t('browser.comment_selector')}
-                className="h-control-xs w-full border-none bg-transparent px-1 font-mono text-ui-callout text-ink shadow-none"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {selection.ancestors.map((ancestor) => (
-                  <SelectItem key={ancestor.index} value={String(ancestor.index)}>
-                    <span className="font-mono text-ui-callout">{ancestor.selector}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {selection.ancestors.map((item) => (
+                <option key={item.index} value={item.index}>
+                  {item.selector}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="max-h-72 space-y-3 overflow-y-auto px-3 py-3">
+          <div className="min-w-0 space-y-3 px-3 py-3">
             <section className="space-y-2.5">
               <button
                 type="button"
@@ -279,122 +394,54 @@ export function BrowserCommentPopover({
               </button>
 
               {typographyOpen && (
-                <div className="grid grid-cols-[4.5rem_1fr] items-center gap-x-3 gap-y-2">
+                <div className="grid grid-cols-[minmax(0,27%)_minmax(0,1fr)] *:min-w-0 items-center gap-x-3 gap-y-2">
                   <span className="text-ui-callout text-ink-2">{t('browser.style_color')}</span>
-                  <div className="flex h-control-sm min-w-0 items-center gap-2 rounded-control border border-line bg-surface px-2">
-                    <label className="relative size-5 shrink-0 cursor-pointer overflow-hidden rounded-inline-control border border-line">
-                      <span
-                        className="block size-full"
-                        style={{ backgroundColor: localStyles.color }}
-                      />
-                      <input
-                        type="color"
-                        aria-label={t('browser.style_color')}
-                        value={normalizeHex(localStyles.color, '#1F2328')}
-                        onChange={(event) => {
-                          const next = event.target.value.toUpperCase();
-                          setColorDraft(next);
-                          patchStyle({ color: next });
-                        }}
-                        className="absolute inset-0 cursor-pointer opacity-0"
-                      />
-                    </label>
-                    <Input
-                      variant="ghost"
-                      aria-label={t('browser.style_color')}
-                      value={colorDraft}
-                      onChange={(event) => {
-                        const raw = event.target.value;
-                        setColorDraft(raw);
-                        if (/^#[0-9a-f]{6}$/i.test(raw.trim())) {
-                          patchStyle({ color: raw.trim().toUpperCase() });
-                        }
-                      }}
-                      onBlur={() => {
-                        const normalized = normalizeHex(colorDraft, localStyles.color);
-                        setColorDraft(normalized);
-                        if (normalized !== localStyles.color)
-                          patchStyle({ color: normalized }, true);
-                      }}
-                      className="h-control-xs min-w-0 flex-1 px-0 font-mono text-ui-callout"
-                    />
-                  </div>
-
+                  <ColorField
+                    label={t('browser.style_color')}
+                    value={localStyles.color}
+                    onChange={(color) => patchStyle({ color })}
+                  />
                   <span className="text-ui-callout text-ink-2">{t('browser.style_font')}</span>
-                  <Select
+                  <select
+                    className="h-control-sm w-full min-w-0 truncate rounded-control border border-line bg-surface px-2 text-ui-callout"
+                    aria-label={t('browser.style_font')}
                     value={localStyles.fontFamily}
-                    onValueChange={(value) => patchStyle({ fontFamily: value }, true)}
+                    onChange={(event) => patchStyle({ fontFamily: event.target.value })}
                   >
-                    <SelectTrigger
-                      aria-label={t('browser.style_font')}
-                      className="h-control-sm w-full rounded-control border border-line bg-surface text-ui-callout"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {fonts.map((font) => (
-                        <SelectItem key={font} value={font}>
-                          {font}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    {fonts.map((font) => (
+                      <option key={font}>{font}</option>
+                    ))}
+                  </select>
 
                   <span className="text-ui-callout text-ink-2">{t('browser.style_font_size')}</span>
-                  <div className="flex justify-end">
-                    <div className="flex h-control-sm w-28 items-center rounded-control border border-line bg-surface px-2.5">
-                      <Input
-                        variant="ghost"
-                        type="text"
-                        inputMode="decimal"
-                        aria-label={t('browser.style_font_size')}
-                        value={fontSizeDraft}
-                        onChange={(event) => {
-                          const raw = event.target.value;
-                          setFontSizeDraft(raw);
-                          const next = Number(raw);
-                          if (
-                            raw.trim() !== '' &&
-                            Number.isFinite(next) &&
-                            next >= 1 &&
-                            next <= 256
-                          )
-                            patchStyle({ fontSize: next });
-                        }}
-                        onBlur={() => setFontSizeDraft(String(localStyles.fontSize))}
-                        className="h-control-xs min-w-0 flex-1 px-0 text-ui-callout tabular-nums"
-                      />
-                      <span className="shrink-0 pl-1 text-ui-caption text-ink-3">px</span>
-                    </div>
-                  </div>
-
+                  <NumberField
+                    label={t('browser.style_font_size')}
+                    min={1}
+                    max={512}
+                    value={localStyles.fontSize}
+                    onChange={(fontSize) => patchStyle({ fontSize })}
+                  />
                   <span className="text-ui-callout text-ink-2">
                     {t('browser.style_font_weight')}
                   </span>
-                  <Select
-                    value={String(localStyles.fontWeight)}
-                    onValueChange={(value) => patchStyle({ fontWeight: Number(value) }, true)}
+                  <select
+                    className="h-control-sm w-full min-w-0 truncate rounded-control border border-line bg-surface px-2 text-ui-callout"
+                    aria-label={t('browser.style_font_weight')}
+                    value={localStyles.fontWeight}
+                    onChange={(event) => patchStyle({ fontWeight: Number(event.target.value) })}
                   >
-                    <SelectTrigger
-                      aria-label={t('browser.style_font_weight')}
-                      className="h-control-sm w-full rounded-control border border-line bg-surface text-ui-callout"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {FONT_WEIGHTS.map((weight) => (
-                        <SelectItem key={weight.value} value={String(weight.value)}>
-                          {weight.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    {FONT_WEIGHTS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
 
                   <span className="text-ui-callout text-ink-2">
                     {t('browser.style_line_height')}
                   </span>
-                  <div className="flex items-center justify-end gap-2">
-                    <div className="flex h-control-sm w-20 items-center rounded-control border border-line bg-surface px-2.5">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <div className="flex h-control-sm w-16 items-center rounded-control border border-line bg-surface px-2">
                       <Input
                         variant="ghost"
                         type="text"
@@ -434,7 +481,7 @@ export function BrowserCommentPopover({
                                 : Math.round(localStyles.lineHeight * localStyles.fontSize * 10) /
                                   10;
                             setLineHeightDraft(String(converted));
-                            patchStyle({ lineHeightUnit: unit, lineHeight: converted }, true);
+                            patchStyle({ lineHeightUnit: unit, lineHeight: converted });
                           }}
                           className={cn(
                             'h-full rounded-inline-control px-2.5 text-ui-caption transition-colors',
@@ -458,7 +505,7 @@ export function BrowserCommentPopover({
                         aria-label={t(labelKey)}
                         title={t(labelKey)}
                         aria-pressed={localStyles.textAlign === value}
-                        onClick={() => patchStyle({ textAlign: value }, true)}
+                        onClick={() => patchStyle({ textAlign: value })}
                         className={cn(
                           'flex h-full items-center justify-center rounded-inline-control transition-colors',
                           localStyles.textAlign === value
@@ -489,7 +536,7 @@ export function BrowserCommentPopover({
               </button>
 
               {appearanceOpen && (
-                <div className="grid grid-cols-[4.5rem_1fr] items-center gap-x-3 gap-y-2">
+                <div className="grid grid-cols-[minmax(0,27%)_minmax(0,1fr)] *:min-w-0 items-center gap-x-3 gap-y-2">
                   <span className="text-ui-callout text-ink-2">
                     {t('browser.style_background')}
                   </span>
@@ -545,7 +592,7 @@ export function BrowserCommentPopover({
                   </div>
 
                   <span className="text-ui-callout text-ink-2">{t('browser.style_opacity')}</span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <input
                       type="range"
                       min={0}
@@ -587,32 +634,69 @@ export function BrowserCommentPopover({
                   </div>
 
                   <span className="text-ui-callout text-ink-2">{t('browser.style_radius')}</span>
+                  <NumberField
+                    label={t('browser.style_radius')}
+                    value={localStyles.borderRadius}
+                    max={512}
+                    onChange={(borderRadius) => patchStyle({ borderRadius })}
+                  />
+                  <span className="text-ui-callout text-ink-2">
+                    {t('browser.style_border_color')}
+                  </span>
+                  <ColorField
+                    label={t('browser.style_border_color')}
+                    value={localStyles.borderColor}
+                    onChange={(borderColor) => patchStyle({ borderColor })}
+                  />
+                  <span className="text-ui-callout text-ink-2">
+                    {t('browser.style_border_width')}
+                  </span>
+                  <NumberField
+                    label={t('browser.style_border_width')}
+                    value={localStyles.borderWidth}
+                    onChange={(borderWidth) => patchStyle({ borderWidth })}
+                  />
+                  <span className="text-ui-callout text-ink-2">{t('browser.style_visible')}</span>
                   <div className="flex justify-end">
-                    <div className="flex h-control-sm w-28 items-center rounded-control border border-line bg-surface px-2.5">
-                      <Input
-                        variant="ghost"
-                        type="text"
-                        inputMode="decimal"
-                        aria-label={t('browser.style_radius')}
-                        value={radiusDraft}
-                        onChange={(event) => {
-                          const raw = event.target.value;
-                          setRadiusDraft(raw);
-                          const next = Number(raw);
-                          if (
-                            raw.trim() !== '' &&
-                            Number.isFinite(next) &&
-                            next >= 0 &&
-                            next <= 256
-                          )
-                            patchStyle({ borderRadius: next });
-                        }}
-                        onBlur={() => setRadiusDraft(String(localStyles.borderRadius))}
-                        className="h-control-xs min-w-0 flex-1 px-0 text-ui-callout tabular-nums"
-                      />
-                      <span className="shrink-0 pl-1 text-ui-caption text-ink-3">px</span>
-                    </div>
+                    <Switch
+                      label={t('browser.style_visible')}
+                      checked={localStyles.visible}
+                      onChange={(visible) => patchStyle({ visible })}
+                    />
                   </div>
+                </div>
+              )}
+            </section>
+            <section className="space-y-2.5 border-t border-line pt-3">
+              <button
+                type="button"
+                aria-expanded={dimensionsOpen}
+                className="flex w-full items-center justify-between text-ui-subhead font-semibold text-ink"
+                onClick={() => setDimensionsOpen(!dimensionsOpen)}
+              >
+                {t('browser.style_dimensions')}
+                {dimensionsOpen ? (
+                  <ChevronDownIcon className="size-3.5 text-ink-3" />
+                ) : (
+                  <ChevronRightIcon className="size-3.5 text-ink-3" />
+                )}
+              </button>
+              {dimensionsOpen && (
+                <div className="grid grid-cols-[minmax(0,27%)_minmax(0,1fr)] *:min-w-0 items-center gap-x-3 gap-y-2">
+                  <span className="text-ui-callout text-ink-2">{t('browser.style_width')}</span>
+                  <NumberField
+                    label={t('browser.style_width')}
+                    value={localStyles.width}
+                    onChange={(width) => patchStyle({ width })}
+                  />
+                  <span className="text-ui-callout text-ink-2">{t('browser.style_height')}</span>
+                  <NumberField
+                    label={t('browser.style_height')}
+                    value={localStyles.height}
+                    onChange={(height) => patchStyle({ height })}
+                  />
+                  <Spacing kind="padding" styles={localStyles} patch={patchStyle} />
+                  <Spacing kind="margin" styles={localStyles} patch={patchStyle} />
                 </div>
               )}
             </section>
@@ -622,7 +706,7 @@ export function BrowserCommentPopover({
 
       <div
         className={cn(
-          'flex items-center justify-between px-3',
+          'flex shrink-0 items-center justify-between px-3',
           styleOpen ? 'border-t border-line py-2' : 'pt-1 pb-2.5',
         )}
       >
@@ -631,6 +715,7 @@ export function BrowserCommentPopover({
           aria-label={t('browser.comment_discard')}
           title={t('browser.comment_discard')}
           className="text-ink-3 hover:text-ink"
+          disabled={busy}
           onClick={onDiscard}
         >
           <TrashIcon />

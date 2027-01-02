@@ -3,7 +3,7 @@ import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChatComment, ChatMediaView } from '../../../core/protocol/agent';
 import type { BrowserCommentLink, TabId } from '../../../core/protocol/workbench';
 import { errorMessage } from '../../../core/protocol/contract';
-import { browserPage } from '../../../modules/browser/view';
+import { browserPage, BrowserOverlay } from '../../../modules/browser/view';
 import {
   chatClient,
   ChatTab,
@@ -161,44 +161,50 @@ export function WorkbenchTabChat({
 
   const onQuote: TabQuote = (comment, image) => void quote(comment, image);
   const effectiveInset = activeFloating ? bottomInset : 0;
+  const floating =
+    activeFloating &&
+    (sessionId ? (
+      <ErrorBoundary key={sessionId} title={t('shell.floating_chat_error')}>
+        <ChatTab
+          tabId={`chat:${sessionId}`}
+          groupId={groupId}
+          floating
+          initiallyExpanded={expandedOnSwitch}
+          onCompactInset={tabId.startsWith('browser:') ? undefined : setBottomInset}
+          reveal={reveal}
+          sessionPicker={
+            projectId && inference.data?.sessions.length
+              ? { sessions: inference.data.sessions, onSelect: select }
+              : undefined
+          }
+        />
+      </ErrorBoundary>
+    ) : (
+      <div
+        data-floating-chat=""
+        className="absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto flex min-h-floating-chat-row max-w-floating-chat items-center gap-2 rounded-floating-chat bg-surface p-floating-chat-inset text-ui-body text-ink-2 shadow-raised touch:rounded-floating-chat-touch touch:p-floating-chat-inset-touch in-data-wallpaper:glass-thick"
+        role="status"
+      >
+        {inference.isError || draft.isError ? (
+          t('shell.couldn_t_open_chat_2')
+        ) : (
+          <>
+            <Spinner /> {t('shell.opening_chat')}
+          </>
+        )}
+      </div>
+    ));
 
   return (
     <TabChatContext.Provider
       value={{ onQuote, onRemoveQuote: removeQuote, bottomInset: effectiveInset }}
     >
       {children(onQuote, effectiveInset, removeQuote)}
-      {activeFloating &&
-        (sessionId ? (
-          <ErrorBoundary key={sessionId} title={t('shell.floating_chat_error')}>
-            <ChatTab
-              tabId={`chat:${sessionId}`}
-              groupId={groupId}
-              floating
-              initiallyExpanded={expandedOnSwitch}
-              onCompactInset={setBottomInset}
-              reveal={reveal}
-              sessionPicker={
-                projectId && inference.data?.sessions.length
-                  ? { sessions: inference.data.sessions, onSelect: select }
-                  : undefined
-              }
-            />
-          </ErrorBoundary>
-        ) : (
-          <div
-            data-floating-chat=""
-            className="absolute inset-x-app-inset bottom-app-inset z-drawer mx-auto flex min-h-floating-chat-row max-w-floating-chat items-center gap-2 rounded-floating-chat bg-surface p-floating-chat-inset text-ui-body text-ink-2 shadow-raised touch:rounded-floating-chat-touch touch:p-floating-chat-inset-touch in-data-wallpaper:glass-thick"
-            role="status"
-          >
-            {inference.isError || draft.isError ? (
-              t('shell.couldn_t_open_chat_2')
-            ) : (
-              <>
-                <Spinner /> {t('shell.opening_chat')}
-              </>
-            )}
-          </div>
-        ))}
+      {floating && tabId.startsWith('browser:') ? (
+        <BrowserOverlay kind="chat">{floating}</BrowserOverlay>
+      ) : (
+        floating
+      )}
     </TabChatContext.Provider>
   );
 }

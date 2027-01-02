@@ -188,6 +188,8 @@ export const commentAncestorSchema = z.object({
 });
 export const commentTextAlignSchema = z.enum(['left', 'center', 'right', 'justify']);
 export const commentLineHeightUnitSchema = z.enum(['px', 'unitless']);
+const sizeValue = z.number().min(0).max(65536);
+const marginValue = z.number().min(-65536).max(65536);
 export const commentStylesSchema = z.object({
   color: z.string().max(64),
   fontFamily: z.string().max(256),
@@ -200,6 +202,19 @@ export const commentStylesSchema = z.object({
   backgroundAlpha: z.number().int().min(0).max(100),
   opacity: z.number().int().min(0).max(100),
   borderRadius: z.number().min(0).max(512),
+  borderColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+  borderWidth: sizeValue,
+  visible: z.boolean(),
+  width: sizeValue,
+  height: sizeValue,
+  paddingTop: sizeValue,
+  paddingRight: sizeValue,
+  paddingBottom: sizeValue,
+  paddingLeft: sizeValue,
+  marginTop: marginValue,
+  marginRight: marginValue,
+  marginBottom: marginValue,
+  marginLeft: marginValue,
 });
 export const commentStylePatchSchema = commentStylesSchema.partial();
 export const commentStyleDiffItemSchema = z.object({
@@ -222,10 +237,6 @@ export const commentSelectionSchema = z.object({
   styles: commentStylesSchema,
   diff: z.array(commentStyleDiffItemSchema),
 });
-export const commentSnapshotResultSchema = z.object({
-  selection: commentSelectionSchema,
-  snapshot: z.string().nullable(),
-});
 export const commentCommitResultSchema = z.object({
   commentId: z.string().max(64),
   selection: commentSelectionSchema,
@@ -239,7 +250,6 @@ export type CommentStyles = z.output<typeof commentStylesSchema>;
 export type CommentStylePatch = z.output<typeof commentStylePatchSchema>;
 export type CommentStyleDiffItem = z.output<typeof commentStyleDiffItemSchema>;
 export type CommentSelection = z.output<typeof commentSelectionSchema>;
-export type CommentSnapshotResult = z.output<typeof commentSnapshotResultSchema>;
 export type CommentCommitResult = z.output<typeof commentCommitResultSchema>;
 const coordinate = z.number().finite().min(-65536).max(65536);
 export const boundsSchema = z.object({
@@ -248,7 +258,6 @@ export const boundsSchema = z.object({
   width: coordinate,
   height: coordinate,
   radius: z.number().min(0).max(128).optional(),
-  bottomCut: z.number().min(0).max(4096).optional(),
 });
 export type Bounds = z.output<typeof boundsSchema>;
 export type PreviewSource = z.output<typeof preview>;
@@ -262,25 +271,20 @@ export const browserContract = defineContract(
       input: z.object({ id, lease: id, bounds: boundsSchema.nullable() }),
       output: z.void(),
     },
-    wheel: {
-      input: z.object({
-        id,
-        x: coordinate,
-        y: coordinate,
-        deltaX: coordinate,
-        deltaY: coordinate,
-      }),
+    overlayPlacement: {
+      input: z.object({ id: z.uuid(), bounds: boundsSchema.nullable() }),
       output: z.void(),
     },
+    commentRect: { input: id, output: commentRectSchema.nullable() },
     snapshot: { input: id, output: z.string().nullable() },
     commentMode: { input: z.object({ id, enabled: z.boolean() }), output: z.void() },
     commentSelectAncestor: {
       input: z.object({ id, index: z.number().int().nonnegative() }),
-      output: commentSnapshotResultSchema.nullable(),
+      output: commentSelectionSchema.nullable(),
     },
     commentApplyStyle: {
       input: z.object({ id, patch: commentStylePatchSchema }),
-      output: commentSnapshotResultSchema.nullable(),
+      output: commentSelectionSchema.nullable(),
     },
     commentClear: { input: z.object({ id, revert: z.boolean() }), output: z.void() },
     commentCommit: {
@@ -294,7 +298,7 @@ export const browserContract = defineContract(
     },
     commentOpen: {
       input: z.object({ id, commentId: z.string().max(64) }),
-      output: commentSnapshotResultSchema.nullable(),
+      output: commentSelectionSchema.nullable(),
     },
     commentRemove: {
       input: z.object({ id, commentId: z.string().max(64), revert: z.boolean() }),
@@ -338,7 +342,6 @@ export const browserContract = defineContract(
     commentPicked: z.object({
       id,
       selection: commentSelectionSchema,
-      snapshot: z.string().nullable(),
     }),
     commentDismissed: z.object({
       id,
@@ -347,11 +350,6 @@ export const browserContract = defineContract(
     commentRemoved: z.object({
       id,
       commentId: z.string().max(64),
-    }),
-    bottomStrip: z.object({
-      id,
-      dataUrl: z.string(),
-      height: z.number().nonnegative(),
     }),
   },
 );

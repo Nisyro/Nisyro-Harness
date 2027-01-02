@@ -1,4 +1,4 @@
-import { disconnectBrowser, flushBrowserData } from '../../modules/browser';
+import { openBrowserOverlay, disconnectBrowser, flushBrowserData } from '../../modules/browser';
 import { t as i18nT } from '../../core/protocol/i18n';
 import {
   app,
@@ -291,7 +291,9 @@ async function createWindow(): Promise<void> {
   const openLink = (url: string) => {
     if (!modules.some((module) => module.openLink?.(url))) openExternalUrl(url);
   };
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  window.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const overlay = openBrowserOverlay(window, url, frameName);
+    if (overlay) return overlay;
     openLink(url);
     return { action: 'deny' };
   });

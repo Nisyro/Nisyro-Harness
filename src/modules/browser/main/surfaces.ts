@@ -18,9 +18,6 @@ const surfaces = new Map<string, Surface>();
 export function place(id: string, lease: string, bounds: Bounds | null) {
   surfaces.get(id)?.place(lease, bounds);
 }
-export function forwardWheel(id: string, x: number, y: number, deltaX: number, deltaY: number) {
-  surfaces.get(id)?.forwardWheel(x, y, deltaX, deltaY);
-}
 export function snapshotSurface(id: string): Promise<string | null> {
   return surfaces.get(id)?.snapshot() ?? Promise.resolve(null);
 }
@@ -34,14 +31,6 @@ export class Surface {
   readonly contents: WebContents;
   private parent: BrowserWindow | null = null;
   private lease = '';
-  private bottomCut = 0;
-  private bottomCutPx = 0;
-  private stripInFlight = false;
-  private snapshotInFlight = false;
-  private stripTimer: ReturnType<typeof setTimeout> | null = null;
-  private stripInterval: ReturnType<typeof setInterval> | null = null;
-  private lastStripBuffer: Buffer | null = null;
-  private lastBoundsKey = '';
   constructor(
     readonly id: string,
     partition: Session,
@@ -86,12 +75,6 @@ export class Surface {
     this.contents.on('focus', () => {
       if (this.parent) emit(browserContract, 'focused', id);
     });
-    const refreshStrip = () => {
-      if (this.bottomCut > 0 && this.parent) this.scheduleStripRefresh(60);
-    };
-    this.contents.on('did-finish-load', refreshStrip);
-    this.contents.on('did-stop-loading', refreshStrip);
-    this.contents.on('did-navigate-in-page', refreshStrip);
     surfaces.set(id, this);
   }
   get attached() {
@@ -116,44 +99,18 @@ export class Surface {
     const reattach = parent !== this.parent;
     if (reattach) this.detach();
     const { width, height } = rect;
-    const cutPx = bounds.bottomCut
-      ? Math.max(0, Math.min(height - 2, Math.round(bounds.bottomCut * zoom)))
-      : 0;
-    const previousCut = this.bottomCut;
-    this.bottomCut = bounds.bottomCut ?? 0;
-    this.bottomCutPx = cutPx;
-    const boundsKey = `${rect.x},${rect.y},${width},${height},${cutPx}`;
-    const boundsChanged = boundsKey !== this.lastBoundsKey;
-    this.lastBoundsKey = boundsKey;
-    if (cutPx > 0) {
-      const visibleHeight = height - cutPx;
-      this.frame.setBounds({ x: rect.x, y: rect.y, width, height: visibleHeight });
-      this.clip.setBounds({ x: 0, y: 0, width, height: visibleHeight });
-      this.clip.setBorderRadius(0);
-      this.view.setBounds({ x: 0, y: 0, width, height });
-    } else {
-      const radius = Math.min(
-        Math.round((bounds.radius ?? 0) * zoom),
-        Math.floor(Math.min(width, height) / 2),
-      );
-      this.frame.setBounds(rect);
-      this.clip.setBounds({ x: 0, y: -radius, width, height: height + radius });
-      this.clip.setBorderRadius(radius);
-      this.view.setBounds({ x: 0, y: radius, width, height });
-    }
+    const radius = Math.min(
+      Math.round((bounds.radius ?? 0) * zoom),
+      Math.floor(Math.min(width, height) / 2),
+    );
+    this.frame.setBounds(rect);
+    this.clip.setBounds({ x: 0, y: -radius, width, height: height + radius });
+    this.clip.setBorderRadius(radius);
+    this.view.setBounds({ x: 0, y: radius, width, height });
     if (reattach) {
       this.parent = parent;
-      parent.contentView.addChildView(this.frame);
+      parent.contentView.addChildView(this.frame, 0);
       this.view.setVisible(true);
-    }
-    if (cutPx > 0) {
-      this.startStripPolling();
-      if (previousCut !== this.bottomCut || boundsChanged) {
-        this.lastStripBuffer = null;
-        this.scheduleStripRefresh(60);
-      }
-    } else {
-      this.stopStripPolling();
     }
   }
   private async captureWithTimeout(timeoutMs = 500): Promise<Electron.NativeImage | null> {
@@ -170,105 +127,13 @@ export class Surface {
       if (timer) clearTimeout(timer);
     }
   }
-  private async captureBottomStrip() {
-    if (
-      !this.bottomCut ||
-      !this.parent ||
-      this.stripInFlight ||
-      this.snapshotInFlight ||
-      this.contents.isDestroyed() ||
-      this.contents.isLoadingMainFrame()
-    )
-      return;
-    this.stripInFlight = true;
-    try {
-      const viewBounds = this.view.getBounds();
-      if (viewBounds.width <= 0 || viewBounds.height <= 0) return;
-      const cutDip = Math.max(
-        1,
-        Math.min(viewBounds.height, this.bottomCutPx || Math.round(this.bottomCut)),
-      );
-      const image = await this.captureWithTimeout(450);
-      if (!image || image.isEmpty() || !this.bottomCut || !this.parent) return;
-      const size = image.getSize();
-      if (size.width <= 0 || size.height <= 0) return;
-      const cropHeight = Math.max(
-        1,
-        Math.min(size.height, Math.round((cutDip / viewBounds.height) * size.height)),
-      );
-      const strip = image.crop({
-        x: 0,
-        y: Math.max(0, size.height - cropHeight),
-        width: size.width,
-        height: cropHeight,
-      });
-      if (strip.isEmpty()) return;
-      const jpeg = strip.toJPEG(85);
-      if (this.lastStripBuffer && jpeg.equals(this.lastStripBuffer)) return;
-      this.lastStripBuffer = jpeg;
-      emit(browserContract, 'bottomStrip', {
-        id: this.id,
-        dataUrl: 'data:image/jpeg;base64,' + jpeg.toString('base64'),
-        height: this.bottomCut,
-      });
-    } finally {
-      this.stripInFlight = false;
-    }
-  }
-  private scheduleStripRefresh(delayMs = 80) {
-    if (this.stripTimer) clearTimeout(this.stripTimer);
-    this.stripTimer = setTimeout(() => {
-      this.stripTimer = null;
-      void this.captureBottomStrip();
-    }, delayMs);
-    this.stripTimer.unref();
-  }
-  private startStripPolling() {
-    if (this.stripInterval) return;
-    this.stripInterval = setInterval(() => {
-      void this.captureBottomStrip();
-    }, 750);
-    this.stripInterval.unref();
-  }
-  private stopStripPolling() {
-    if (this.stripTimer) {
-      clearTimeout(this.stripTimer);
-      this.stripTimer = null;
-    }
-    if (this.stripInterval) {
-      clearInterval(this.stripInterval);
-      this.stripInterval = null;
-    }
-    this.lastStripBuffer = null;
-  }
-  forwardWheel(x: number, y: number, deltaX: number, deltaY: number) {
-    if (this.contents.isDestroyed()) return;
-    this.contents.sendInputEvent({
-      type: 'mouseWheel',
-      x: Math.round(x),
-      y: Math.round(y),
-      deltaX: Math.round(-deltaX),
-      deltaY: Math.round(-deltaY),
-      canScroll: true,
-    });
-    if (this.bottomCut > 0 && this.parent) this.scheduleStripRefresh(120);
-  }
   async snapshot(): Promise<string | null> {
     if (this.contents.isDestroyed()) return null;
-    this.snapshotInFlight = true;
-    try {
-      const image = await this.captureWithTimeout(900);
-      if (!image || image.isEmpty()) return null;
-      return 'data:image/jpeg;base64,' + image.toJPEG(90).toString('base64');
-    } finally {
-      this.snapshotInFlight = false;
-    }
+    const image = await this.captureWithTimeout(900);
+    if (!image || image.isEmpty()) return null;
+    return 'data:image/jpeg;base64,' + image.toJPEG(90).toString('base64');
   }
   detach() {
-    this.stopStripPolling();
-    this.bottomCut = 0;
-    this.bottomCutPx = 0;
-    this.lastBoundsKey = '';
     if (this.parent && !this.parent.isDestroyed())
       this.parent.contentView.removeChildView(this.frame);
     this.parent = null;

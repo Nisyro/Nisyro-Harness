@@ -64,10 +64,11 @@ import {
 } from '../contract';
 import { BrowserLibrary } from './BrowserLibrary';
 import { AgentActivity } from './AgentActivity';
+import { BrowserOverlay } from './BrowserOverlay';
 import { BrowserCommentPopover } from './BrowserCommentPopover';
 import { ClearBrowserDataDialog } from './ClearBrowserData';
 import { ImportChromeCookiesDialog } from './ImportChromeCookies';
-import { viewport, type ViewportController } from './placement';
+import { mountTab } from './placement';
 import {
   act as send,
   client,
@@ -252,8 +253,8 @@ function Page({
   const [commentMode, setCommentMode] = useState(false);
   const [picked, setPicked] = useState<CommentSelection | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
-  const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
-  const viewportController = useRef<ViewportController | null>(null);
+  const editVersion = useRef(0);
+  const [applying, setApplying] = useState(false);
   const address = useRef<HTMLInputElement>(null);
   const saved = state.bookmarks.some((item) => item.url === tab.url);
   const empty = !tab.local && !tab.url;
@@ -265,23 +266,25 @@ function Page({
     setLibrary(false);
     setFind('');
   };
-  const clearPicked = (revert: boolean) => {
+  const clearPicked = (remove = false) => {
+    editVersion.current++;
+    setApplying(false);
     const existingId = picked?.commentId;
     setPicked(null);
-    viewportController.current?.setExternalFrozen(false);
-    if (existingId && revert) {
+    if (existingId && remove) {
       void client.commentRemove({ id, commentId: existingId, revert: true }).catch(failure);
       onRemoveQuote?.(existingId);
     } else {
-      void client.commentClear({ id, revert }).catch(failure);
+      void client.commentClear({ id, revert: true }).catch(failure);
     }
   };
   const setCommentEnabled = (enabled: boolean) => {
     if (enabled && (empty || Boolean(tab.error))) return;
     setCommentMode(enabled);
     if (!enabled) {
+      editVersion.current++;
+      setApplying(false);
       setPicked(null);
-      viewportController.current?.setExternalFrozen(false);
     } else {
       setLibrary(false);
     }
@@ -289,29 +292,36 @@ function Page({
   };
   const toggleCommentMode = () => setCommentEnabled(!commentMode);
   const selectAncestor = (index: number) => {
+    if (!picked || commentBusy || index === picked.selectedIndex) return;
+    const version = ++editVersion.current;
+    setApplying(false);
     setCommentBusy(true);
     void client
       .commentSelectAncestor({ id, index })
       .then((result) => {
-        if (!result) return;
-        setPicked(result.selection);
-        if (result.snapshot) viewportController.current?.setExternalSnapshot(result.snapshot);
+        if (version !== editVersion.current || !result) return;
+        setPicked((current) => (current?.id === result.id ? result : current));
       })
       .catch(failure)
       .finally(() => setCommentBusy(false));
   };
   const applyCommentStyle = (patch: CommentStylePatch) => {
+    if (!picked || commentBusy) return;
+    const version = ++editVersion.current;
+    setApplying(true);
     void client
       .commentApplyStyle({ id, patch })
       .then((result) => {
-        if (!result) return;
-        setPicked(result.selection);
-        if (result.snapshot) viewportController.current?.setExternalSnapshot(result.snapshot);
+        if (version !== editVersion.current || !result) return;
+        setPicked((current) => (current?.id === result.id ? result : current));
       })
-      .catch(failure);
+      .catch(failure)
+      .finally(() => {
+        if (version === editVersion.current) setApplying(false);
+      });
   };
   const submitComment = (text: string) => {
-    if (!picked || commentBusy) return;
+    if (!picked || commentBusy || applying) return;
     setCommentBusy(true);
     const trimmed = text.trim();
     const fallbackText = picked.diff.length > 0 ? t('browser.comment_default_style_prompt') : '';
@@ -324,8 +334,11 @@ function Page({
         keepStyles: true,
       })
       .then((result) => {
-        const finalSelection = result?.selection ?? picked;
-        const resolvedId = result?.commentId ?? picked.commentId ?? picked.id;
+        if (!result) {
+          clearPicked();
+          return;
+        }
+        const { selection: finalSelection, commentId: resolvedId } = result;
         if (commentText || finalSelection.diff.length > 0) {
           onQuote?.(
             {
@@ -341,11 +354,10 @@ function Page({
                 styleCount: finalSelection.diff.length,
               },
             },
-            result?.image,
+            result.image,
           );
         }
         setPicked(null);
-        viewportController.current?.setExternalFrozen(false);
       })
       .catch(failure)
       .finally(() => setCommentBusy(false));
@@ -405,10 +417,12 @@ function Page({
     return true;
   }
   const keyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
     if (event.key === 'Escape' && (picked || commentMode)) {
       event.preventDefault();
       event.stopPropagation();
-      if (picked) clearPicked(true);
+      if (commentBusy) return;
+      if (picked) clearPicked();
       else setCommentEnabled(false);
       return;
     }
@@ -437,52 +451,26 @@ function Page({
     if (!node) return;
     const stopPicked = onCommentPicked((input) => {
       if (input.id !== id) return;
+      editVersion.current++;
+      setApplying(false);
       setPicked(input.selection);
-      if (input.snapshot) viewportController.current?.setExternalSnapshot(input.snapshot);
-      viewportController.current?.setExternalFrozen(true);
     });
     const stopDismissed = onCommentDismissed((input) => {
       if (input.id !== id) return;
+      editVersion.current++;
+      setApplying(false);
       setPicked(null);
-      viewportController.current?.setExternalFrozen(false);
       if (input.exitMode) setCommentMode(false);
     });
     const stopRemoved = onCommentRemoved((input) => {
       if (input.id !== id) return;
-      setPicked((current) => {
-        if (current?.commentId !== input.commentId) return current;
-        viewportController.current?.setExternalFrozen(false);
-        return null;
-      });
+      setPicked((current) => (current?.commentId === input.commentId ? null : current));
     });
     return () => {
       stopPicked();
       stopDismissed();
       stopRemoved();
       void client.commentMode({ id, enabled: false }).catch(() => undefined);
-    };
-  });
-  const [attachViewport] = useState(() => (node: HTMLDivElement | null) => {
-    if (!node) return;
-    const updateSize = () => {
-      const rect = node.getBoundingClientRect();
-      setViewportSize((prev) =>
-        prev.width === rect.width && prev.height === rect.height
-          ? prev
-          : { width: rect.width, height: rect.height },
-      );
-    };
-    updateSize();
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(node);
-    const stopViewport = viewport(node, id, {
-      register: (controller) => {
-        viewportController.current = controller;
-      },
-    });
-    return () => {
-      observer.disconnect();
-      stopViewport();
     };
   });
   return (
@@ -991,13 +979,13 @@ function Page({
           )}
           <div
             className={cn(
-              'relative flex min-h-0 flex-1',
+              'relative flex min-h-0 min-w-0 flex-1',
               devicePreset && 'items-start justify-center bg-inset p-3',
             )}
           >
             <div
               className={cn(
-                'relative flex min-h-0 flex-col',
+                'relative flex min-h-0 min-w-0 flex-col',
                 devicePreset ? 'max-h-full max-w-full shrink-0' : 'flex-1',
               )}
               style={
@@ -1008,7 +996,7 @@ function Page({
             >
               <div
                 key={id}
-                ref={attachViewport}
+                ref={mountTab}
                 data-browser-tab={id}
                 className={cn(
                   'relative min-h-0 flex-1 overflow-hidden bg-surface',
@@ -1016,16 +1004,19 @@ function Page({
                 )}
               />
               {picked && (
-                <BrowserCommentPopover
-                  selection={picked}
-                  viewportWidth={viewportSize.width}
-                  viewportHeight={viewportSize.height}
-                  busy={commentBusy}
-                  onSelectAncestor={selectAncestor}
-                  onApplyStyle={applyCommentStyle}
-                  onDiscard={() => clearPicked(true)}
-                  onSubmit={submitComment}
-                />
+                <BrowserOverlay kind="comment" tab={id} anchor={picked.rect} key={picked.id}>
+                  <BrowserCommentPopover
+                    key={picked.id}
+                    selection={picked}
+                    applying={applying}
+                    busy={commentBusy}
+                    onSelectAncestor={selectAncestor}
+                    onApplyStyle={applyCommentStyle}
+                    onCancel={() => clearPicked()}
+                    onDiscard={() => clearPicked(true)}
+                    onSubmit={submitComment}
+                  />
+                </BrowserOverlay>
               )}
             </div>
           </div>

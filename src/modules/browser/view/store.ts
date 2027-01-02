@@ -53,7 +53,7 @@ export function shortcut(listener: (input: { id: string; key: string }) => void)
   return subscribe(browserContract, bridge, 'shortcut', listener);
 }
 export function onCommentPicked(
-  listener: (input: { id: string; selection: CommentSelection; snapshot: string | null }) => void,
+  listener: (input: { id: string; selection: CommentSelection }) => void,
 ) {
   return subscribe(browserContract, bridge, 'commentPicked', listener);
 }
@@ -62,11 +62,6 @@ export function onCommentDismissed(listener: (input: { id: string; exitMode?: bo
 }
 export function onCommentRemoved(listener: (input: { id: string; commentId: string }) => void) {
   return subscribe(browserContract, bridge, 'commentRemoved', listener);
-}
-export function onBottomStrip(
-  listener: (input: { id: string; dataUrl: string; height: number }) => void,
-) {
-  return subscribe(browserContract, bridge, 'bottomStrip', listener);
 }
 export function browserOpenComment(tab: TabId, commentId: string) {
   const id = tab.slice('browser:'.length);

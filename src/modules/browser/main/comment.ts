@@ -5,9 +5,9 @@ import { t } from '../../../core/protocol/i18n';
 import {
   browserContract,
   commentSelectionSchema,
+  commentRectSchema,
   type CommentCommitResult,
   type CommentSelection,
-  type CommentSnapshotResult,
   type CommentStylePatch,
 } from '../contract';
 import commentOverlay from './comment-overlay.js?raw';
@@ -28,12 +28,13 @@ export function commentOverlayCode(request: object) {
 export class TabCommentController {
   private enabled = false;
   private hasSelection = false;
+  private editingId?: string;
   private picking = false;
 
   constructor(private readonly tab: Tab) {
     const wc = tab.contents;
     wc.on('before-mouse-event', (event, mouse) => {
-      if (!this.enabled) return;
+      if (!this.enabled && !this.hasSelection) return;
       if (mouse.type === 'mouseDown' || mouse.type === 'mouseUp') {
         event.preventDefault();
       }
@@ -50,7 +51,12 @@ export class TabCommentController {
       }
     });
     wc.on('before-input-event', (event, input) => {
-      if (!this.enabled || input.type !== 'keyDown' || input.key !== 'Escape') return;
+      if (
+        (!this.enabled && !this.hasSelection) ||
+        input.type !== 'keyDown' ||
+        input.key !== 'Escape'
+      )
+        return;
       event.preventDefault();
       if (this.hasSelection) {
         void this.clear(true);
@@ -82,15 +88,6 @@ export class TabCommentController {
     return envelope.value;
   }
 
-  private async waitPaint() {
-    if (this.tab.contents.isDestroyed()) return;
-    await this.tab.contents
-      .executeJavaScriptInIsolatedWorld(COMMENT_WORLD_ID, [
-        { code: 'new Promise((resolve) => requestAnimationFrame(() => resolve(true)))' },
-      ])
-      .catch(() => undefined);
-  }
-
   private parseSelection(raw: unknown): CommentSelection | null {
     if (!raw) return null;
     const parsed = commentSelectionSchema.safeParse(raw);
@@ -115,31 +112,42 @@ export class TabCommentController {
       selectionId: randomUUID(),
     }).catch(() => null);
     const selection = this.parseSelection(raw);
-    if (!selection) return;
-    await this.waitPaint();
-    const snapshot = await this.tab.snapshot();
+    if (!selection || !this.enabled) return;
+    this.editingId = selection.commentId;
     this.hasSelection = true;
-    emit(browserContract, 'commentPicked', { id: this.tab.id, selection, snapshot });
+    emit(browserContract, 'commentPicked', { id: this.tab.id, selection });
   }
 
-  async selectAncestor(index: number): Promise<CommentSnapshotResult | null> {
+  async selectedRect() {
+    const wc = this.tab.contents;
+    if (!this.hasSelection || wc.isDestroyed()) return null;
+    const raw: unknown = await wc
+      .executeJavaScriptInIsolatedWorld(COMMENT_WORLD_ID, [
+        {
+          code: '(() => {const el=window.__nisyroComment?.pickedEl;if(!el?.isConnected)return null;const {x,y,width,height}=el.getBoundingClientRect();return {x,y,width,height}})()',
+        },
+      ])
+      .catch(() => null);
+    const parsed = commentRectSchema.safeParse(raw);
+    if (!parsed.success || wc.isDestroyed()) return null;
+    const scale = wc.getZoomFactor();
+    const { x, y, width, height } = parsed.data;
+    return { x: x * scale, y: y * scale, width: width * scale, height: height * scale };
+  }
+
+  async selectAncestor(index: number): Promise<CommentSelection | null> {
     const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
-    const raw = await this.run({ action: 'selectAncestor', index, zoom });
-    const selection = this.parseSelection(raw);
-    if (!selection) return null;
-    await this.waitPaint();
-    const snapshot = await this.tab.snapshot();
-    return { selection, snapshot };
+    const selection = this.parseSelection(
+      await this.run({ action: 'selectAncestor', index, zoom }),
+    );
+    if (selection) this.editingId = selection.commentId;
+    return selection;
   }
 
-  async applyStyle(patch: CommentStylePatch): Promise<CommentSnapshotResult | null> {
+  async applyStyle(patch: CommentStylePatch): Promise<CommentSelection | null> {
     const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
     const raw = await this.run({ action: 'applyStyle', patch, zoom });
-    const selection = this.parseSelection(raw);
-    if (!selection) return null;
-    await this.waitPaint();
-    const snapshot = await this.tab.snapshot();
-    return { selection, snapshot };
+    return this.parseSelection(raw);
   }
 
   async clear(revert: boolean): Promise<void> {
@@ -162,7 +170,6 @@ export class TabCommentController {
     let image: CommentCommitResult['image'];
     try {
       await this.run({ action: 'hideOverlay', hidden: true });
-      await this.waitPaint();
       const viewBounds = this.tab.view.getBounds();
       const pad = 8;
       const x = Math.max(0, Math.floor(selection.rect.x - pad));
@@ -172,7 +179,10 @@ export class TabCommentController {
       const width = Math.min(maxWidth, Math.ceil(selection.rect.width + pad * 2));
       const height = Math.min(maxHeight, Math.ceil(selection.rect.height + pad * 2));
       if (width >= 4 && height >= 4) {
-        const captured = await wc.capturePage({ x, y, width, height });
+        const captured = await wc.capturePage(
+          { x, y, width, height },
+          { stayAwake: true, stayHidden: true },
+        );
         if (!captured.isEmpty()) {
           image = stageChatMedia(t('browser.comment_image_name'), captured.toPNG());
         }
@@ -198,7 +208,7 @@ export class TabCommentController {
     };
   }
 
-  async openSaved(commentId: string): Promise<CommentSnapshotResult | null> {
+  async openSaved(commentId: string): Promise<CommentSelection | null> {
     const zoom = this.tab.contents.isDestroyed() ? 1 : this.tab.contents.getZoomFactor();
     const raw = await this.run({
       action: 'openSaved',
@@ -208,15 +218,14 @@ export class TabCommentController {
     }).catch(() => null);
     const selection = this.parseSelection(raw);
     if (!selection) return null;
-    await this.waitPaint();
-    const snapshot = await this.tab.snapshot();
+    this.editingId = selection.commentId;
     this.hasSelection = true;
-    emit(browserContract, 'commentPicked', { id: this.tab.id, selection, snapshot });
-    return { selection, snapshot };
+    emit(browserContract, 'commentPicked', { id: this.tab.id, selection });
+    return selection;
   }
 
   async removeSaved(commentId: string, revert: boolean): Promise<void> {
-    this.hasSelection = false;
+    if (this.editingId === commentId) this.hasSelection = false;
     await this.run({ action: 'removeSaved', commentId, revert }).catch(() => undefined);
     emit(browserContract, 'commentRemoved', { id: this.tab.id, commentId });
   }

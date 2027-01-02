@@ -16,7 +16,9 @@ import {
   unmountDocument,
   updatePreferences,
 } from './main/browser';
-import { place, detachSurfaces, forwardWheel, snapshotSurface } from './main/surfaces';
+import { placeOverlay } from './main/overlay';
+export { openBrowserOverlay } from './main/overlay';
+import { place, detachSurfaces, snapshotSurface } from './main/surfaces';
 import { collectChromeCookies, listChromeAccounts, progressReporter } from './main/chrome-cookies';
 import { emit } from '../../core/ports';
 import { flushWebProfile, webProfile } from './main/profile';
@@ -45,7 +47,8 @@ export const browserModule = defineModule({
     state: (scope) => browser(scope).state(),
     action: ({ scope, action }) => browser(scope).act(action),
     placement: ({ id, lease, bounds }) => place(id, lease, bounds),
-    wheel: ({ id, x, y, deltaX, deltaY }) => forwardWheel(id, x, y, deltaX, deltaY),
+    overlayPlacement: ({ id, bounds }) => placeOverlay(id, bounds),
+    commentRect: (id) => findTab(id)?.comment.selectedRect() ?? Promise.resolve(null),
     snapshot: snapshotSurface,
     commentMode: async ({ id, enabled }) => {
       await findTab(id)?.comment.setEnabled(enabled);

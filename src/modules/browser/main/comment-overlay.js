@@ -2,16 +2,34 @@ export default function commentOverlay(request) {
   const { document, window, location, getComputedStyle } = globalThis;
   const key = '__nisyroComment';
   const overlayId = '__nisyro-comment-overlay';
+  const dimensions = {
+    width: 'width',
+    height: 'height',
+    borderWidth: 'border-top-width',
+    paddingTop: 'padding-top',
+    paddingRight: 'padding-right',
+    paddingBottom: 'padding-bottom',
+    paddingLeft: 'padding-left',
+    marginTop: 'margin-top',
+    marginRight: 'margin-right',
+    marginBottom: 'margin-bottom',
+    marginLeft: 'margin-left',
+  };
   const styleProps = [
     'color',
-    'fontFamily',
-    'fontSize',
-    'fontWeight',
-    'lineHeight',
-    'textAlign',
-    'backgroundColor',
+    'font-family',
+    'font-size',
+    'font-weight',
+    'line-height',
+    'text-align',
+    'background-color',
     'opacity',
-    'borderRadius',
+    'border-radius',
+    'visibility',
+    ...Object.values(dimensions),
+    ...['top', 'right', 'bottom', 'left'].flatMap((side) =>
+      ['color', 'width', 'style'].map((prop) => 'border-' + side + '-' + prop),
+    ),
   ];
 
   function parseRgba(input) {
@@ -96,7 +114,7 @@ export default function commentOverlay(request) {
     const lhPx =
       rawLh === 'normal' || !rawLh
         ? Math.round(fontSize * 1.4 * 10) / 10
-        : Math.max(0, Math.round((parseFloat(rawLh) || fontSize * 1.4) * 10) / 10);
+        : Math.max(0, Math.round(parseFloat(rawLh) * 10) / 10);
     const lineHeightUnit = unitHint === 'unitless' ? 'unitless' : 'px';
     const lineHeight =
       lineHeightUnit === 'unitless' ? Math.round((lhPx / fontSize) * 100) / 100 : lhPx;
@@ -107,28 +125,58 @@ export default function commentOverlay(request) {
         : rawAlign === 'end'
           ? 'right'
           : 'left';
-    const opacity = Math.max(0, Math.min(100, Math.round((parseFloat(cs.opacity) || 1) * 100)));
+    const opacity = Math.max(
+      0,
+      Math.min(100, Math.round((cs.opacity ? parseFloat(cs.opacity) : 1) * 100)),
+    );
     const borderRadius = Math.max(
       0,
       Math.round((parseFloat(cs.borderTopLeftRadius) || 0) * 10) / 10,
     );
     return {
+      ...Object.fromEntries(
+        Object.entries(dimensions).map(([name, prop]) => {
+          const raw = parseFloat(cs.getPropertyValue(prop));
+          const value = Number.isFinite(raw)
+            ? raw
+            : name === 'width' || name === 'height'
+              ? el.getBoundingClientRect()[name]
+              : 0;
+          return [
+            name,
+            Math.min(
+              65536,
+              Math.max(name.startsWith('margin') ? -65536 : 0, Math.round(value * 10) / 10),
+            ),
+          ];
+        }),
+      ),
+      visible: cs.visibility !== 'hidden' && cs.visibility !== 'collapse',
+      borderColor: parseRgba(cs.borderTopColor || cs.color).hex,
       color: fg.hex,
-      fontFamily: primaryFont(cs.fontFamily),
-      fontSize,
+      fontFamily: primaryFont(cs.fontFamily).slice(0, 256),
+      fontSize: Math.min(512, fontSize),
       fontWeight,
-      lineHeight,
+      lineHeight: Math.min(512, lineHeight),
       lineHeightUnit,
       textAlign,
       backgroundColor: bg.hex,
       backgroundAlpha: bg.alpha,
       opacity,
-      borderRadius,
+      borderRadius: Math.min(512, borderRadius),
     };
   }
 
   function formatStyleMap(styles) {
     return {
+      ...Object.fromEntries(
+        Object.entries(dimensions).map(([name, prop]) => [
+          name === 'borderWidth' ? 'border-width' : prop,
+          styles[name] + 'px',
+        ]),
+      ),
+      visibility: styles.visible ? 'visible' : 'hidden',
+      'border-color': styles.borderColor,
       color: styles.color,
       'font-family': styles.fontFamily,
       'font-size': styles.fontSize + 'px',
@@ -228,6 +276,37 @@ export default function commentOverlay(request) {
     state.overlay = overlay;
     state.savedLayer = savedLayer;
     state.box = box;
+    if (!state.onScroll) {
+      state.onScroll = () => {
+        renderSavedMarkers(state);
+        if (state.locked && state.pickedEl) positionBox(state.box, state.pickedEl, true);
+        else if (state.hoverEl) positionBox(state.box, state.hoverEl, false);
+      };
+      window.addEventListener('scroll', state.onScroll, true);
+      state.onResize = () => {
+        if (state.locked)
+          state.pickedEl?.scrollIntoView?.({
+            block: 'nearest',
+            inline: 'nearest',
+            behavior: 'instant',
+          });
+        state.onScroll();
+      };
+      window.addEventListener('resize', state.onResize, true);
+    }
+  }
+
+  function unmountOverlay(state) {
+    if (state.onScroll) {
+      window.removeEventListener('scroll', state.onScroll, true);
+      window.removeEventListener('resize', state.onResize, true);
+      state.onScroll = null;
+      state.onResize = null;
+    }
+    state.overlay?.remove();
+    state.overlay = null;
+    state.savedLayer = null;
+    state.box = null;
   }
 
   function renderSavedMarkers(state) {
@@ -265,24 +344,44 @@ export default function commentOverlay(request) {
     });
   }
 
+  function captureInline(el) {
+    const values = {};
+    for (const prop of styleProps) {
+      values[prop] = {
+        value: el.style.getPropertyValue(prop),
+        priority: el.style.getPropertyPriority(prop),
+      };
+    }
+    return values;
+  }
+
   function restoreInline(el, originalInline) {
     if (!el || !originalInline) return;
     for (const prop of styleProps) {
       const original = originalInline[prop];
-      if (original) el.style[prop] = original;
-      else el.style[prop] = '';
+      if (original.value) el.style.setProperty(prop, original.value, original.priority);
+      else el.style.removeProperty(prop);
     }
   }
 
   function revertInline(state) {
-    restoreInline(state.pickedEl, state.originalInline);
+    restoreInline(state.pickedEl, state.beforeEdit);
+  }
+
+  function selectedRect(el, zoom) {
+    const rect = el.getBoundingClientRect();
+    const scale = zoom > 0 ? zoom : 1;
+    return {
+      x: Math.round(rect.left * scale),
+      y: Math.round(rect.top * scale),
+      width: Math.round(rect.width * scale),
+      height: Math.round(rect.height * scale),
+    };
   }
 
   function buildSelection(state, zoom) {
     const el = state.pickedEl;
     if (!el) return null;
-    const rect = el.getBoundingClientRect();
-    const scale = zoom && zoom > 0 ? zoom : 1;
     const styles = readStyles(el, state.lineHeightUnit);
     const diff = state.baselineStyles ? computeDiff(state.baselineStyles, styles) : [];
     const result = {
@@ -290,14 +389,9 @@ export default function commentOverlay(request) {
       selector: compactSelector(el),
       tag: el.tagName ? el.tagName.toLowerCase() : 'div',
       text: excerptOf(el),
-      url: location.href || '',
+      url: (location.href || '').slice(0, 8192),
       title: (document.title || '').slice(0, 512),
-      rect: {
-        x: Math.round(rect.left * scale),
-        y: Math.round(rect.top * scale),
-        width: Math.round(rect.width * scale),
-        height: Math.round(rect.height * scale),
-      },
+      rect: selectedRect(el, zoom),
       ancestors: state.ancestors.map((item, index) => ({
         index,
         selector: compactSelector(item),
@@ -327,7 +421,9 @@ export default function commentOverlay(request) {
     if (!el || !el.isConnected) return null;
     state.selectedIndex = index;
     state.pickedEl = el;
+    state.hoverEl = null;
     state.locked = true;
+    state.beforeEdit = captureInline(el);
     if (savedEntry) {
       state.editingCommentId = savedEntry.id;
       state.initialComment = savedEntry.commentText || '';
@@ -338,10 +434,7 @@ export default function commentOverlay(request) {
       state.editingCommentId = null;
       state.initialComment = '';
       state.lineHeightUnit = 'px';
-      state.originalInline = {};
-      for (const prop of styleProps) {
-        state.originalInline[prop] = el.style ? el.style[prop] || '' : '';
-      }
+      state.originalInline = state.beforeEdit;
       state.baselineStyles = readStyles(el, 'px');
     }
     mountOverlay(state);
@@ -377,21 +470,14 @@ export default function commentOverlay(request) {
           positionBox(state.box, null, false);
         }
       };
-      state.onScroll = () => {
-        renderSavedMarkers(state);
-        if (state.locked && state.pickedEl) positionBox(state.box, state.pickedEl, true);
-        else if (state.hoverEl) positionBox(state.box, state.hoverEl, false);
-      };
       window.addEventListener('mousemove', state.onMove, true);
       document.addEventListener('mouseleave', state.onLeave, true);
-      window.addEventListener('scroll', state.onScroll, true);
-      window.addEventListener('resize', state.onScroll, true);
     }
     return { ok: true };
   }
 
   if (action === 'disable') {
-    if (request.revert && !state.editingCommentId) revertInline(state);
+    if (request.revert) revertInline(state);
     state.enabled = false;
     state.locked = false;
     state.hoverEl = null;
@@ -401,20 +487,10 @@ export default function commentOverlay(request) {
     state.ancestors = [];
     if (state.onMove) window.removeEventListener('mousemove', state.onMove, true);
     if (state.onLeave) document.removeEventListener('mouseleave', state.onLeave, true);
-    if (state.onScroll) {
-      window.removeEventListener('scroll', state.onScroll, true);
-      window.removeEventListener('resize', state.onScroll, true);
-    }
     state.onMove = null;
     state.onLeave = null;
-    state.onScroll = null;
     if (state.box) state.box.style.display = 'none';
-    if (!state.saved.length && state.overlay) {
-      state.overlay.remove();
-      state.overlay = null;
-      state.savedLayer = null;
-      state.box = null;
-    }
+    if (!state.saved.length) unmountOverlay(state);
     return { ok: true };
   }
 
@@ -445,8 +521,10 @@ export default function commentOverlay(request) {
   if (action === 'selectAncestor') {
     if (!state.ancestors.length) return null;
     const index = Math.max(0, Math.min(state.ancestors.length - 1, Number(request.index) || 0));
-    if (!state.editingCommentId) revertInline(state);
-    return lockElement(state, index, request.zoom, null);
+    if (index === state.selectedIndex) return buildSelection(state, request.zoom);
+    revertInline(state);
+    const saved = state.saved.find((entry) => entry.el === state.ancestors[index]);
+    return lockElement(state, index, request.zoom, saved);
   }
 
   if (action === 'applyStyle') {
@@ -456,24 +534,36 @@ export default function commentOverlay(request) {
     const current = readStyles(el, state.lineHeightUnit);
     const next = { ...current, ...patch };
     if (patch.lineHeightUnit) state.lineHeightUnit = patch.lineHeightUnit;
-    if (patch.color !== undefined) el.style.color = patch.color;
-    if (patch.fontFamily !== undefined) el.style.fontFamily = patch.fontFamily;
-    if (patch.fontSize !== undefined) el.style.fontSize = patch.fontSize + 'px';
-    if (patch.fontWeight !== undefined) el.style.fontWeight = String(patch.fontWeight);
+    const set = (property, value) => el.style.setProperty(property, value, 'important');
+    for (const [name, prop] of Object.entries(dimensions)) {
+      if (patch[name] === undefined) continue;
+      if (name === 'borderWidth') {
+        if (
+          patch.borderWidth > 0 &&
+          ['none', 'hidden', ''].includes(getComputedStyle(el).borderTopStyle)
+        )
+          set('border-style', 'solid');
+        set('border-width', patch.borderWidth + 'px');
+      } else set(prop, patch[name] + 'px');
+    }
+    if (patch.borderColor !== undefined) set('border-color', patch.borderColor);
+    if (patch.visible !== undefined) set('visibility', patch.visible ? 'visible' : 'hidden');
+    if (patch.color !== undefined) set('color', patch.color);
+    if (patch.fontFamily !== undefined) set('font-family', patch.fontFamily);
+    if (patch.fontSize !== undefined) set('font-size', patch.fontSize + 'px');
+    if (patch.fontWeight !== undefined) set('font-weight', String(patch.fontWeight));
     if (patch.lineHeight !== undefined || patch.lineHeightUnit !== undefined) {
-      el.style.lineHeight =
-        next.lineHeightUnit === 'unitless' ? String(next.lineHeight) : next.lineHeight + 'px';
+      set(
+        'line-height',
+        next.lineHeightUnit === 'unitless' ? String(next.lineHeight) : next.lineHeight + 'px',
+      );
     }
-    if (patch.textAlign !== undefined) el.style.textAlign = patch.textAlign;
+    if (patch.textAlign !== undefined) set('text-align', patch.textAlign);
     if (patch.backgroundColor !== undefined || patch.backgroundAlpha !== undefined) {
-      el.style.backgroundColor = hexToRgba(next.backgroundColor, next.backgroundAlpha);
+      set('background-color', hexToRgba(next.backgroundColor, next.backgroundAlpha));
     }
-    if (patch.opacity !== undefined) {
-      el.style.opacity = String(Math.max(0, Math.min(100, patch.opacity)) / 100);
-    }
-    if (patch.borderRadius !== undefined) {
-      el.style.borderRadius = Math.max(0, patch.borderRadius) + 'px';
-    }
+    if (patch.opacity !== undefined) set('opacity', String(patch.opacity / 100));
+    if (patch.borderRadius !== undefined) set('border-radius', patch.borderRadius + 'px');
     positionBox(state.box, el, true);
     renderSavedMarkers(state);
     return buildSelection(state, request.zoom);
@@ -525,6 +615,7 @@ export default function commentOverlay(request) {
     if (typeof entry.el.scrollIntoView === 'function') {
       entry.el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     }
+    if (state.locked) revertInline(state);
     state.ancestors = collectAncestors(entry.el);
     state.selectionId = request.selectionId || entry.id;
     return lockElement(state, 0, request.zoom, entry);
@@ -554,12 +645,7 @@ export default function commentOverlay(request) {
     }
     if (state.hoveredSavedId === request.commentId) state.hoveredSavedId = null;
     renderSavedMarkers(state);
-    if (!state.enabled && !state.saved.length && state.overlay) {
-      state.overlay.remove();
-      state.overlay = null;
-      state.savedLayer = null;
-      state.box = null;
-    }
+    if (!state.enabled && !state.saved.length && !state.locked) unmountOverlay(state);
     return { ok: true };
   }
 
@@ -567,12 +653,7 @@ export default function commentOverlay(request) {
     state.saved = [];
     state.hoveredSavedId = null;
     renderSavedMarkers(state);
-    if (!state.enabled && state.overlay) {
-      state.overlay.remove();
-      state.overlay = null;
-      state.savedLayer = null;
-      state.box = null;
-    }
+    if (!state.enabled && !state.locked) unmountOverlay(state);
     return { ok: true };
   }
 
@@ -582,7 +663,7 @@ export default function commentOverlay(request) {
   }
 
   if (action === 'clear') {
-    if (request.revert && !state.editingCommentId) revertInline(state);
+    if (request.revert) revertInline(state);
     state.locked = false;
     state.pickedEl = null;
     state.editingCommentId = null;
