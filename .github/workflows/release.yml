@@ -21,7 +21,7 @@ concurrency:
 jobs:
   macos:
     needs: [prepare, helper]
-    if: needs.prepare.outputs.macos == 'true'
+    if: needs.prepare.outputs.macos == 'signed'
     name: Sign and notarize mac-arm64
     runs-on: macos-15
     environment: macos-release
@@ -128,13 +128,22 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  macos_preview:
+    needs: [prepare, helper]
+    if: needs.prepare.outputs.macos == 'preview'
+    uses: ./.github/workflows/desktop-macos.yml
+    with:
+      release_sha: ${{ needs.prepare.outputs.sha }}
+      helper: true
+      archives: true
+
   prepare:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
     outputs:
-      macos: ${{ vars.RELEASE_MACOS == 'true' && 'true' || 'false' }}
+      macos: ${{ vars.RELEASE_MACOS == 'true' && 'signed' || 'preview' }}
       tag: ${{ steps.version.outputs.tag }}
       sha: ${{ steps.version.outputs.sha }}
     steps:
@@ -297,11 +306,11 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [prepare, build, macos]
+    needs: [prepare, build, macos, macos_preview]
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' &&
-      ((needs.prepare.outputs.macos == 'true' && needs.macos.result == 'success') ||
-       (needs.prepare.outputs.macos == 'false' && needs.macos.result == 'skipped'))
+      ((needs.prepare.outputs.macos == 'signed' && needs.macos.result == 'success' && needs.macos_preview.result == 'skipped') ||
+       (needs.prepare.outputs.macos == 'preview' && needs.macos_preview.result == 'success' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -319,23 +328,23 @@ jobs:
           name: installer-win-x64
           path: installers
       - uses: actions/download-artifact@v8
-        if: needs.prepare.outputs.macos == 'true'
         with:
           name: installer-mac-arm64
           path: installers
       - name: Verify staged checksums and source commits
         env:
           SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
-          MACOS: ${{ needs.prepare.outputs.macos }}
         run: |
           cd installers
           sha256sum --check SHA256SUMS-win-x64
           test "$(cat source-commit-win-x64.txt)" = "$SOURCE_SHA"
-          if [ "$MACOS" = true ]; then
-            sha256sum --check SHA256SUMS-mac-arm64
-            test "$(cat source-commit-mac-arm64.txt)" = "$SOURCE_SHA"
-          fi
+          test -s "Nisyro-${RELEASE_TAG#v}-mac-arm64.dmg"
+          test -s "Nisyro-${RELEASE_TAG#v}-mac-arm64.zip"
+          sha256sum --check SHA256SUMS-mac-arm64
+          test "$(cat source-commit-mac-arm64.txt)" = "$SOURCE_SHA"
       - name: Create draft release
+        env:
+          MACOS_MODE: ${{ needs.prepare.outputs.macos }}
         shell: bash
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
@@ -346,5 +355,15 @@ jobs:
           if [[ "$RELEASE_TAG" == *-* ]]; then
             prerelease=(--prerelease)
           fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            if [[ "$MACOS_MODE" == preview ]]; then
+              echo '**macOS · Apple Silicon 预览版**（DMG / ZIP）未使用 Apple Developer ID 签名，也未经 Apple 公证，macOS 可能阻止首次打开。'
+              echo
+              echo '**macOS · Apple Silicon preview** (DMG / ZIP) is not Developer ID signed or notarized by Apple. macOS may block the first launch.'
+              echo
+            fi
+            cat "docs/releases/${RELEASE_TAG#v}.md"
+          } > "$notes"
           gh release create "$RELEASE_TAG" installers/* \
-            --verify-tag --draft --notes-file "docs/releases/${RELEASE_TAG#v}.md" --title "$RELEASE_TAG" "${prerelease[@]}"
+            --verify-tag --draft --notes-file "$notes" --title "$RELEASE_TAG" "${prerelease[@]}"

@@ -4,7 +4,7 @@
 
 ## 1.1.0 - 2027-01-02
 
-[版本说明 / Release notes](docs/releases/1.1.0.md) · [Windows x64 下载](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.1.0)
+[版本说明 / Release notes](docs/releases/1.1.0.md) · [Windows x64 安装包和 Apple Silicon Mac 预览版](https://github.com/Nisyro/Nisyro-Harness/releases/tag/v1.1.0)
 
 - 工作台内置浏览器，可分屏浏览网页、预览本地 HTML，也可以让 Agent 在页面上查找内容、填写表单或截图。登录或输入敏感信息前可暂停模型访问。
 - 支持在网页上选中元素、添加评论、预览样式修改，再把截图和修改建议一起发给 Agent。设备预览可拖动调整宽高。
